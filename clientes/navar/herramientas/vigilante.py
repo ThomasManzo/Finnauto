@@ -140,6 +140,22 @@ def firma(archivos):
     return "|".join("%s@%d" % (os.path.relpath(r, DRIVE), os.path.getsize(r)) for r, m in archivos)
 
 
+def firma_deuda(archivos, bancos, mapa):
+    """Los otros movimientos y el nombre del extracto no cambian la deuda.
+    Conservamos repeticiones: dos débitos iguales pueden ser dos pagos distintos."""
+    import hashlib
+    from lector.deuda_bancaria import leer_pagos_reales
+    pagos = leer_pagos_reales(bancos) if bancos else []
+    contenido = sorted((p["banco"], p["fecha"].isoformat(), p["importe"], p["tipo"]) for p in pagos)
+    ruta = os.path.join(os.path.dirname(mapa), "ajustes.json")
+    try:
+        with open(ruta, "rb") as f:
+            ajuste = hashlib.sha256(f.read()).hexdigest()
+    except FileNotFoundError:
+        ajuste = "ausente"
+    return firma(archivos) + "|pagos:" + json.dumps(contenido) + "|ajustes:" + ajuste
+
+
 def lista_tango(ruta):
     """(empresa, lista) de un export de Tango por su nombre, con las mismas reglas que lector/tango.py."""
     nombre = _norm_tango(os.path.splitext(os.path.basename(ruta))[0])
@@ -338,6 +354,7 @@ def fuentes(hoy):
     cuotas = os.path.join(DRIVE, "Deuda bancaria", "Cuotas de prestamos.xlsx")
     F.append({"nombre": "deuda", "archivos": ([(mapa, os.path.getmtime(mapa))] if os.path.exists(mapa) else [])
                                             + ([(cuotas, os.path.getmtime(cuotas))] if os.path.exists(mapa) and os.path.exists(cuotas) else []),
+              "mapa": mapa,
               "cmd": lambda: [PYTHON, os.path.join(BASE_REPO, "lector", "deuda_bancaria.py"), "--archivo", mapa] + H
                              + (["--bancos", ultimo_con_prefijo("para_pegar_bancos_")] if ultimo_con_prefijo("para_pegar_bancos_") else []),
               "salidas": lambda: os.path.dirname(mapa)})
@@ -404,7 +421,16 @@ def main():
         n = f["nombre"]
         if not f["archivos"]:
             continue
-        fa = firma(f["archivos"])
+        if n == "deuda":
+            try:
+                # Se resuelve después de bancos, que puede publicar en esta misma pasada.
+                bancos_deuda = ultimo_con_prefijo("para_pegar_bancos_")
+                fa = firma_deuda(f["archivos"], bancos_deuda, f["mapa"])
+            except Exception as e:
+                log("deuda: no pude leer los pagos o ajustes (%s); próxima pasada" % e)
+                continue
+        else:
+            fa = firma(f["archivos"])
         if f.get("mirar_dia"):
             fa += "|" + hoy.isoformat()       # se vuelve a correr al cambiar el día
         if f.get("mirar_fecha"):

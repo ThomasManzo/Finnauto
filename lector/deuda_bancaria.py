@@ -53,6 +53,8 @@ import os
 import re
 import sys
 import argparse
+import json
+from itertools import combinations
 import datetime
 import unicodedata
 from collections import OrderedDict, defaultdict
@@ -250,7 +252,7 @@ def _fechas_del_mapa(titulo):
     return out
 
 
-def armar(mapa, hoy, empresa="A", pagos_reales=None, excepciones_auto=None, cuotas_reales=None):
+def armar(mapa, hoy, empresa="A", pagos_reales=None, excepciones_auto=None, cuotas_reales=None, sin_debito_automatico=False):
     """-> {"lineas": [...], "cuotas": [...], "avisos": [...]}
     cuotas_reales: las de "Cuotas de prestamos.xlsx"; los préstamos que aparecen ahí (por la columna
     'Línea del mapa' = Producto del mapa) usan esas cuotas en lugar de estimarlas."""
@@ -284,6 +286,8 @@ def armar(mapa, hoy, empresa="A", pagos_reales=None, excepciones_auto=None, cuot
         if (p["banco_corto"], tipo) in NOTAS_ADMIN:
             nota.append(NOTAS_ADMIN[(p["banco_corto"], tipo)])
         auto = _debito_automatico(tipo, p["producto"], excepciones_auto)
+        if sin_debito_automatico and auto == "Si":
+            auto = "No"
         lineas.append(OrderedDict([
             ("Banco", p["banco_corto"]), ("Empresa", empresa), ("Linea / Producto", p["producto"]),
             ("Capital Original", p["valor_original"] if isinstance(p["valor_original"], (int, float)) else None),
@@ -326,6 +330,8 @@ def armar(mapa, hoy, empresa="A", pagos_reales=None, excepciones_auto=None, cuot
         elif tipo == "prestamo" and not p["falta_importe"]:
             avisos.append("%s %s: sin valor de cuota o cantidad de cuotas, no se armó cronograma" % (p["banco_corto"], p["producto"]))
 
+    if sin_debito_automatico:
+        avisos.append("Ajuste activo (ajustes.json): las líneas y cuotas con débito automático pasan a No.")
     if pagos_reales:
         _cruzar_con_pagos(cuotas, pagos_reales, hoy, fechas, fecha_gral, avisos)
         _cruzar_lineas_con_pagos(lineas, mapa["productos"], pagos_reales, avisos)
@@ -456,27 +462,59 @@ def _cronograma_real(p, tabla, hoy, empresa, origen):
 
 
 def _cruzar_con_pagos(cuotas, pagos, hoy, fechas, fecha_gral, avisos):
-    """Una cuota vencida (o que vence esta semana) que aparece pagada en el extracto
-    (mismo banco, importe ±3%) pasa a 'Pagado'. Solo se miran pagos POSTERIORES a la
-    fecha del mapa: lo anterior el banco ya lo tuvo en cuenta cuando informó."""
+    """Primero pagos enteros; después pagos partidos, sin gastar dos veces un débito.
+    La cuota más vieja tiene prioridad y el atraso permite un margen por punitorios."""
     usados = set()
-    for c in cuotas:
-        if c["Estado"] != "Pendiente" or c["Fecha Vencimiento"] > hoy + datetime.timedelta(days=7):
-            continue
+    pendientes = sorted((c for c in cuotas if c["Estado"] == "Pendiente"
+                         and c["Fecha Vencimiento"] <= hoy + datetime.timedelta(days=7)),
+                        key=lambda c: c["Fecha Vencimiento"])
+
+    def candidatos(c):
         desde = fechas.get(c["Banco"], fecha_gral)
-        for i, pg in enumerate(pagos):
-            if i in usados or pg["banco"] != c["Banco"]:
-                continue
-            if (desde and pg["fecha"] <= desde) or pg["fecha"] < c["Fecha Vencimiento"] - datetime.timedelta(days=5):
-                continue
-            imp = c["Importe Capital"] + (c["Importe Interes"] or 0)
-            if abs(abs(pg["importe"]) - imp) <= 0.03 * imp:
-                c["Estado"] = "Pagado"
-                c["Observaciones"] += " · PAGADA el %s según extracto (%s %s)" % (pg["fecha"].strftime("%d/%m"), pg["concepto"], _m(pg["importe"]))
-                usados.add(i)
-                avisos.append("%s %s cuota %s: figuraba impaga/pendiente, el extracto la muestra pagada el %s" % (
-                    c["Banco"], c["Linea / Producto"], c["Nro Cuota"], pg["fecha"].strftime("%d/%m")))
+        return [i for i, pg in enumerate(pagos) if i not in usados
+                and pg["banco"] == c["Banco"] and pg["fecha"]
+                and (not desde or pg["fecha"] > desde)
+                and pg["fecha"] >= c["Fecha Vencimiento"] - datetime.timedelta(days=5)]
+
+    def coincide(c, indices):
+        imp = _total(c)
+        atraso = max(0, (pagos[indices[0]]["fecha"] - c["Fecha Vencimiento"]).days)
+        margen = min(0.12, 0.03 + 0.0015 * atraso)
+        total = sum(abs(pagos[i]["importe"]) for i in indices)
+        return imp > 0 and imp * 0.97 - 1e-8 <= total <= imp * (1 + margen) + 1e-8
+
+    def marcar(c, indices):
+        fecha = pagos[indices[0]]["fecha"].strftime("%d/%m/%Y")
+        detalle = "; ".join("%s %s" % (pagos[i]["concepto"], _m(pagos[i]["importe"])) for i in indices)
+        c["Estado"] = "Pagado"
+        c["Observaciones"] += " · PAGADA el %s según extracto (%s)" % (fecha, detalle)
+        usados.update(indices)
+        avisos.append("%s %s cuota %s: figuraba impaga/pendiente, el extracto la muestra pagada el %s" % (
+            c["Banco"], c["Linea / Producto"], c["Nro Cuota"], fecha))
+
+    for c in pendientes:
+        for i in candidatos(c):
+            if coincide(c, (i,)):
+                marcar(c, (i,))
                 break
+    for c in pendientes:
+        if c["Estado"] != "Pendiente":
+            continue
+        grupos = defaultdict(list)
+        for i in candidatos(c):
+            # La categoría viene del lector: una tarjeta nunca completa un préstamo.
+            if pagos[i].get("tipo") == "prestamo":
+                grupos[pagos[i]["fecha"]].append(i)
+        mejor, diferencia = None, float("inf")
+        for grupo in grupos.values():
+            for cantidad in range(2, len(grupo) + 1):
+                for indices in combinations(grupo, cantidad):
+                    if coincide(c, indices):
+                        delta = abs(sum(abs(pagos[i]["importe"]) for i in indices) - _total(c))
+                        if delta < diferencia:
+                            mejor, diferencia = indices, delta
+        if mejor is not None:
+            marcar(c, mejor)
 
 
 def _cruzar_lineas_con_pagos(lineas, productos, pagos, avisos):
@@ -499,18 +537,22 @@ def _cruzar_lineas_con_pagos(lineas, productos, pagos, avisos):
 def leer_pagos_reales(ruta_para_pegar_bancos):
     """Los egresos 'Prestamo' y de tarjeta del para_pegar de los extractos, para cruzar."""
     wb = openpyxl.load_workbook(ruta_para_pegar_bancos, data_only=True)
-    ws = wb["Movimientos"]
-    enc = [str(c.value or "") for c in ws[1]]
-    out = []
-    for f in ws.iter_rows(min_row=2, values_only=True):
-        d = dict(zip(enc, f))
-        if d.get("Tipo") != "Egreso" or not d.get("Fecha"):
-            continue
-        con = _norm(d.get("Concepto / Detalle"))
-        if d.get("Categoria") == "Prestamo" or "TARJETA" in con or "PM/TOT" in con:
-            out.append({"banco": str(d.get("Banco / Cuenta", "")).split()[0], "fecha": _fecha(d["Fecha"]),
-                        "importe": float(d["Importe"]), "concepto": d.get("Concepto / Detalle")})
-    return out
+    try:
+        ws = wb["Movimientos"]
+        enc = [str(c.value or "") for c in ws[1]]
+        out = []
+        for f in ws.iter_rows(min_row=2, values_only=True):
+            d = dict(zip(enc, f))
+            if d.get("Tipo") != "Egreso" or not d.get("Fecha"):
+                continue
+            con = _norm(d.get("Concepto / Detalle"))
+            if d.get("Categoria") == "Prestamo" or "TARJETA" in con or "PM/TOT" in con:
+                out.append({"banco": str(d.get("Banco / Cuenta", "")).split()[0], "fecha": _fecha(d["Fecha"]),
+                            "importe": float(d["Importe"]), "concepto": d.get("Concepto / Detalle"),
+                            "tipo": "tarjeta" if "TARJETA" in con or "PM/TOT" in con else "prestamo"})
+        return out
+    finally:
+        wb.close()
 
 
 # ------------------------------------------------------------------ salidas
@@ -632,6 +674,21 @@ def _excepciones_auto(cliente):
         return {}
 
 
+def leer_ajuste(archivo):
+    """Si hay un ajuste roto, frenamos antes de generar cualquier salida."""
+    ruta = os.path.join(os.path.dirname(os.path.abspath(archivo)), "ajustes.json")
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            ajuste = json.load(f)
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError) as e:
+        raise ValueError("No se pudo leer ajustes.json; no se publica la deuda: %s" % e) from e
+    if not isinstance(ajuste, dict) or not isinstance(ajuste.get("sin_debito_automatico", False), bool):
+        raise ValueError("ajustes.json: sin_debito_automatico debe ser true o false; no se publica la deuda")
+    return ajuste.get("sin_debito_automatico", False)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Mapa de deuda financiera -> solapa Deuda Bancaria")
     ap.add_argument("--archivo", required=True)
@@ -644,12 +701,13 @@ def main():
                     help="tabla de cuotas reales (default: 'Cuotas de prestamos.xlsx' al lado del mapa, si existe)")
     a = ap.parse_args()
     hoy = datetime.date.fromisoformat(a.hoy) if a.hoy else datetime.date.today()
+    ajuste = leer_ajuste(a.archivo)
     mapa = leer_mapa(a.archivo)
     pagos = leer_pagos_reales(a.bancos) if a.bancos else None
     from lector import cuotas_prestamos
     ruta_cuotas = a.cuotas or os.path.join(os.path.dirname(os.path.abspath(a.archivo)), cuotas_prestamos.ARCHIVO)
     reales = cuotas_prestamos.leer(ruta_cuotas)
-    res = armar(mapa, hoy, a.empresa, pagos, _excepciones_auto(a.cliente), reales)
+    res = armar(mapa, hoy, a.empresa, pagos, _excepciones_auto(a.cliente), reales, sin_debito_automatico=ajuste)
     carpeta = os.path.dirname(os.path.abspath(a.archivo))
     ruta = escribir_para_pegar(res, carpeta, hoy)
     md = resumen(res, mapa, ruta, hoy)
