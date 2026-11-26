@@ -1,5 +1,5 @@
 # Tarea 98 — Deuda bancaria: marcar bien las cuotas pagadas y respetar un ajuste de débito automático
-Estado: pendiente
+Estado: aprobada
 Rama: tarea/deuda-pagos-y-ajustes
 
 ## Objetivo
@@ -66,5 +66,12 @@ y las pruebas que ya existen en `lector/pruebas/` y `tests/` (si alguna ya falla
 No se puede probar acá: la corrida con datos reales, la hace Claude.
 
 ## Qué hice
+Codex escribió el cambio y las 10 pruebas nuevas; se cortó por límite de uso antes de completar esta sección.
+- `lector/deuda_bancaria.py`: cruce de pagos (tardíos y partidos), `leer_ajuste`, tipo de pago (préstamo / tarjeta).
+- `clientes/navar/herramientas/vigilante.py`: `firma_deuda` (débitos de préstamo/tarjeta + `ajustes.json`).
+- `lector/pruebas/test_deuda_pagos.py`.
 
 ## Revisión
+Claude, 26/11/2026. Saqué una duplicación del comando de la deuda en el vigilante (queda `f["cmd"]()` como las demás).
+Pruebas: 10 nuevas, `lector/pruebas` (185) y `tests` (96), todas bien. Corrida de prueba con los datos reales fuera
+del repo, comparada contra la lista cargada: solo cambia lo esperado. Merge con el OK de Thomas.
