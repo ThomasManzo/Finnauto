@@ -46,3 +46,10 @@ proyecto del tablero.
 no permitidos; >10 MB; nota con `=`; cada tipo cae en su carpeta y en el registro. `control_comentarios.py pagina2_instalada.html` limpio.
 Comentarios en criollo explicando qué y por qué (el dueño no programa). Al terminar: resumen de 10 líneas, permisos que pide el proyecto nuevo
 y qué hay que hacer a mano para instalar.
+
+## Qué hice (Claude, 27/11/2026; Codex sin cupo)
+Archivos en la carpeta de trabajo del cliente (no van al repo): `subida.gs` + `subida.html` (app nueva, corre como el dueño), `subida_web.gs`
+(tablero: `webValeSubida`, `webComprobantes`) y la página con el bloque "Comprobantes" en Caja y el botón en Ventas. Cambio respecto de la
+consigna: el vale NO lleva el mail de quien entra (`Session.getActiveUser` sumaría un permiso para todos); quien sube escribe su nombre.
+Además de la extensión y el tipo MIME, se controla cómo empieza el archivo por dentro. La proforma en PDF o en foto va a "Proformas a mano".
+`prueba_subida.js` OK; `control_comentarios` limpio; la página probada con datos de prueba (sin scroll lateral). Falta: instalar con Thomas.
