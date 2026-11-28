@@ -1,5 +1,5 @@
 # Tarea 101 — La Sheet crece sola, saldo de cierre del día correcto y depósitos en autoservicio
-Estado: pendiente
+Estado: aprobada
 Rama: tarea/sheet-y-saldo-del-dia
 
 ## Objetivo
@@ -55,4 +55,36 @@ Los tres arreglos, con comentarios en criollo y datos **inventados** en las prue
 
 ## Qué hice
 
+- Trabajé en el worktree `finauto-tarea-101`, rama `tarea/sheet-y-saldo-del-dia`.
+- `importar_cashflow.gs`: si la lista llega al final físico, agrega las filas faltantes
+  más 2.000. Copia formato y validaciones del último renglón y únicamente las fórmulas
+  configuradas, con referencias relativas; deja vacías las demás celdas nuevas.
+  La carga y su verificación usan el nuevo límite. El bloque A conserva el error.
+- `lector/extractos.py`: reúne los movimientos por cuenta y día después de juntar y
+  deduplicar archivos. Usa el cierre único de la cadena comparando centavos; ante falta
+  de saldo o candidatos ambiguos conserva el resultado anterior. Los saldos explícitos
+  de la lectura mantienen prioridad. Agregué la regla de ingreso por depósito en
+  autoservicio como Cobranza Facturas / Efectivo.
+- Agregué `probar_importador_filas.cjs` y `test_saldo_del_dia.py`, con datos inventados:
+  crecimiento de lista y bloque B, margen y fórmulas hasta el final, formato,
+  validaciones, conservación de manuales, repetición sin duplicar, espacio suficiente,
+  bloqueo del bloque A; orden inverso, dos archivos, cierre cero, huecos, saldos
+  ausentes, ida y vuelta, centavos, cuentas separadas, saldo explícito y depósito.
+- Verificación con el Python del entorno indicado: 193 pruebas de `lector/pruebas`
+  y 97 de `tests`, todas OK. Con el Node indicado: los 6 scripts
+  `probar_importador_*.cjs` (incluido el nuevo) y `probar_volcado_fechas.cjs`, todos OK.
+  `git diff --check` sin errores.
+- Sin dependencias nuevas ni cambios fuera de los archivos permitidos. No se usaron
+  datos reales en pruebas ni se modificó la Sheet, Drive o la notebook. Falta validar
+  en Google Sheets la copia de formato, validaciones y fórmulas; localmente se probó
+  con una hoja falsa. No quedan dudas sobre la consigna.
+
+- No pude hacer el commit: el sandbox impide crear `index.lock` en
+  `/Users/thomasmanzo/Documents/Finnauto/.git/worktrees/finauto-tarea-101/`.
+  Los cambios quedan en el worktree, sin stage; Claude debe commitearlos al revisar,
+  según la alternativa prevista en `tareas/LEEME.md`.
+
 ## Revisión
+Revisé el diff y corrí las pruebas (lector/pruebas 193, tests 97, 7 scripts de Node: OK). Comparé el lector viejo y el
+nuevo sobre los extractos de la Mac: solo cambian cierres de días que no cerraban y la categoría de los depósitos en
+autoservicio; no aparece ningún día nuevo que no cierre. El crecimiento de filas se prueba en la Sheet al instalarlo.
