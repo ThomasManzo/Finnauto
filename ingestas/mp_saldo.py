@@ -138,3 +138,42 @@ def bajar(sesion, carpeta, ruta_csv, desde, hasta):
         atomico(ruta, contenido)
         filas.extend(nuevas)
     return filas, ''
+
+
+# 27/11/2026 (tarea 100): todos los movimientos del reporte de liberaciones en un CSV, para el cierre de mes.
+# Es el único reporte que trae los retiros (payout) y cierra con el saldo; el de liquidaciones no los trae.
+# Se arma con todos los reportes guardados en la carpeta; los períodos se pisan, así que se sacan los repetidos.
+COLUMNAS_LIBERACIONES = ['fecha', 'id', 'descripcion', 'credito', 'debito', 'saldo', 'medio', 'unidad']
+
+
+def armar_liberaciones(carpeta, ruta_csv):
+    vistos, filas = set(), []
+    for reporte in sorted(Path(carpeta).glob('*.csv')):
+        config = reporte.with_name(reporte.name[:-4] + '.config.json')
+        sep = ';'
+        if config.exists():
+            try:
+                sep = json.loads(config.read_text(encoding='utf-8')).get('separator') or ';'
+            except ValueError:
+                pass
+        with reporte.open(encoding='utf-8-sig', newline='') as archivo:
+            lector = csv.DictReader(archivo, delimiter=sep)
+            if not REQUERIDAS.issubset(lector.fieldnames or []):
+                continue
+            for r in lector:
+                if not r.get('DATE') or not (r.get('DESCRIPTION') or '').strip():
+                    continue  # apertura y total del reporte: no son movimientos
+                clave = tuple(r.get(c, '') for c in ('DATE', 'SOURCE_ID', 'DESCRIPTION', 'NET_CREDIT_AMOUNT', 'NET_DEBIT_AMOUNT', 'BALANCE_AMOUNT'))
+                if clave in vistos:
+                    continue
+                vistos.add(clave)
+                filas.append(dict(fecha=r['DATE'][:19].replace('T', ' '), id=r.get('SOURCE_ID', ''), descripcion=r['DESCRIPTION'],
+                                  credito=r['NET_CREDIT_AMOUNT'], debito=r['NET_DEBIT_AMOUNT'], saldo=r['BALANCE_AMOUNT'],
+                                  medio=r.get('PAYMENT_METHOD', ''), unidad=r.get('BUSINESS_UNIT', '')))
+    filas.sort(key=lambda f: f['fecha'])
+    salida = io.StringIO()
+    escritor = csv.DictWriter(salida, fieldnames=COLUMNAS_LIBERACIONES, lineterminator='\n')
+    escritor.writeheader()
+    escritor.writerows(filas)
+    atomico(ruta_csv, salida.getvalue().encode('utf-8'))
+    return len(filas)

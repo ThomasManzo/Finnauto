@@ -166,6 +166,8 @@ def correr(args):
                     filas, motivo = mp_saldo.bajar(sesion, carpeta / 'reportes', ruta, args.desde, hasta)
                     if motivo: raise ml.ErrorDatos(motivo)
                     columnas, campo_fecha = mp_saldo.COLUMNAS, 'fecha'
+                    # Tarea 100: todos los movimientos de MP (con retiros) para el cierre de mes.
+                    mp_saldo.armar_liberaciones(carpeta / 'reportes', args.salida / 'mp_liberaciones.csv')
                 elif fuente == 'dolar':
                     filas = dolar.bajar(args.salida, args.desde, hasta)
                     columnas, campo_fecha = dolar.COLUMNAS, 'fecha'

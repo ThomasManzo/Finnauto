@@ -164,3 +164,18 @@ class SaldoTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class LiberacionesTests(unittest.TestCase):
+    def test_junta_reportes_sin_repetir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / '2026-01-01_2026-01-12.csv').write_bytes(EJEMPLO)
+            (base / '2026-01-01_2026-01-13.csv').write_bytes(EJEMPLO.replace(b';;;1000.00;0.00;0.00\n',
+                b'2026-01-13T08:00:00.000-03:00;333;payment;10.00;0.00;1010.00\n;;;1000.00;0.00;0.00\n'))
+            n = S.armar_liberaciones(base, base / 'salida' / 'mp_liberaciones.csv')
+            filas = (base / 'salida' / 'mp_liberaciones.csv').read_text().splitlines()
+            self.assertEqual(n, 4)
+            self.assertEqual(filas[0], ','.join(S.COLUMNAS_LIBERACIONES))
+            self.assertIn('payout', filas[3])
+            self.assertTrue(filas[4].startswith('2026-01-13 08:00:00,333,payment'))
