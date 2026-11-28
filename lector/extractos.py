@@ -908,6 +908,8 @@ REGLAS_EGRESO = [
     ("MACRONLINE", "Proveedores MP y Logist.", "Transferencia", False),
 ]
 REGLAS_INGRESO = [
+    # El autoservicio acredita efectivo, aunque el banco abrevie la descripción.
+    ("DEP.EFVO.AUTOSERVICIO", "Cobranza Facturas", "Efectivo", False),
     # --- Nación
     ("MISMO TIT", "Transferencia Interna", "Transferencia", True),
     ("MIS TIT", "Transferencia Interna", "Transferencia", True),       # CRED BE O BCO-MIS TIT IBK
@@ -1017,6 +1019,17 @@ def _ordenar_cronologico(movs):
     fechas = [m["fecha"] for m in movs]
     if len(fechas) > 1 and fechas != sorted(fechas) and fechas == sorted(fechas, reverse=True):
         movs.reverse()
+
+
+def _cierre_por_cadena(movs):
+    """Busca un único cierre al centavo; si faltan saldos no adivinamos el orden."""
+    if not movs or any(m["saldo"] is None for m in movs):
+        return None
+    # Enteros en centavos evitan que una resta decimal rompa un enlace válido.
+    saldos = [round(m["saldo"] * 100) for m in movs]
+    partidas = {saldo - round(m["importe"] * 100) for saldo, m in zip(saldos, movs)}
+    candidatos = [m for saldo, m in zip(saldos, movs) if saldo not in partidas]
+    return candidatos[0]["saldo"] if len(candidatos) == 1 else None
 
 
 def _digitos(cuenta):
@@ -1140,6 +1153,15 @@ def procesar(carpeta, empresa="A"):
         for m in propios:
             if m["saldo"] is not None:
                 por_dia[(m["cuenta"], m["fecha"])] = m["saldo"]
+        # Reunimos todos los archivos antes de buscar el cierre: el último archivo
+        # puede traer solo la mañana. Si la cadena es dudosa queda el saldo de siempre.
+        movimientos_por_dia = defaultdict(list)
+        for m in propios:
+            movimientos_por_dia[(m["cuenta"], m["fecha"])].append(m)
+        for clave, movimientos in movimientos_por_dia.items():
+            cierre = _cierre_por_cadena(movimientos)
+            if cierre is not None:
+                por_dia[clave] = cierre
         cantidades = {}
         for l in b["lecturas"]:
             # Una bajada más completa del día manda sobre una de la mañana,

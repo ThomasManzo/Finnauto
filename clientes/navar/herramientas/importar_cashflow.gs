@@ -530,7 +530,28 @@ function _volcarSinFiltro_(hOrigen, hDestino, filaEnc, filaFin, s, zonaDestino) 
   var total = finales.length, antes = viejas.length;
   var altoEscritura = Math.max(total, antes);
   var columnasTexto = (s.texto || []).map(_n_);
-  if (filaEnc + total > filaFin) throw new Error(hDestino.getName() + ": no hay lugar para " + total + " filas (hay hasta la fila " + filaFin + ")");
+  if (filaEnc + total > filaFin) {
+    // Solo crecen las listas que llegan al final: no desplazar el otro bloque de deuda.
+    if (filaFin !== hDestino.getMaxRows())
+      throw new Error(hDestino.getName() + ": no hay lugar para " + total + " filas (hay hasta la fila " + filaFin + ")");
+    var agregar = filaEnc + total - filaFin + 2000;
+    hDestino.insertRowsAfter(filaFin, agregar);
+    var modelo = hDestino.getRange(filaFin, 1, 1, encD.length);
+    var extension = hDestino.getRange(filaFin + 1, 1, agregar, encD.length);
+    // Se hereda la presentación y las reglas, nunca los datos del último movimiento.
+    extension.clearContent();
+    modelo.copyTo(extension, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+    modelo.copyTo(extension, SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false);
+    s.formulas.forEach(function (nombre) {
+      var c = encD.indexOf(nombre);
+      if (c < 0) return;
+      var formula = hDestino.getRange(filaFin, c + 1);
+      if (formula.getFormula())
+        formula.copyTo(hDestino.getRange(filaFin + 1, c + 1, agregar, 1),
+          SpreadsheetApp.CopyPasteType.PASTE_FORMULA, false);
+    });
+    filaFin = hDestino.getMaxRows();
+  }
   for (var c = 0; c < encD.length; c++) {
     if (!encD[c] || s.formulas.indexOf(encD[c]) !== -1) continue;
     // Un cheque, una factura o una referencia no es una cantidad. El formato se pone
