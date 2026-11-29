@@ -142,13 +142,27 @@ def bajar(sesion, carpeta, ruta_csv, desde, hasta):
 
 # 27/11/2026 (tarea 100): todos los movimientos del reporte de liberaciones en un CSV, para el cierre de mes.
 # Es el único reporte que trae los retiros (payout) y cierra con el saldo; el de liquidaciones no los trae.
-# Se arma con todos los reportes guardados en la carpeta; los períodos se pisan, así que se sacan los repetidos.
+# De cada mes se usa el reporte más largo (ver armar_liberaciones): así no hay repetidos y el saldo encadena.
 COLUMNAS_LIBERACIONES = ['fecha', 'id', 'descripcion', 'credito', 'debito', 'saldo', 'medio', 'unidad']
 
 
 def armar_liberaciones(carpeta, ruta_csv):
-    vistos, filas = set(), []
-    for reporte in sorted(Path(carpeta).glob('*.csv')):
+    # 28/11/2026: los reportes de un mismo mes se pisan (01/11 al 03/11, 01/11 al 04/11...) y MP ordena distinto los movimientos
+    # del mismo segundo, así que el saldo de cada fila cambia de un reporte a otro y "sacar los repetidos" dejaba duplicados.
+    # Ahora, de cada mes se usa UN solo reporte: el que llega más lejos (el nombre es inicio_fin.csv). Sus filas, enteras.
+    elegidos = {}
+    for reporte in Path(carpeta).glob('*.csv'):
+        partes = reporte.stem.split('_')
+        if len(partes) != 2:
+            continue
+        inicio, fin = partes
+        if inicio not in elegidos or fin > elegidos[inicio][0]:
+            elegidos[inicio] = (fin, reporte)
+    inicios = sorted(elegidos)
+    filas = []
+    for k, inicio in enumerate(inicios):
+        reporte = elegidos[inicio][1]
+        siguiente = inicios[k + 1] if k + 1 < len(inicios) else None
         config = reporte.with_name(reporte.name[:-4] + '.config.json')
         sep = ';'
         if config.exists():
@@ -163,13 +177,12 @@ def armar_liberaciones(carpeta, ruta_csv):
             for r in lector:
                 if not r.get('DATE') or not (r.get('DESCRIPTION') or '').strip():
                     continue  # apertura y total del reporte: no son movimientos
-                clave = tuple(r.get(c, '') for c in ('DATE', 'SOURCE_ID', 'DESCRIPTION', 'NET_CREDIT_AMOUNT', 'NET_DEBIT_AMOUNT', 'BALANCE_AMOUNT'))
-                if clave in vistos:
-                    continue
-                vistos.add(clave)
+                if siguiente and r['DATE'][:10] >= siguiente:
+                    continue  # eso lo trae el reporte que empieza después
                 filas.append(dict(fecha=r['DATE'][:19].replace('T', ' '), id=r.get('SOURCE_ID', ''), descripcion=r['DESCRIPTION'],
                                   credito=r['NET_CREDIT_AMOUNT'], debito=r['NET_DEBIT_AMOUNT'], saldo=r['BALANCE_AMOUNT'],
                                   medio=r.get('PAYMENT_METHOD', ''), unidad=r.get('BUSINESS_UNIT', '')))
+    # Orden estable por fecha: dentro de un reporte se respeta el orden de MP (así el saldo encadena fila a fila).
     filas.sort(key=lambda f: f['fecha'])
     salida = io.StringIO()
     escritor = csv.DictWriter(salida, fieldnames=COLUMNAS_LIBERACIONES, lineterminator='\n')

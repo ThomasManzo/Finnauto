@@ -179,3 +179,28 @@ class LiberacionesTests(unittest.TestCase):
             self.assertEqual(filas[0], ','.join(S.COLUMNAS_LIBERACIONES))
             self.assertIn('payout', filas[3])
             self.assertTrue(filas[4].startswith('2026-01-13 08:00:00,333,payment'))
+
+
+class LiberacionesOrdenTests(unittest.TestCase):
+    def test_mismo_segundo_en_otro_orden_no_duplica(self):
+        # Dos reportes del mismo mes: el segundo trae los dos movimientos del mismo segundo al revés (saldos distintos).
+        a = b'''DATE;SOURCE_ID;DESCRIPTION;NET_CREDIT_AMOUNT;NET_DEBIT_AMOUNT;BALANCE_AMOUNT
+2026-02-01T00:00:00.000-03:00;;;100.00;0.00;100.00
+2026-02-02T09:00:00.000-03:00;1;payment;10.00;0.00;110.00
+2026-02-02T09:00:00.000-03:00;1;payment;0.00;3.00;107.00
+;;;100.00;0.00;0.00
+'''
+        b = a.replace(b'1;payment;10.00;0.00;110.00\n2026-02-02T09:00:00.000-03:00;1;payment;0.00;3.00;107.00',
+                      b'1;payment;0.00;3.00;97.00\n2026-02-02T09:00:00.000-03:00;1;payment;10.00;0.00;107.00')
+        b = b.replace(b';;;100.00;0.00;0.00\n', b'2026-02-03T08:00:00.000-03:00;2;payout;0.00;7.00;100.00\n;;;100.00;0.00;0.00\n')
+        enero = EJEMPLO
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / '2026-01-01_2026-01-31.csv').write_bytes(enero)
+            (base / '2026-02-01_2026-02-02.csv').write_bytes(a)
+            (base / '2026-02-01_2026-02-03.csv').write_bytes(b)
+            n = S.armar_liberaciones(base, base / 'mp_liberaciones.csv')
+            filas = (base / 'mp_liberaciones.csv').read_text().splitlines()[1:]
+            self.assertEqual(n, 3 + 3)  # 3 de enero + 3 de febrero (del reporte más largo), sin repetir
+            febrero = [f for f in filas if f.startswith('2026-02')]
+            self.assertEqual([f.split(',')[5] for f in febrero], ['97.00', '107.00', '100.00'])
