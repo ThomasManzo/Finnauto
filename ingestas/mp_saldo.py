@@ -160,30 +160,64 @@ def armar_liberaciones(carpeta, ruta_csv):
             elegidos[inicio] = (fin, reporte)
     inicios = sorted(elegidos)
     filas = []
+    saldo_union = None
+    fin_anterior = None
+    if not inicios:
+        raise ErrorDatos('no hay reportes de liberaciones; se conserva el CSV anterior')
     for k, inicio in enumerate(inicios):
-        reporte = elegidos[inicio][1]
+        fin, reporte = elegidos[inicio]
         siguiente = inicios[k + 1] if k + 1 < len(inicios) else None
-        config = reporte.with_name(reporte.name[:-4] + '.config.json')
-        sep = ';'
-        if config.exists():
-            try:
-                sep = json.loads(config.read_text(encoding='utf-8')).get('separator') or ';'
-            except ValueError:
-                pass
-        with reporte.open(encoding='utf-8-sig', newline='') as archivo:
-            lector = csv.DictReader(archivo, delimiter=sep)
-            if not REQUERIDAS.issubset(lector.fieldnames or []):
-                continue
-            for r in lector:
-                if not r.get('DATE') or not (r.get('DESCRIPTION') or '').strip():
-                    continue  # apertura y total del reporte: no son movimientos
-                if siguiente and r['DATE'][:10] >= siguiente:
-                    continue  # eso lo trae el reporte que empieza después
-                filas.append(dict(fecha=r['DATE'][:19].replace('T', ' '), id=r.get('SOURCE_ID', ''), descripcion=r['DESCRIPTION'],
-                                  credito=r['NET_CREDIT_AMOUNT'], debito=r['NET_DEBIT_AMOUNT'], saldo=r['BALANCE_AMOUNT'],
-                                  medio=r.get('PAYMENT_METHOD', ''), unidad=r.get('BUSINESS_UNIT', '')))
-    # Orden estable por fecha: dentro de un reporte se respeta el orden de MP (así el saldo encadena fila a fila).
-    filas.sort(key=lambda f: f['fecha'])
+        config = reporte.with_suffix('.config.json')
+        try:
+            inicio_d, fin_d = dt.date.fromisoformat(inicio), dt.date.fromisoformat(fin)
+            if inicio_d > fin_d or (fin_anterior and inicio_d > fin_anterior + dt.timedelta(days=1)):
+                raise ErrorDatos('faltan días entre los reportes de liberaciones')
+            sep = (json.loads(config.read_text(encoding='utf-8')).get('separator') or ';') if config.exists() else ';'
+            with reporte.open(encoding='utf-8-sig', newline='') as archivo:
+                lector = csv.DictReader(archivo, delimiter=sep)
+                if not REQUERIDAS.issubset(lector.fieldnames or []):
+                    raise ErrorDatos('al reporte de liberaciones le faltan columnas obligatorias')
+                saldo, anterior = None, None
+                saldo_corte = None
+                for numero, r in enumerate(lector, 2):
+                    if not r.get('DATE'):
+                        if (r.get('DESCRIPTION') or '').strip():
+                            raise ErrorDatos('hay un movimiento sin fecha en liberaciones')
+                        continue  # El resumen no es un movimiento.
+                    dia = dt.date.fromisoformat(r['DATE'][:10])
+                    momento = instante(r['DATE'])
+                    credito, debito, nuevo = [Decimal(r[c].replace(',', '.')) for c in
+                        ('NET_CREDIT_AMOUNT', 'NET_DEBIT_AMOUNT', 'BALANCE_AMOUNT')]
+                    if not all(v.is_finite() for v in (credito, debito, nuevo)) or credito < 0 or debito < 0:
+                        raise ErrorDatos('hay importes inválidos en liberaciones')
+                    if not inicio_d <= dia <= fin_d or (anterior is not None and momento < anterior):
+                        raise ErrorDatos('hay fechas fuera de orden o del período en liberaciones')
+                    apertura = saldo is None
+                    if apertura:
+                        if (r.get('DESCRIPTION') or '').strip():
+                            raise ErrorDatos('falta la apertura del reporte de liberaciones')
+                        if saldo_union is not None and nuevo != saldo_union:
+                            raise ErrorDatos('la apertura no coincide con el cierre del reporte anterior')
+                    elif nuevo != saldo + credito - debito:
+                        raise ErrorDatos('los saldos de liberaciones no encadenan en la fila ' + str(numero))
+                    elif not (r.get('DESCRIPTION') or '').strip():
+                        raise ErrorDatos('hay una apertura repetida o un movimiento sin descripción')
+                    saldo, anterior = nuevo, momento
+                    if siguiente and r['DATE'][:10] >= siguiente:
+                        continue  # Se valida también el resto, aunque la salida use el reporte siguiente.
+                    saldo_corte = nuevo
+                    if apertura:
+                        continue
+                    filas.append(dict(fecha=r['DATE'][:19].replace('T', ' '), id=r.get('SOURCE_ID', ''), descripcion=r['DESCRIPTION'],
+                                      credito=monto(credito), debito=monto(debito), saldo=monto(nuevo),
+                                      medio=r.get('PAYMENT_METHOD', ''), unidad=r.get('BUSINESS_UNIT', '')))
+                if saldo is None or saldo_corte is None:
+                    raise ErrorDatos('el reporte de liberaciones está vacío o no tiene apertura útil')
+                saldo_union = saldo_corte
+                fin_anterior = fin_d
+        except (ValueError, TypeError, KeyError, InvalidOperation, csv.Error, UnicodeError) as exc:
+            raise ErrorDatos('reporte de liberaciones inválido; se conserva el CSV anterior') from None
+    # Se conserva el orden validado: reordenar filas del mismo instante rompe sus saldos.
     salida = io.StringIO()
     escritor = csv.DictWriter(salida, fieldnames=COLUMNAS_LIBERACIONES, lineterminator='\n')
     escritor.writeheader()

@@ -193,7 +193,7 @@ class LiberacionesOrdenTests(unittest.TestCase):
         b = a.replace(b'1;payment;10.00;0.00;110.00\n2026-02-02T09:00:00.000-03:00;1;payment;0.00;3.00;107.00',
                       b'1;payment;0.00;3.00;97.00\n2026-02-02T09:00:00.000-03:00;1;payment;10.00;0.00;107.00')
         b = b.replace(b';;;100.00;0.00;0.00\n', b'2026-02-03T08:00:00.000-03:00;2;payout;0.00;7.00;100.00\n;;;100.00;0.00;0.00\n')
-        enero = EJEMPLO
+        enero = EJEMPLO.replace(b'52.50;1000.00', b'952.50;100.00')
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             (base / '2026-01-01_2026-01-31.csv').write_bytes(enero)
@@ -204,3 +204,31 @@ class LiberacionesOrdenTests(unittest.TestCase):
             self.assertEqual(n, 3 + 3)  # 3 de enero + 3 de febrero (del reporte más largo), sin repetir
             febrero = [f for f in filas if f.startswith('2026-02')]
             self.assertEqual([f.split(',')[5] for f in febrero], ['97.00', '107.00', '100.00'])
+
+
+class LiberacionesValidacionTests(unittest.TestCase):
+    def test_rechazos_conservan_csv_anterior(self):
+        febrero = b"DATE;DESCRIPTION;NET_CREDIT_AMOUNT;NET_DEBIT_AMOUNT;BALANCE_AMOUNT\n2026-02-01T00:00:00-03:00;;200;0;200\n2026-02-02T10:00:00-03:00;payment;10;0;210\n"
+        casos = [
+            (EJEMPLO, febrero),  # Cada mes cierra solo, pero no entre sí.
+            (EJEMPLO.replace(b'BALANCE_AMOUNT', b'OTRA'), None),
+            (EJEMPLO.replace(b'1050.00', b'1060.00'), None),  # Saltos opuestos se compensan al final.
+            (EJEMPLO.replace(b'50.00;0.00;1050.00', b'NaN;0.00;1050.00'), None),
+            (EJEMPLO.replace(b'2026-01-12T08', b'2026-01-09T08'), None),
+        ]
+        for enero, otro in casos:
+            with self.subTest(otro=bool(otro)), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                (base/'2026-01-01_2026-01-31.csv').write_bytes(enero)
+                if otro: (base/'2026-02-01_2026-02-02.csv').write_bytes(otro)
+                destino = base/'salida.csv'
+                destino.write_bytes(b'anterior intacto')
+                with self.assertRaises(ErrorDatos): S.armar_liberaciones(base,destino)
+                self.assertEqual(destino.read_bytes(),b'anterior intacto')
+
+    def test_union_correcta_y_mes_solo_apertura(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base/'2026-01-01_2026-01-31.csv').write_bytes(EJEMPLO)
+            (base/'2026-02-01_2026-02-28.csv').write_bytes(EJEMPLO.splitlines()[0]+b'\n2026-02-01T00:00:00-03:00;;;1000;0;1000\n')
+            self.assertEqual(S.armar_liberaciones(base,base/'salida.csv'),3)
