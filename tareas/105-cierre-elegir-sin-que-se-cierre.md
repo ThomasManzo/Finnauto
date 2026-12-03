@@ -1,5 +1,5 @@
 # Tarea 105 — Cierre: elegir la categoría sin que se cierre ni se guarde sola
-Estado: lista para revisión
+Estado: hecha (publicada v42, 03/12/2026)
 Rama: tarea/cierre-elegir-confirmar
 
 Problema real (03/12/2026, lo contó el cliente): en Cierre → "A confirmar", mientras elige la categoría de un
@@ -59,4 +59,4 @@ Partir de la versión instalada: Drive `Clientes/<cliente>/04 Sistema/Scripts/co
 
 ## Revisión
 
-Pendiente de revisión.
+Claude, 03/12/2026: revisado el diff de cierre.js; pruebas 102-104 pasan. Instalado (pagina2.html 9f582bab868c8085) y publicado con OK de Thomas como Tablero Final v42. Nota: cambiar de mes o tipo de período ahora recalcula siempre (borra el caché); es más lento pero evita mostrar totales viejos.
