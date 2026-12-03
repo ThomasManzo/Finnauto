@@ -1,5 +1,5 @@
 # Tarea 104 — Cierre: pesos o dólares, resultado del mes, provincias, stock por ubicación y Logística
-Estado: lista para revisión
+Estado: hecha (instalada 03/12/2026)
 Rama: tarea/cierre-visual-pedidos
 
 Pedidos de Thomas y del cliente (02/12/2026), después de cerrar los números de noviembre. Partir de la versión
@@ -107,4 +107,4 @@ Cambiarlo por lo que realmente suma (ML, Tiendanube y mostrador), y comprobar en
 
 ## Revisión
 
-Pendiente de revisión.
+Claude, 03/12/2026: revisado e instalado con OK de Thomas (Tablero Final v41). Archivos instalados enteros: las bases coincidían exactas con lo instalado. Cambio de Claude en `_ciProvincias_`: lo que no trae provincia se separa por motivo (mostrador / "acordar con el vendedor" de ML / sin dato), porque ML no informa provincia en las entregas acordadas y el 52 % salía como "Sin dato". Pruebas 102-104 pasan.
