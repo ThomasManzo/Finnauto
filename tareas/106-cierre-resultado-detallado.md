@@ -1,5 +1,5 @@
 # Tarea 106 — Cierre: el resultado detallado por concepto
-Estado: lista para revisión
+Estado: hecha (publicada 03/12/2026)
 Rama: tarea/cierre-resultado-detallado
 
 Pedido de Thomas (03/12/2026): en el Cierre, el resultado del período (cobrado − mercadería − Flex − publicidad − gastos
@@ -61,4 +61,4 @@ Leer su `INSTALAR.md` y, para las planillas, `Scripts/hg_tablero.gs` (espejos `_
 
 ## Revisión
 
-Pendiente de Claude y Thomas.
+Claude, 03/12/2026: el servidor abría HG Datos con openById, que no funciona en un proyecto @OnlyCurrentDoc. Cambiado a 4 hojas ocultas `_ci_det_*` en HG Tablero (A1 = IMPORTRANGE; la fórmula puesta por script quedó en #ERROR! y se reescribió a mano, ver INSTALAR.md de correcciones_107). Probado con el mes real: cada detalle suma igual que su renglón de la lámina. Publicado con OK de Thomas (cierre_web.gs 525ae3d9d3df6e63, pagina2.html a2f6dcbc0d9ea332). Antes, provincias en una sola lámina (correcciones_106, Claude).
