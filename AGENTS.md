@@ -23,7 +23,7 @@ Este repo ya tiene su contexto escrito para Claude Code. Las reglas son las mism
    - `docs/mapa_de_chats.md` (solo en la Mac de Thomas): qué temas hay, quién los llevaba y en qué estado.
    - El LEEME del cliente, empezando por la sección "Dónde estamos" más nueva: NAVAR en
      `clientes/navar/LEEME.md`; <cliente> en Google Drive, en
-     `~/Library/CloudStorage/GoogleDrive-*/Mi unidad/01 Trabajo/Finauto/Clientes/<cliente>/00 LEEME.md`
+     `~/Library/CloudStorage/GoogleDrive-*/Mi unidad/01 Trabajo/Finauto/Clientes/<cliente>/00 LEEME.md` (el nombre de la carpeta está en `docs/mapa_de_chats.md`, solo en esta Mac)
      (y los `estado_*.md` de su carpeta `04 Sistema/`).
    - Las reglas que Thomas fue dando, en `~/.claude/projects/*Finnauto/memory/` (un archivo por regla;
      `MEMORY.md` es el índice).
