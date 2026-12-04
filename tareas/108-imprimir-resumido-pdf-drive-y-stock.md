@@ -1,5 +1,5 @@
 # Tarea 108 — "Imprimir todo" resumido, "Guardar PDF en Drive" y Stock con lo valorizado primero
-Estado: lista para revisión
+Estado: lista para revisión (revisada por Claude, falta OK de Thomas)
 Rama: tarea/imprimir-resumido-pdf-stock
 
 ## Objetivo
@@ -130,3 +130,8 @@ relevantes para esa lista y un renglón final "Resto (N productos): total" cuand
   No quedan dudas de alcance abiertas. La entrega está lista para revisión.
 
 ## Revisión
+Claude, 04/12/2026: revisado. Impreso de prueba 77 → 35 hojas, sin listas largas (página por página: cada solapa con
+sus bloques, Stock en 4 hojas). Servidor: `guardarPdfCierre` valida PDF, nombre y tamaño, usa candado, no pisa
+repetidos; `hg_tablero.gs` idéntico. Script principal: cambios solo en Stock (orden ascendente, ventana 30 fija al
+abrir, valorizado primero) e impresión. Ojo al instalar: pide permiso de Drive (lo autoriza Thomas). Falta OK de Thomas
+para instalar y publicar.
