@@ -1,5 +1,5 @@
 # Tarea 108 — "Imprimir todo" resumido, "Guardar PDF en Drive" y Stock con lo valorizado primero
-Estado: pendiente
+Estado: aprobada (publicada 04/12/2026)
 Rama: tarea/imprimir-resumido-pdf-stock
 
 ## Objetivo
@@ -90,4 +90,56 @@ relevantes para esa lista y un renglón final "Resto (N productos): total" cuand
 
 ## Qué hice
 
+- Trabajé en este worktree, rama `tarea/imprimir-resumido-pdf-stock`. Leí `AGENTS.md`, `CLAUDE.md`,
+  el circuito de tareas, la consigna 107 y el `INSTALAR.md` de la versión instalada.
+- Copié la base a Drive `04 Sistema/Scripts/correcciones_109/`, conservando intacta la 108.
+  Regeneré `pagina2.html` completa. En el repo solo cambia esta consigna; los scripts, muestras y PDF
+  quedan en la carpeta autorizada de Drive.
+- Rehice `cierre_pagina/imprimir_todo.js` con un armado común para Imprimir todo, impresión individual
+  y Guardar PDF. Agregué `impresion.css` y `aplicar_stock_108.py` para reconstruir la entrega desde la base.
+  El impreso resume tablas/rankings a diez + Resto, conserva totales, cierra movimientos y detalles,
+  quita controles/explicaciones técnicas y acomoda bloques completos en A4 apaisado con gráficos.
+  Stock sale en dos tablas compactas: menor duración y mayor valor, solo existencias positivas.
+- Stock en pantalla: valorizado primero, moneda elegida, equivalente USD, fecha y unidades; barras de
+  diez productos + Resto; luego las tarjetas existentes y Días de stock. Ventana inicial 30 días,
+  orden ascendente y casos sin duración comparable al final, también al invertir el orden.
+- Sí modifiqué el script principal: esos bloques de Stock, metadatos de importes e impresión por solapa
+  y nativa. El diff completo está en `pagina_fuera_cierre.diff`. `cierre.js` solo agrega metadatos de
+  importes de barras y deriva el botón al armado común. Los otros dos servidores quedaron idénticos.
+- Agregué `guardarPdfCierre(base64, nombre)` al final de `cierre_web.gs`: carpeta configurable o creación
+  junto a la planilla, validación, candado y nombres repetidos con (2)/(3). El navegador conserva el
+  mismo Blob para descargarlo después de guardar; se probaron fallas y recuperación de la vista/botones.
+- Dependencias nuevas de navegador: html2canvas 1.4.1 y jsPDF 3.0.3, versiones fijadas en cdnjs, cargadas
+  al guardar. Sin paquetes nuevos en la Mac. PDF rasterizado a escala 2; límite de 15 MiB.
+- Muestra inventada reproducible: 50 productos, 90 días / 4.500 filas de ventas, 150 movimientos de caja
+  y 25 gastos. Mismos datos/filtros antes y después: **77 → 35 páginas A4 (54,5 % menos)**.
+  PDF real del navegador: **35 páginas, 7.598.761 bytes (7,60 MB)**. Se abrió y se inspeccionaron dos
+  páginas renderizadas. Se comprobó que los bytes enviados al doble del servidor son los de Descargar.
+- Pasaron Node 102, 103, 104, 106 y 107, comprobantes; Playwright 104, 105, 106 y 107; y las nuevas pruebas
+  de servidor PDF, integridad/regeneración, medición y funcionamiento 108. Se verificaron diez + Resto,
+  totales de origen, moneda/TC manual, orden/faltantes, tres tamaños de pantalla, ocho solapas,
+  impresión individual, cierre pendiente, errores y ausencia de desbordes en pantalla/papel.
+- Única prueba heredada adaptada: `prueba_cierre_107.js`, porque su igualdad exacta de página/servidor
+  ya no corresponde a este pedido. Mantiene etiquetas/ranking y servidores ajenos; la prueba 108
+  controla ahora la regeneración byte por byte, bloques únicos, sintaxis y extensión del servidor.
+- Reescribí `INSTALAR.md`: reemplazar página y `cierre_web`, huellas SHA-256 (16), reconstrucción,
+  dependencias, pruebas y alcance. El nuevo guardado requiere autorización de Drive de la cuenta
+  propietaria al instalar; está explicado. No ejecutar armadores de hojas.
+- Sin instalación, publicación, mensajes, merge ni push. El servidor de Google se probó con dobles;
+  el guardado real en Apps Script y la impresora física quedan para la revisión/instalación.
+  No quedan dudas de alcance abiertas. La entrega está lista para revisión.
+
 ## Revisión
+Claude, 04/12/2026: revisado. Impreso de prueba 77 → 35 hojas, sin listas largas (página por página: cada solapa con
+sus bloques, Stock en 4 hojas). Servidor: `guardarPdfCierre` valida PDF, nombre y tamaño, usa candado, no pisa
+repetidos; `hg_tablero.gs` idéntico. Script principal: cambios solo en Stock (orden ascendente, ventana 30 fija al
+abrir, valorizado primero) e impresión. Ojo al instalar: pide permiso de Drive (lo autoriza Thomas). Falta OK de Thomas
+para instalar y publicar.
+Claude, 04/12/2026 (agregado): pedido del encargado, el tablero abría con el dólar guardado en el navegador. Una línea
+en `aplicar_stock_108.py`: no se recuerdan serie ni valor del dólar; al abrir, oficial comprador del último dato.
+Integridad y funcional 108 OK; huellas actualizadas en `INSTALAR.md`.
+Claude, 04/12/2026 (cierre): por decisión de Thomas el botón quedó como "Descargar PDF" (el tablero corre con la
+cuenta de cada persona que entra; guardar en Drive le pedía permiso de Drive a cada uno). Servidor sin cambios.
+Instalada solo la página (pagina2.html 639ff96ddfaa766d, huella verificada antes, después y al recargar), probada
+con la implementación de prueba y publicada con OK de Thomas en la misma implementación. Verificado en vivo:
+Stock valorizado primero, días de menor a mayor, dólar al abrir = oficial comprador del último dato.
