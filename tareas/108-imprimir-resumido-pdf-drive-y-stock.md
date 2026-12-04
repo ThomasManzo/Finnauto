@@ -1,5 +1,5 @@
 # Tarea 108 — "Imprimir todo" resumido, "Guardar PDF en Drive" y Stock con lo valorizado primero
-Estado: lista para revisión (revisada por Claude, falta OK de Thomas)
+Estado: aprobada (publicada 04/12/2026)
 Rama: tarea/imprimir-resumido-pdf-stock
 
 ## Objetivo
@@ -138,3 +138,8 @@ para instalar y publicar.
 Claude, 04/12/2026 (agregado): pedido del encargado, el tablero abría con el dólar guardado en el navegador. Una línea
 en `aplicar_stock_108.py`: no se recuerdan serie ni valor del dólar; al abrir, oficial comprador del último dato.
 Integridad y funcional 108 OK; huellas actualizadas en `INSTALAR.md`.
+Claude, 04/12/2026 (cierre): por decisión de Thomas el botón quedó como "Descargar PDF" (el tablero corre con la
+cuenta de cada persona que entra; guardar en Drive le pedía permiso de Drive a cada uno). Servidor sin cambios.
+Instalada solo la página (pagina2.html 639ff96ddfaa766d, huella verificada antes, después y al recargar), probada
+con la implementación de prueba y publicada con OK de Thomas en la misma implementación. Verificado en vivo:
+Stock valorizado primero, días de menor a mayor, dólar al abrir = oficial comprador del último dato.
