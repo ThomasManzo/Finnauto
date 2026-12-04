@@ -135,3 +135,6 @@ sus bloques, Stock en 4 hojas). Servidor: `guardarPdfCierre` valida PDF, nombre 
 repetidos; `hg_tablero.gs` idéntico. Script principal: cambios solo en Stock (orden ascendente, ventana 30 fija al
 abrir, valorizado primero) e impresión. Ojo al instalar: pide permiso de Drive (lo autoriza Thomas). Falta OK de Thomas
 para instalar y publicar.
+Claude, 04/12/2026 (agregado): pedido del encargado, el tablero abría con el dólar guardado en el navegador. Una línea
+en `aplicar_stock_108.py`: no se recuerdan serie ni valor del dólar; al abrir, oficial comprador del último dato.
+Integridad y funcional 108 OK; huellas actualizadas en `INSTALAR.md`.
