@@ -1,5 +1,5 @@
 # Tarea 107 — Cierre ordenado como lo pide el socio, e "Imprimir todo" el tablero
-Estado: lista para revisión
+Estado: hecha (publicada 04/12/2026)
 Rama: tarea/cierre-orden-e-imprimir-todo
 
 Pedidos del cliente (03/12/2026, vía Thomas), después de ver el cierre de noviembre. Partir de la versión instalada
@@ -80,4 +80,4 @@ solapa en la que estaba el usuario.
 
 ## Revisión
 
-Pendiente de Claude.
+Claude, 04/12/2026: revisado el diff fuera del Cierre (solo botón e imprimir_todo). Instalada solo la página (pagina2.html 34c1fe4781ce2261) y publicada con OK de Thomas. Probado en vivo: tarjetas, orden y botón. El diálogo de impresión no se pudo probar desde el navegador automatizado: lo prueba Thomas. Claude agregó en HG Datos las ubicaciones "usado" y "devoluciones en tránsito".
