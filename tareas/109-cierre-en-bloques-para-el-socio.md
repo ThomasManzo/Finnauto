@@ -174,3 +174,8 @@ pasada, misma carpeta `correcciones_111`, mismas comprobaciones y huellas):
 4. Singular/plural: "1 producto", "1 día".
 5. Control de saldos: la nota del pie en una sola idea corta: "Los pases entre Galicia y Mercado Pago no son ingreso ni gasto."
 6. Volver a mandar capturas a 1280 y A4 de foto, stock, gastos y control. Ningún desborde (las pruebas siguen igual).
+
+Claude, 07/12/2026 — segunda pasada: Codex aplicó los puntos 1-5 y se quedó sin cupo antes de cerrar. Claude completó
+`ciDiferenciaControl` (declarada como función para que la prueba la vea), regeneró con `armar_111.py` y corrió
+`verificar_111.py`: 19 de 19 OK. Capturas revisadas (foto, stock, gastos, control en pantalla y A4). Para instalar en
+la implementación de prueba y que la revise Thomas; publicar solo con su OK.
