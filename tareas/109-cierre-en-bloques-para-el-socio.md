@@ -1,5 +1,5 @@
 # Tarea 109 — Cierre en bloques para el socio: orden nuevo, foto y stock arriba, gastos mensuales, control claro
-Estado: pendiente
+Estado: lista para revisión
 Rama: tarea/cierre-en-bloques
 
 ## Objetivo
@@ -117,5 +117,47 @@ trae el control; si falta alguno, mostrar "sin dato", nunca un número inventado
   consigna, commiteada en tu rama (sin merge ni push).
 
 ## Qué hice
+
+- Trabajé en este worktree, rama `tarea/cierre-en-bloques`. Leí AGENTS, CLAUDE, el circuito de tareas,
+  las consignas 106–108, los INSTALAR de las bases y la maqueta de referencia.
+- Entrega en Drive: `04 Sistema/Scripts/correcciones_111/`. Las carpetas 109 y 110 quedaron intactas.
+  En el repo solo cambia esta consigna; código, datos inventados, capturas y PDF quedan en la carpeta autorizada.
+- Regeneré `pagina2.html` completa desde la publicada 110. Cambié `cierre_pagina/cierre.js` e `imprimir_todo.js`;
+  agregué `bloques_111.js`, `bloques_111.css`, `stock_111.js` y el armador `armar_111.py`.
+  Las fuentes originales de estilos/armadores se conservan como referencia; el armador vigente está indicado en INSTALAR.
+- Implementé un orden común para las dos vistas, foto con diferencia USD/% y evolución, Stock con diez + Resto,
+  faltantes separados y Sin stock al final, gastos agrupados con correspondencia editable y control por cuenta/total.
+  Los umbrales de Stock son constantes comentadas: reponer menos de 45 días, parado más de 365 o sin ventas.
+- Stock usa la ventana elegida (30 por defecto). Conservé la lista operativa Días de stock, su orden y sus controles.
+  Retiré las tarjetas antiguas que duplicaban unidades/reposición/parados; En camino sigue disponible.
+  Los movimientos de caja y el detalle del resultado siguen desplegables en Tablero.
+- No hay desglose anterior de salidas por categoría en el contrato actual: omití la comparación de Gastos mensuales
+  contra el mes anterior. No comparé contra un total que incluye compras y retiros. Quedó explicado en INSTALAR.
+- El control reconstruye entradas/salidas por cuenta solo cuando cantidad y suma del detalle coinciden con la fuente;
+  si falta información, muestra «sin dato». Incluye pases por cuenta para cerrar la ecuación y aclara su compensación.
+  No cambié ningún servidor: `cierre_web.gs`, `hg_tablero.gs` y `hg_datos.gs` son idénticos a la base instalada.
+- Las láminas usan cuadros y números adaptados al ancho, con piso de 18 px en Presentación y 12 pt en papel.
+  Las notas largas quedan en Tablero. En A4, las tablas que no entran continúan con título y columnas repetidos,
+  sin cortar filas ni achicar la letra. Se conserva el armado común de impresión/descarga y la recuperación de la vista.
+- Sí hay cambios fuera del Cierre: Stock, impresión nativa del Cierre, estilos de papel y paginador.
+  Diff completo contra la 110 en `pagina_fuera_cierre.diff`. INSTALAR incluye reconstrucción y huellas SHA-256 (16).
+- Pasaron 19 pruebas: Node 102, 103, 104, 106, 107 y 111; comprobantes; servidor PDF histórico con dobles;
+  Playwright 104–108 y 110; integridad; y las nuevas verificaciones de bloques, papel extremo y descarga real.
+  La muestra ampliada revisa 600 láminas a 1920/1440/1280/1100/768/390 px, pesos/USD y letra normal/grande,
+  midiendo rectángulos de texto, cruces, contención, scroll horizontal y tamaño mínimo, también con montos largos.
+  La prueba 110 revisa otras 504 tarjetas. Sin desbordes ni superposiciones detectados en esos casos.
+- A4 verificado en ambas monedas y tamaños de letra. Descargas reales de la muestra ampliada: 44 páginas cada una,
+  10,05 MB en pesos y 10,06 MB en USD, abiertas y revisadas con sus páginas renderizadas.
+  Se verificaron bytes idénticos al enlace de descarga, límite de tamaño, errores y recuperación.
+- La muestra heredada conserva sus 50 productos y 150 movimientos: 77 páginas sin resumir → 40 en esta entrega
+  (la 109 tenía 35). El aumento responde al piso nuevo de 12 pt y a continuaciones legibles; está documentado.
+  Capturas de Presentación completa a 1280 y A4 de foto/stock/gastos/control, pruebas y resultados quedan en Drive.
+- Adapté pruebas anteriores solo por los cambios pedidos: orden/final de 107; armador de integridad;
+  cantidad de hojas calculada y renglones Sin stock/Sin dato de 108; reducción sin exigir la mitad por el piso tipográfico.
+  La prueba del guardado en Drive lee su copia histórica, retirada de la instalación antes de esta tarea.
+  El detalle de cada adaptación está en INSTALAR.
+- Sin dependencias nuevas, datos reales en el repo, armadores de hojas, instalación, publicación, merge ni push.
+  Falta la revisión humana en una implementación de prueba y la impresora física; no se probaron dispositivos físicos.
+  Entrega lista para revisión, sin dudas de alcance abiertas.
 
 ## Revisión
