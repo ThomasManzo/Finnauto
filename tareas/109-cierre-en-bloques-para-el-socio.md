@@ -161,3 +161,16 @@ trae el control; si falta alguno, mostrar "sin dato", nunca un número inventado
   Entrega lista para revisión, sin dudas de alcance abiertas.
 
 ## Revisión
+Claude, 07/12/2026 — primera revisión: la estructura, el orden, los colores y las pruebas están bien. Corregir (segunda
+pasada, misma carpeta `correcciones_111`, mismas comprobaciones y huellas):
+1. **Números de los cuadros más grandes**, como la maqueta: el número principal de cada cuadro tiene que ser lo más
+   grande de la lámina después del título (referencia: `min(60px, 12.5cqi)` en cuadros de 3 columnas y `min(44px, 13cqi)`
+   en los de 4). Hoy salen de ~26 px en Foto, Stock y Gastos: se ven como texto, no como bloque.
+2. **Montos cortos en los cuadros**, sin centavos: en pesos usar el formato corto del Cierre (ej. "$ 70,7 M", "$ 560 mil"
+   si es menos de un millón, el mismo criterio que usa el resumen ejecutivo); en dólares "USD 557.736" sin decimales.
+   Vale para títulos ("El mes costó $ 3,1 M") y cuadros. En tablas (stock, control) también sin centavos.
+3. **Gastos mensuales**: en cada bloque, debajo del número, listar **solo las categorías que tuvieron movimientos**, con su
+   monto corto (ej. "Personal y honorarios $ 9,2 M · Contadora $ 0,8 M"), no la lista de todas las posibles.
+4. Singular/plural: "1 producto", "1 día".
+5. Control de saldos: la nota del pie en una sola idea corta: "Los pases entre Galicia y Mercado Pago no son ingreso ni gasto."
+6. Volver a mandar capturas a 1280 y A4 de foto, stock, gastos y control. Ningún desborde (las pruebas siguen igual).
