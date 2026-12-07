@@ -1,0 +1,121 @@
+# Tarea 109 — Cierre en bloques para el socio: orden nuevo, foto y stock arriba, gastos mensuales, control claro
+Estado: pendiente
+Rama: tarea/cierre-en-bloques
+
+## Objetivo
+El socio que lee el cierre es un señor grande, muy exigente, que no lee letra chica. Le encantó la lámina "Resumen
+ejecutivo" (números separados en bloques, grandes y claros). Dijo que la información y el formato están muy bien, y pidió
+estos ajustes. **Todas las láminas del Cierre tienen que leerse como el resumen ejecutivo**: pocos cuadros, números
+grandes, texto corto, color solo en lo importante. **Nada se pisa con nada y nada se desborda**, en pantalla, en tablet,
+en celular y en el impreso/PDF.
+
+Hay una maqueta aprobada en espíritu (números inventados) en Drive:
+`Clientes/<cliente>/04 Sistema/Web/maqueta_cierre_vivanco.html`. Mirarla primero: es la referencia de estilo
+(cuadros con borde, número grande que se achica según el ancho del cuadro con `cqi`, rojo/verde/bordó, chips).
+La ruta exacta de la carpeta del cliente está en `docs/mapa_de_chats.md` (no va al repo).
+
+## Contexto
+- Versión publicada: Tablero Final v47. Base en Drive `04 Sistema/Scripts/correcciones_110/` (su `pagina2.html` =
+  la de `correcciones_109` + el bloque de estilo `css-tarjetas-110`, que agrega `aplicar_110.py`). Las fuentes del Cierre
+  (`cierre_pagina/cierre.js`, `cierre.css`, `imprimir_todo.js`, `impresion.css`, armadores `armar_pagina_cierre.py`,
+  `aplicar_stock_108.py`) están en `correcciones_109/`. Leer los `INSTALAR.md` de 109 y 110 y las consignas 106-108.
+- Las láminas se arman en `ciLaminas(d)` / `ciLaminasDetalle` y el orden está en `tableroCierre` y `presentacionCierre`
+  (lista `orden`). Ambas vistas (Tablero y Presentación) usan el orden nuevo. "Imprimir todo" y "Descargar PDF" usan la
+  Presentación y el resumen de papel de la tarea 108: tienen que seguir funcionando y sin desbordes.
+- No correr `armarDetalleCierre` ni ningún armador de hojas. No tocar datos.
+
+## Resultado esperado
+
+### 1. Orden nuevo de las láminas (las dos vistas)
+1. Resumen ejecutivo (igual que hoy).
+2. **La foto: si cerramos hoy** (sube; hoy está en el medio).
+3. **Stock** (cuadro por producto, ver punto 3) y después Stock por ubicación.
+4. Importaciones (mercadería en camino).
+5. Ventas: mes a mes, provincias, producto estrella, ranking.
+6. Caja: cuánto entró y dónde está la plata.
+7. **Gastos mensuales** (reemplaza a "En qué se fue la plata", ver punto 4). Los movimientos uno por uno desplegables
+   siguen disponibles en la vista Tablero.
+8. Resultado (cascada, mercadería, gastos del mes).
+9. Para revisar y Rotación.
+10. **Control de saldos** (baja; ver punto 5).
+11. Para decidir.
+12. **Para cerrar del todo** (lo "a confirmar"), última.
+
+### 2. La foto
+Tres cuadros grandes: "Lo que vale la empresa", "Lo que pusieron los socios" y **"Si cerramos hoy"** (diferencia en USD y
+%; rojo si es pérdida, verde si es ganancia; es el número destacado con borde bordó). Debajo, dos cuadros: "Contra el
+mes pasado" (de X % a Y %; verde si mejoró, rojo si empeoró, con los puntos de diferencia) y "Dónde está el valor"
+(mercadería, en camino, caja, créditos a favor, deudas: en una o dos líneas). Título = la frase con el número
+("Si cerramos hoy, perdemos USD …" / "…, ganamos USD …").
+
+### 3. Stock (Cierre y también la solapa Stock)
+- Arriba, tres cuadros: **Stock a costo** (total + unidades, destacado), **Para reponer** (cantidad de productos; rojo si
+  hay) y **Parados** (cantidad).
+- Debajo, **un cuadro/tabla por producto ordenado de mayor a menor stock en plata**: Producto, Stock a costo, Unidades,
+  Días de stock, y un chip (reponer = rojo, parado = gris, bien = verde). Máximo 10 renglones + "Resto (N productos)" con
+  su total; **los productos sin stock van al final** en un renglón gris "Sin stock (N productos)".
+- Días de stock en el Cierre: unidades al cierre ÷ venta diaria del período (vendidas del período ÷ días del período).
+  Si no se vendió nada: "no se vende" (cuenta como parado si tiene stock). Reponer = menos de 45 días; parado = más de
+  365 días o sin ventas. Dejar esos dos umbrales como constantes con comentario.
+- En la solapa Stock: el bloque "Dónde está la plata del stock" (barras) se reemplaza por esta misma tabla (con los días
+  de la ventana elegida, 30 por defecto). La lista "Días de stock" de abajo **queda como está** (de menor a mayor: lo
+  pidió el encargado y no se cambia).
+
+### 4. Gastos mensuales (reemplaza "En qué se fue la plata")
+Lo que cuesta mantener la empresa en el mes, a partir de las **salidas de caja por categoría** que ya calcula el Cierre
+(sin los pases entre cuentas). Agrupar categorías en bloques con una tabla de correspondencia **en el código, comentada y
+fácil de editar** (una categoría que no esté en la tabla va a "Otros gastos"):
+- **Gastos fijos**: Personal y honorarios, Contadora, Suscripciones, Alquiler, Servicios, Sueldos, Honorarios.
+- **Publicidad**: Publicidad.
+- **Mercado Libre y envíos**: Comisiones, Factura de Mercado Libre, Reintegros de envíos, Reclamos y devoluciones ML,
+  Logística, Flex, Envíos.
+- **Impuestos**: Impuestos.
+- **Otros gastos**: lo que no esté en ninguna lista (Tarjeta empresa, Compras con MP, etc.). Solo se muestra si hay.
+- **Aparte, cuadro gris punteado**: "Compras de mercadería e importación" = Importación y fletes + Proveedores, con la
+  bajada "No es gasto del mes: se convierte en stock". Y si hay salidas a Socios, otro cuadro gris "Retiros de socios".
+Arriba, el título "El mes costó $ X" (suma de los bloques de gasto, sin los cuadros aparte). Cada bloque: número grande
+y la lista corta de qué incluye. El de mayor importe va destacado. Si el Cierre ya tiene los datos del período anterior,
+agregar un cuadro "Contra el mes anterior" (+/− %; rojo si subió, verde si bajó, y qué bloque se movió más); si no los
+tiene, **no inventarlo**: omitir el cuadro y anotarlo en "Qué hice".
+
+### 5. Control de saldos, más claro
+Una fila por cuenta (Galicia, Mercado Pago) y una de total: **Saldo inicial + Entró − Salió = Saldo final** y
+"¿Coincide con el banco?" (chip verde "Sí, al centavo" o rojo con la diferencia). Título: "Los saldos cierran al centavo"
+o "Revisar: los saldos no cierran por $ X". Pases entre cuentas aclarados en una línea al pie. Usar los datos que ya
+trae el control; si falta alguno, mostrar "sin dato", nunca un número inventado.
+
+### 6. Formato de todas las láminas (vista Presentación, impreso y PDF)
+- Estilo del resumen ejecutivo y de la maqueta: cuadros con borde, número grande que **se ajusta al ancho de su cuadro**
+  (como `css-tarjetas-110`: `container-type:inline-size` + `font-size:min(Npx, Mcqi)`), títulos cortos.
+- Letra mínima en Presentación: 18 px en pantalla y 12 pt en papel. Las notas largas (`ci-nota` y similares) no se ven en
+  Presentación ni en papel: quedan en la vista Tablero.
+- Color solo en lo importante: verde = bien, rojo = pérdida o alerta, borde bordó = el número que hay que leer sí o sí
+  (uno por lámina). Todo lo demás en negro/gris.
+- El resto de las láminas (Importaciones, Ventas, Caja, Resultado, Rotación, Para decidir, Para cerrar del todo) se pasan
+  al mismo estilo de cuadros sin cambiar su contenido.
+
+## Archivos permitidos
+- Drive: carpeta nueva `04 Sistema/Scripts/correcciones_111/` (copia de lo necesario de 109 y 110; no pisar esas
+  carpetas). Fuentes del Cierre, armadores, `pagina2.html` regenerada completa, pruebas, capturas e `INSTALAR.md`.
+  `cierre_web.gs` solo si hace falta un dato que no llega a la página (decirlo y mostrar el diff; no tocar la lectura de
+  las hojas `_ci_det_*`).
+- Repo: solo esta consigna ("Qué hice").
+- Si tocás el script principal de `pagina2.html` fuera del Cierre (solapa Stock), dejar el diff en `pagina_fuera_cierre.diff`.
+
+## Comprobaciones
+- Pruebas con datos inventados (node + Playwright): orden de las 12 láminas en las dos vistas; foto/stock/gastos/control
+  con los cuadros y colores pedidos; stock ordenado por plata con sin stock al final; gastos agrupados según la tabla
+  (y "Otros" para una categoría desconocida); control con una cuenta que no cierra.
+- **Ningún desborde ni superposición**: en todas las láminas, a 1920, 1440, 1280, 1100, 768 y 390 px, con letra normal y
+  grande, en pesos y dólares, comprobar por código que ningún texto se sale de su cuadro ni se pisa con otro (rectángulos
+  que se cruzan) y que no hay scroll horizontal. Lo mismo en el impreso A4 apaisado y en el PDF de "Descargar PDF".
+  Probar el peor caso con montos largos (ej. "−USD 1.444.418", "$ 9.581.234.567").
+- Las pruebas 102-108 y 110 siguen pasando (actualizar solo lo que cambie por esta consigna, y decirlo).
+- Capturas: Presentación completa a 1280 y A4 (foto, stock, gastos, control) para que las revise Claude.
+- `INSTALAR.md` con huellas SHA-256 (16). No instalar ni publicar nada en Google. Nada de datos reales en el repo
+  (es público): ni montos ni nombres del cliente. Comentarios en criollo. Al terminar, "Qué hice" al final de esta
+  consigna, commiteada en tu rama (sin merge ni push).
+
+## Qué hice
+
+## Revisión
