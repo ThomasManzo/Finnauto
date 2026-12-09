@@ -179,3 +179,25 @@ Claude, 07/12/2026 — segunda pasada: Codex aplicó los puntos 1-5 y se quedó 
 `ciDiferenciaControl` (declarada como función para que la prueba la vea), regeneró con `armar_111.py` y corrió
 `verificar_111.py`: 19 de 19 OK. Capturas revisadas (foto, stock, gastos, control en pantalla y A4). Para instalar en
 la implementación de prueba y que la revise Thomas; publicar solo con su OK.
+
+Claude, 09/12/2026 — tercera pasada (OK de Thomas). Revisado en la implementación de prueba con datos reales: hay
+contradicciones entre láminas. Trabajar en carpeta nueva `04 Sistema/Scripts/correcciones_113/` (copia de
+`correcciones_111`; no pisar 111 ni 112). **Incluir el arreglo de impresión de `correcciones_112`** (ya publicado en v48):
+en `imprimir_todo.js` la condición `if(!n.matches('.lamina')&&!n.querySelector(':scope>.ledger-row'))throw` y la regla de
+dos columnas que `aplicar_112.py` agrega al `<style id="css-resumen-print">`; que el armador lo deje en las fuentes, no a mano.
+1. **Un solo criterio para "reponer"**: la tabla de Stock y la decisión "Reponer …" de "Para decidir" usan el mismo umbral:
+   el plazo de reposición que ya usa el tablero para esa decisión (buscar de dónde sale; hoy da 150 días). Sacar
+   `CI_REPONER_DIAS=45`. Un producto con menos días de stock que ese plazo es "reponer" en los dos lados.
+2. **"Parado" solo si no se vendió nada** en la ventana elegida (y tiene stock). Lo que tiene stock para más de 365 días
+   pero sí se vendió pasa a **"mucho stock"**, en amarillo (no rojo). Mismo criterio en la solapa Stock.
+3. **Gastos mensuales: publicidad y Mercado Libre juntos.** La publicidad de ML se paga dentro de la "Factura de Mercado
+   Libre", así que el cuadro "Publicidad" sale $0 y choca con el Resultado. Un solo bloque **"Mercado Libre: publicidad y
+   cargos"** con la Factura de ML y la publicidad. Además, **no mostrar ningún bloque que dé $0**.
+4. **Control de saldos**: en la vista Presentación (y en el impreso/PDF) no mostrar la línea roja "saldo informado … difiere
+   del extracto" debajo de una tabla que dice "Sí, al centavo". Esa línea queda solo en la vista Tablero.
+5. **Sin centavos en ninguna lámina** de la Presentación: provincias, mercadería (los más vendidos) y gastos del mes con el
+   formato corto de la segunda pasada. Y **mercadería y gastos del mes en formato bloque** (cuadros con número grande y
+   pocas líneas debajo, como Foto/Stock/Gastos), no tablas densas. En la vista Tablero pueden seguir las tablas.
+Mismas comprobaciones de la consigna (desbordes, superposición, A4, PDF, montos largos), `verificar_*` actualizado con
+pruebas nuevas para 1-5 (incluida una foto con 40 renglones en Empresa que se imprime), capturas a 1280 y A4 de stock,
+gastos, control, mercadería y gastos del mes, e `INSTALAR.md` con huellas. No instalar ni publicar.
