@@ -160,6 +160,53 @@ trae el control; si falta alguno, mostrar "sin dato", nunca un número inventado
   Falta la revisión humana en una implementación de prueba y la impresora física; no se probaron dispositivos físicos.
   Entrega lista para revisión, sin dudas de alcance abiertas.
 
+### Tercera pasada
+
+- Completada el 09/12/2026 en esta misma rama, `tarea/cierre-en-bloques`. Trabajé en Drive,
+  `04 Sistema/Scripts/correcciones_113/`, copia de la 111. Las carpetas 111 y 112 quedaron intactas.
+- Unifiqué el plazo de reposición de Stock y Para decidir: toma el ajuste elegido en Stock o, sin ajuste,
+  `datos.config.plazo_reposicion_dias` (respaldo de 150 días). Eliminé el umbral fijo de 45 días.
+  Los cuadros de Stock se actualizan también al cambiar ese plazo; se conserva el orden operativo por días.
+- Parado ahora significa stock positivo sin ventas en la ventana elegida. Más de 365 días con ventas es
+  «mucho stock», amarillo. Apliqué la regla en el Cierre, las fichas, el filtro y el papel de Stock;
+  también corregí el importe llamado «stock parado» en Rotación/Para decidir, que antes incluía productos vendidos.
+- Unifiqué Publicidad y el anterior grupo de Mercado Libre/envíos en «Mercado Libre: publicidad y cargos».
+  Se ocultan los bloques de importe cero, incluidos compras y retiros; los faltantes siguen informándose.
+  No agregué comparación mensual sin el desglose anterior, que sigue ausente en el contrato del servidor.
+- El aviso «saldo informado … difiere del extracto» queda solo en Tablero. La Presentación, el impreso y el PDF
+  conservan el control del extracto y las diferencias reales, sin ese aviso contradictorio.
+- Presentación sin centavos, con el formato corto solicitado, también en provincias, A confirmar y referencia
+  de cambio. Mercadería y Gastos del mes usan cuadros de seis por lámina; los detalles de Tablero se conservan.
+  En papel quedan diez más Resto y los totales de origen, con continuación por filas completas de cuadros.
+- Incorporé la condición de continuación de la 112 en `imprimir_todo.js` y sus dos columnas de Empresa en
+  `impresion.css`. Todo se incorpora desde las fuentes al regenerar `css-resumen-print`, sin retoques manuales.
+- Fuentes modificadas: `cierre.js`, `bloques_111.js`, `bloques_111.css`, `stock_111.js`, `imprimir_todo.js`
+  e `impresion.css`. Agregué `detalle_113.js` y `armar_113.py`; regeneré `pagina2.html` y el diff completo
+  `pagina_fuera_cierre.diff`. Las órdenes antiguas de armado y verificación delegan a las nuevas.
+  Los tres servidores `.gs` siguen idénticos a la 111; no se tocó la lectura de `_ci_det_*`.
+- **22 de 22 pruebas OK** con `verificar_113.py`: Node, comprobantes, integridad, visuales heredadas,
+  regresión de impresión 112, casos nuevos 113, papel extremo y descargas reales. La geometría revisó
+  672 láminas en los seis anchos pedidos, ambas monedas y tamaños de letra, más las 504 tarjetas de la 110.
+  Sin desbordes ni cruces detectados; piso de 18 px en pantalla y 12 pt en A4, también con montos largos.
+- Pruebas nuevas: plazos configurados y ajustados, límites de estados, cero ventas y falta de datos,
+  amarillo y cambio de ventana, agrupación ML/publicidad, bloques en cero, aviso solo en Tablero y cuadros
+  sin centavos. Empresa pasó 32 combinaciones con 6/20/40/80 renglones, sin perder filas.
+- Adapté las expectativas de Node 111 por las reglas nuevas; visual 106 cuenta cuadros en vez de filas;
+  funcional 108 comprueba por separado la suma original de Resto y su monto abreviado, con tolerancia
+  mínima de coma flotante. Integridad usa el armador nuevo; bloques y PDF amplían la evidencia.
+  Las restantes adaptaciones heredadas y sus motivos están detallados en `INSTALAR.md`.
+- Muestra heredada: 77 → 42 hojas (111: 40); el aumento corresponde a los nuevos cuadros y continuaciones.
+  Muestra ampliada: 47 hojas; con 40 renglones en Empresa, los PDF reales tienen 49 páginas cada uno,
+  11.311.110 bytes en pesos y 11.437.715 en USD. Se verificaron A4, descarga idéntica al enlace,
+  límite de tamaño, errores y recuperación. Revisé capturas y páginas renderizadas.
+- Capturas a 1280 de todas las partes de Stock, Gastos mensuales, Control, Mercadería y Gastos del mes,
+  además de Foto y Presentación completa; A4, PDF y contactos en la carpeta 113. `INSTALAR.md` incluye
+  reconstrucción, alcance, resultados y huellas SHA-256 (16); manifest completo en `huellas_113.sha256`.
+  Huella de `pagina2.html`: `b84ef5ee21bf962a`.
+- Sin dependencias nuevas, datos reales en el repo, armadores de hojas, instalación ni publicación.
+  Solo se modifica esta consigna en git. Quedan para la revisión posterior Google y la impresora física;
+  no quedan dudas de alcance abiertas. Commit en esta rama, sin merge ni push.
+
 ## Revisión
 Claude, 07/12/2026 — primera revisión: la estructura, el orden, los colores y las pruebas están bien. Corregir (segunda
 pasada, misma carpeta `correcciones_111`, mismas comprobaciones y huellas):
