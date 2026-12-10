@@ -1,5 +1,8 @@
 # Tarea 111 — Ventas: tocar un día (o semana/mes) y ver el margen de cada producto
 
+Estado: lista para revisión
+Rama: tarea/margen-por-producto
+
 ## Objetivo
 En el bloque **"Margen de cada día"** de Ventas (tarea 110), cada fila de la tabla se puede tocar y se abre debajo el
 detalle de ese día/semana/mes: **qué productos se vendieron y cuánto dejó cada uno**. Lo lee un socio de casi 80 años:
@@ -34,3 +37,36 @@ letra grande, poca información, margen negativo en rojo.
 - `verificar_114.py` sigue pasando contra la página nueva.
 - Capturas del detalle abierto a 1280 y 390. Nada de datos reales en el repo. No instalar ni publicar. Comentarios en
   criollo. Al terminar, "Qué hice" al final de esta consigna, commiteado en tu rama (sin merge ni push).
+
+## Qué hice
+
+- Creé `correcciones_115/` en la carpeta de Scripts indicada, con `aplicar_115.py`, la página completa,
+  pruebas, capturas, PDF de muestra e `INSTALAR.md`. La base 114 quedó intacta; el generador comprueba
+  su huella antes de aplicar los cambios. Las huellas SHA-256 (16) están en `INSTALAR.md`.
+  Página entregada: `e8534963bd0b7dae`. Resultado final: **24/24 pruebas OK** (10/12/2026),
+  incluidas las 23 heredadas de `verificar_114.py` y la batería nueva.
+- Cada fila abre y cierra los productos con clic en cualquier celda o con Enter/Espacio sobre la fecha.
+  El botón informa su estado y conserva el foco. Cambiar período o agrupación cierra los detalles;
+  cambiar moneda o imprimir conserva los intervalos abiertos.
+- El detalle agrupa las mismas ventas y usa la misma conversión y tratamiento de faltantes que
+  `medir()`, sin recalcular costos ni Flex. Muestra diez productos de mayor margen y Resto; mantiene
+  una fila explícita para ventas sin producto identificado. Un código sin catálogo se muestra por
+  su código, y una venta con nombre pero sin código conserva ese nombre.
+- Las filas visibles, incluidos Resto y Sin producto identificado, se ordenan por margen descendente;
+  las pérdidas quedan al final y en rojo. Los negativos fuera de los diez están incluidos en Resto.
+  Se repite el aviso provisorio. El porcentaje usa los importes exactos; se reparte solo el redondeo
+  visual, con ajuste menor a una unidad por renglón, para que los enteros sumen el total de la fila.
+- Imprimir, Imprimir todo, Descargar PDF y Ctrl+P conservan solo los detalles abiertos. Cada detalle
+  puede continuar en otra hoja sin cortar productos ni aplicar nuevamente el recorte de diez filas.
+  El paginador repite título y columnas; Ctrl+P repite columnas con los saltos del navegador.
+  Se conserva el calendario completo y el estado al volver.
+- Pruebas nuevas con datos inventados: 60 combinaciones y 996 intervalos de cuentas, 96 combinaciones
+  de pantalla y 64 de impresión. Incluyen pesos/USD, conversión por fecha/fija, día/semana/mes,
+  límites 31/32 días, orden, Resto, filas sin identificación, margen negativo, datos faltantes,
+  cargos sin venta, período vacío, teclado y nombres con caracteres especiales.
+- Dejé capturas del detalle abierto a 1280 y 390 px y PDF A4, descarga y Ctrl+P. Revisé las páginas
+  renderizadas y la continuación con nombres largos. La regresión `verificar_114.py` se ejecuta
+  contra la página nueva; solo se adapta su prueba de integridad para regenerar con `aplicar_115.py`.
+- En el repo modifiqué únicamente esta consigna. No agregué datos reales ni dependencias, no cambié
+  servidores ni instalé o publiqué. Sin merge ni push. Límite: pruebas locales, sin implementación
+  real de Google ni impresora física.
