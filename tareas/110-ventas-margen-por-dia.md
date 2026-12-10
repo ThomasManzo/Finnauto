@@ -4,7 +4,7 @@ Estado: lista para revisión
 Rama: tarea/margen-por-dia
 
 ## Objetivo
-En la solapa **Ventas** del tablero web de Horizon, un bloque nuevo **"Margen de cada día"**: para cada día del período
+En la solapa **Ventas** del tablero web del cliente, un bloque nuevo **"Margen de cada día"**: para cada día del período
 elegido, cuánto se vendió, cuánto margen dejó (en $ o USD según la moneda elegida) y el margen %. Arriba, el total del
 período. Lo lee un socio de casi 80 años: números grandes, poca letra, color solo en lo importante (margen negativo en rojo).
 
