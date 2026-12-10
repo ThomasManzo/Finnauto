@@ -21,6 +21,7 @@ USO
 """
 
 import os
+import re
 import sys
 import json
 import datetime
@@ -545,11 +546,22 @@ def carpeta_consulta(raiz, consulta, empresa="AA"):
 
 
 def _resumir_error_parte(error, tok):
-    """Deja sólo un motivo corto; nunca copia el token ni filas descargadas."""
+    """Deja sólo un motivo corto; nunca copia el token ni filas descargadas.
+
+    La dirección completa de Live ocupaba casi todo el espacio y el motivo que da Tango
+    (lo que importa para saber qué arreglar) quedaba cortado (10/12/2026). Por eso la
+    dirección se achica a "(proceso N)" y el motivo entra entero.
+    """
     texto = " ".join(str(error or "sin detalle").split())
     if tok:
         texto = texto.replace(str(tok), "[token oculto]")
-    return texto[:150]
+
+    def _achicar(m):
+        proceso = re.search(r"[?&]process=(\d+)", m.group(0))
+        return "(proceso %s)" % proceso.group(1) if proceso else "(Live)"
+
+    texto = re.sub(r"en https?://\S+?(?=:\s|$)", _achicar, texto)
+    return texto[:200]
 
 
 def _escribir_parte_tango(raiz, ok, total, fallas, tok="", ahora=None):
