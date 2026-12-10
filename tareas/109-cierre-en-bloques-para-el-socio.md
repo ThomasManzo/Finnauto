@@ -214,7 +214,7 @@ pasada, misma carpeta `correcciones_111`, mismas comprobaciones y huellas):
    grande de la lámina después del título (referencia: `min(60px, 12.5cqi)` en cuadros de 3 columnas y `min(44px, 13cqi)`
    en los de 4). Hoy salen de ~26 px en Foto, Stock y Gastos: se ven como texto, no como bloque.
 2. **Montos cortos en los cuadros**, sin centavos: en pesos usar el formato corto del Cierre (ej. "$ 70,7 M", "$ 560 mil"
-   si es menos de un millón, el mismo criterio que usa el resumen ejecutivo); en dólares "USD 557.736" sin decimales.
+   si es menos de un millón, el mismo criterio que usa el resumen ejecutivo); en dólares "USD 123.456" sin decimales.
    Vale para títulos ("El mes costó $ 3,1 M") y cuadros. En tablas (stock, control) también sin centavos.
 3. **Gastos mensuales**: en cada bloque, debajo del número, listar **solo las categorías que tuvieron movimientos**, con su
    monto corto (ej. "Personal y honorarios $ 9,2 M · Contadora $ 0,8 M"), no la lista de todas las posibles.
