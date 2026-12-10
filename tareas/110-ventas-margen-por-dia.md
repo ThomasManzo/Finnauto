@@ -1,5 +1,8 @@
 # Tarea 110 — Ventas: margen de lo vendido, día por día
 
+Estado: lista para revisión
+Rama: tarea/margen-por-dia
+
 ## Objetivo
 En la solapa **Ventas** del tablero web de Horizon, un bloque nuevo **"Margen de cada día"**: para cada día del período
 elegido, cuánto se vendió, cuánto margen dejó (en $ o USD según la moneda elegida) y el margen %. Arriba, el total del
@@ -38,3 +41,31 @@ período. Lo lee un socio de casi 80 años: números grandes, poca letra, color 
 - Las pruebas de `verificar_113.py` siguen pasando (correrlas contra la página nueva).
 - Capturas del bloque a 1280 y A4. Nada de datos reales en el repo. No instalar ni publicar. Comentarios en criollo.
   Al terminar, "Qué hice" al final de esta consigna, commiteado en tu rama (sin merge ni push).
+
+## Qué hice
+
+- Creé `correcciones_114/` en la carpeta de Scripts indicada, con `aplicar_114.py`, la página completa,
+  pruebas, capturas, PDF de muestra e `INSTALAR.md` con huellas SHA-256 (16). La base 113 quedó intacta.
+  Huella de la página entregada: `1139c7847fc35e4f`. Resultado final: **23/23 pruebas OK** (10/12/2026).
+- Agregué **Margen de cada día** después del gráfico de Ventas: tres tarjetas, detalle descendente,
+  importes enteros, margen negativo en rojo, aviso provisorio de Flex y aclaración de publicidad mensual.
+  Tanto los totales como cada intervalo usan `medir()` y la conversión existente. La comparación está
+  en las tarjetas; el margen % compara puntos porcentuales. Esta solapa no tiene filtro de canal.
+- Hasta 31 días muestra días con movimientos. En períodos más largos usa meses si está elegido Mes;
+  para Semana o Día usa semanas, recortadas al período. Conserva cargos/devoluciones con venta cero,
+  porque omitirlos haría perder margen; omite los días sin movimientos. Mantiene los datos faltantes.
+- Exceptué esta tabla del resumen de diez filas y habilité su continuación con el paginador existente:
+  conserva todos los renglones, repite título/columnas y usa letra de 12 pt en la tabla de A4. Corregí
+  el ancho mínimo heredado solo para la tabla nueva apilada en celular.
+- Pruebas: las 22 de `verificar_113.py` contra la página nueva, más `prueba_margen_114.py`: 180 casos
+  de cuentas y filtros, 96 combinaciones de pantalla y 32 de impresión. Incluyen pesos/USD, conversión
+  por fecha/fija, comparación anterior/anual, 7/30/90 días y límites 31/32, Flex faltante/estimado,
+  negativos y datos faltantes. Las sumas coinciden con `medir()` y las filas de origen con diferencia
+  menor a una millonésima de unidad monetaria; se conserva el redondeo visual existente.
+- Verifiqué A4, Imprimir todo, Ctrl+P y descarga real de PDF; dejé captura a 1280 px y páginas A4
+  renderizadas para revisión. Los resultados completos están en los JSON y logs de la carpeta nueva.
+  La única adaptación de la suite heredada es el generador usado por la prueba de integridad.
+- En el repo modifiqué únicamente esta consigna. Usé datos inventados; no agregué datos reales ni
+  dependencias. No modifiqué servidores, no instalé ni publiqué. Sin merge ni push.
+- Límite: las pruebas son locales; no se usó una implementación real de Google ni impresora física.
+  No quedaron dudas que bloqueen la revisión.
