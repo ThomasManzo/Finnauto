@@ -23,6 +23,33 @@ PATRON_DESAFIO = re.compile(r'\b(ingres[aá]|introduc[ií]|escrib[ií])\s+(el|tu
 # Cartel de Macro cuando quedó una sesión abierta (relevado por Thomas el 10/12/2026).
 PATRON_SESION_ACTIVA = re.compile(r'sesi[oó]n\s+activa', re.I)
 
+# 10/12/2026: Macro muestra a veces un cartel de publicidad ("Popup - Oferta exclusiva", de la
+# herramienta de marketing Evergage: todo lo suyo empieza con "evg-") que tapa la pantalla y no deja
+# hacer clic. Es solo publicidad: se lo oculta en NUESTRA vista con una regla de estilo. No se toca
+# nada de seguridad ni se acepta ninguna oferta.
+ESTILO_SIN_PUBLICIDAD = ('#evg-exit-intent-popup, [id^="evg-"], .evg-overlay, .evg-visible[role=dialog] '
+                         '{display:none !important; visibility:hidden !important; pointer-events:none !important}')
+SCRIPT_SIN_PUBLICIDAD = '''(() => {
+  const poner = () => {
+    if (document.getElementById('finauto-sin-publicidad') || !document.head) return;
+    const s = document.createElement('style');
+    s.id = 'finauto-sin-publicidad';
+    s.textContent = %s;
+    document.head.appendChild(s);
+  };
+  poner();
+  document.addEventListener('DOMContentLoaded', poner);
+})()''' % repr(ESTILO_SIN_PUBLICIDAD)
+
+
+def ocultar_publicidad(page):
+    """Pone la regla que oculta la publicidad en cada marco ya abierto (los nuevos la reciben solos)."""
+    for marco in page.frames:
+        try:
+            marco.evaluate(SCRIPT_SIN_PUBLICIDAD)
+        except Exception:
+            pass
+
 
 class MotivoMacro(RuntimeError):
     """Error escrito por este bot (no por Playwright): solo describe qué pasó, nunca trae lo tipeado,
@@ -197,6 +224,8 @@ class BotMacroNavar(BotBanco):
             if not self.clave_empresa:
                 raise MotivoMacro('Falta clave empresa; ejecutar setup_credenciales.py --cliente navar --banco macro')
             accion = 'abriendo la página'
+            # Toda página que abra esta pestaña recibe la regla que oculta la publicidad.
+            page.add_init_script(SCRIPT_SIN_PUBLICIDAD)
             page.goto(self.url, timeout=timeout)
             self.frenar_desafio(page)
             accion = 'buscando el campo Usuario y su botón'
@@ -271,6 +300,7 @@ class BotMacroNavar(BotBanco):
         if not self.capturar_empresa_activa(page):
             raise RuntimeError('Empresa no confirmada.')
         # Solo cerramos carteles por su cruz o botón de cierre, nunca sus propuestas.
+        ocultar_publicidad(page)
         cierres = _visibles(page.locator('[role=dialog] button[aria-label*="Cerrar"], .modal:visible .close, .ui-dialog-titlebar-close:visible'))
         if len(cierres) > 1:
             raise RuntimeError('Hay más de un cierre de cartel.')
@@ -291,6 +321,7 @@ class BotMacroNavar(BotBanco):
                 self.saldo_inicio = montos[0]
         except Exception as e:
             log('   Aviso: no pude leer la fila de la cuenta en el inicio (%s); sigo con el detalle.' % type(e).__name__)
+        ocultar_publicidad(page)
         celda.click(timeout=timeout)
         self.confirmar_cuenta(page, timeout)
 
@@ -358,6 +389,7 @@ class BotMacroNavar(BotBanco):
         except RuntimeError as e:
             log('   No vi el botón del cartel (%s); voy por el menú.' % str(e)[:80])
             boton = None
+        ocultar_publicidad(page)
         if boton:
             boton.click(timeout=timeout)
         else:
@@ -383,6 +415,7 @@ class BotMacroNavar(BotBanco):
                 captura(page, 'ERROR_bandeja_demora')
                 raise RuntimeError('Macro no finalizó el pedido en 180 segundos.')
             page.wait_for_timeout(10000)
+            ocultar_publicidad(page)
             # Botón redondo de recargar; si no se lo reconoce, se vuelve a entrar a la bandeja por el menú.
             try:
                 _esperar_unico(page, [lambda m: m.get_by_role('button', name=re.compile('recargar|actualizar', re.I)),
@@ -402,8 +435,10 @@ class BotMacroNavar(BotBanco):
                     viejo.unlink()
             self.confirmar_cuenta(page, timeout)
             pedido = dt.datetime.now()
+            ocultar_publicidad(page)
             self.unico(page, '#actionButtonDescargaXlsCuentas', timeout).click(timeout=timeout)
             flecha = self._bandeja(page, pedido, timeout)
+            ocultar_publicidad(page)
             with page.expect_download(timeout=timeout) as info:
                 flecha.click(timeout=timeout)
             descarga = info.value
@@ -445,6 +480,7 @@ class BotMacroNavar(BotBanco):
             return
         self.salio = True
         try:
+            ocultar_publicidad(page)
             self.unico(page, 'a#widgetLogoutBtn', 3000).click(timeout=3000)
             # La salida tarda: se espera a que el botón Salir desaparezca (vuelve al ingreso), hasta 15 s.
             page.locator('a#widgetLogoutBtn').first.wait_for(state='hidden', timeout=15000)
