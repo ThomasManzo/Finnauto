@@ -70,3 +70,9 @@ letra grande, poca información, margen negativo en rojo.
 - En el repo modifiqué únicamente esta consigna. No agregué datos reales ni dependencias, no cambié
   servidores ni instalé o publiqué. Sin merge ni push. Límite: pruebas locales, sin implementación
   real de Google ni impresora física.
+
+## Revisión
+Claude, 10/12/2026: en la captura, "Resto" quedaba arriba de todo (se reordenaba con los demás por su margen). Cambié
+`aplicar_115.py` para que queden los diez ordenados por margen, después "Resto" y al final "Sin producto identificado", y
+ajusté la prueba de orden. Regenerada (huella `a6d992f3d6cfff6f`), `verificar_115.py` OK, revisada en /dev con datos
+reales (el detalle de un día suma igual que la fila) y publicada en Tablero Final v51 con OK de Thomas.
