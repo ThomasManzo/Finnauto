@@ -20,6 +20,9 @@ from nucleo.utilidades import _parse_monto
 PATRON_DESAFIO = re.compile(r'\b(ingres[aá]|introduc[ií]|escrib[ií])\s+(el|tu|un|la)?\s*(c[oó]digo|token)'
                             r'|\benviamos\b.{0,40}c[oó]digo|no soy un robot', re.I)
 
+# Cartel de Macro cuando quedó una sesión abierta (relevado por Thomas el 10/12/2026).
+PATRON_SESION_ACTIVA = re.compile(r'sesi[oó]n\s+activa', re.I)
+
 
 class MotivoMacro(RuntimeError):
     """Error escrito por este bot (no por Playwright): solo describe qué pasó, nunca trae lo tipeado,
@@ -232,6 +235,13 @@ class BotMacroNavar(BotBanco):
             # Del error solo se muestra el texto si lo escribió este bot (MotivoMacro). De cualquier otro
             # (Playwright puede incluir lo tipeado) se muestra únicamente qué se estaba haciendo.
             detalle = str(e)[:150] if isinstance(e, MotivoMacro) else accion
+            # 10/12/2026: si quedó una sesión abierta, Macro muestra "Ya contás con una sesión activa"
+            # y hay que esperar unos 10 minutos. Se dice eso en vez de un error genérico.
+            try:
+                if _hay_visible(page, lambda m: m.get_by_text(PATRON_SESION_ACTIVA)):
+                    detalle = 'Macro dice que ya hay una sesión activa: esperar 10 minutos y volver a probar'
+            except Exception:
+                pass
             # Playwright puede incluir valores tipeados en sus errores. No propagamos ese texto.
             # El núcleo saca una foto al fallar: cerrar la pestaña impide fotografiar secretos.
             try:
@@ -408,15 +418,19 @@ class BotMacroNavar(BotBanco):
         """Aprieta "Salir" una sola vez. La llama la descarga al terminar y también el núcleo al final
         de la corrida, aunque haya fallado antes (10/11/2026): si la sesión queda abierta, Macro no
         deja volver a entrar por unos 10 minutos."""
-        if getattr(self, 'salio', False) or not self.intento_login or page.is_closed():
+        if getattr(self, 'salio', False) or not self.intento_login:
+            return
+        if page.is_closed():
+            log('   Aviso: la pestaña ya estaba cerrada; Macro puede pedir esperar 10 minutos para volver a entrar.')
             return
         self.salio = True
         try:
             self.unico(page, 'a#widgetLogoutBtn', 3000).click(timeout=3000)
-            page.wait_for_timeout(1500)
+            # La salida tarda: se espera a que el botón Salir desaparezca (vuelve al ingreso), hasta 15 s.
+            page.locator('a#widgetLogoutBtn').first.wait_for(state='hidden', timeout=15000)
             log('   Salí de Macro.')
         except Exception:
-            log('   Aviso: no pude confirmar la salida de Macro.')
+            log('   Aviso: no pude confirmar la salida de Macro; puede pedir esperar 10 minutos.')
 
     def extraer_cuenta_id(self, archivo_csv):
         return numero_excel(_filas_planilla(archivo_csv)) if archivo_csv else self.cuenta
