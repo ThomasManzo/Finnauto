@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch, MagicMock
 from openpyxl import Workbook
 from bots.macro.navar import (validar_excel, elegir_fila, ajustar_saldo, monto, BotMacroNavar, PATRON_DESAFIO,
-                              elegir_celda_cuenta, MotivoMacro)
+                              elegir_celda_cuenta, MotivoMacro, texto_exacto)
 from lector.extractos import leer_planilla_macro
 from nucleo.salidas import escribir_estado_drive
 import setup_credenciales
@@ -200,6 +200,16 @@ class CeldaDeLaCuenta(unittest.TestCase):
     def test_dos_cuentas_frena(self):
         with self.assertRaises(MotivoMacro):
             elegir_celda_cuenta([(3, 'CUENTA CORRIENTE BANCARIA'), (5, 'CAJA DE AHORRO')])
+
+
+
+class TextosDeLaBandeja(unittest.TestCase):
+    def test_sin_importar_mayusculas(self):
+        patron = texto_exacto('Ir a bandeja de descargas')
+        for t in ('IR A BANDEJA DE DESCARGAS', 'Ir a Bandeja de Descargas', '  ir a  bandeja de descargas '):
+            self.assertIsNotNone(patron.search(t), t)
+        # La frase larga del cartel menciona la bandeja, pero no es el botón.
+        self.assertIsNone(patron.search('En unos minutos podrás visualizarla en Más > Bandeja de descargas'))
 
 
 if __name__ == '__main__':

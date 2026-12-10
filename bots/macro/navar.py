@@ -139,6 +139,11 @@ def elegir_celda_cuenta(celdas):
     return 0
 
 
+def texto_exacto(texto):
+    """El texto entero, sin importar mayúsculas ni espacios de más (para botones y títulos de Macro)."""
+    return re.compile(r'^\s*' + r'\s+'.join(re.escape(p) for p in texto.split()) + r'\s*$', re.I)
+
+
 def ajustar_saldo(saldos, datos, avisos):
     """El núcleo conserva este mismo diccionario: corregimos antes de que escriba _SALDOS_."""
     ultimo = datos['movimientos'][0][3] if datos['movimientos'] else None
@@ -344,13 +349,21 @@ class BotMacroNavar(BotBanco):
         return True
 
     def _bandeja(self, page, pedido, timeout):
-        boton = _esperar_unico(page, [lambda m: m.get_by_text('IR A BANDEJA DE DESCARGAS', exact=True)], 'ir a bandeja', min(timeout, 5000)) if _hay_visible(page, lambda m: m.get_by_text('IR A BANDEJA DE DESCARGAS', exact=True)) else None
+        # 10/12/2026: el cartel con "IR A BANDEJA DE DESCARGAS" tarda unos segundos en aparecer después
+        # de pedir el XLS, y la página puede escribir los textos en minúscula y mostrarlos en mayúscula.
+        # Por eso se espera el botón hasta 30 s y los textos se comparan sin importar mayúsculas.
+        try:
+            boton = _esperar_unico(page, [lambda m: m.get_by_role('button', name=texto_exacto('Ir a bandeja de descargas')),
+                lambda m: m.get_by_text(texto_exacto('Ir a bandeja de descargas'))], 'botón Ir a bandeja de descargas', 30000)
+        except RuntimeError as e:
+            log('   No vi el botón del cartel (%s); voy por el menú.' % str(e)[:80])
+            boton = None
         if boton:
             boton.click(timeout=timeout)
         else:
             for texto in ('Más', 'Consultas y solicitudes', 'Bandeja de descargas'):
-                _esperar_unico(page, [lambda m, t=texto: m.get_by_text(t, exact=True)], texto, timeout).click(timeout=timeout)
-        _esperar_unico(page, [lambda m: m.get_by_text('Bandeja de Descargas', exact=True)], 'título bandeja', timeout)
+                _esperar_unico(page, [lambda m, t=texto: m.get_by_text(texto_exacto(t))], texto, timeout).click(timeout=timeout)
+        _esperar_unico(page, [lambda m: m.get_by_text(texto_exacto('Bandeja de descargas'))], 'título bandeja', timeout)
         limite = time.monotonic() + 180
         while True:
             tabla = self.unico(page, 'table:has-text("Fecha de inicio"):has-text("Estado")', timeout)
@@ -370,8 +383,15 @@ class BotMacroNavar(BotBanco):
                 captura(page, 'ERROR_bandeja_demora')
                 raise RuntimeError('Macro no finalizó el pedido en 180 segundos.')
             page.wait_for_timeout(10000)
-            _esperar_unico(page, [lambda m: m.get_by_role('button', name=re.compile('recargar|actualizar', re.I)),
-                lambda m: m.locator('[title*="Recargar"], [title*="Actualizar"]')], 'recargar bandeja', timeout).click(timeout=timeout)
+            # Botón redondo de recargar; si no se lo reconoce, se vuelve a entrar a la bandeja por el menú.
+            try:
+                _esperar_unico(page, [lambda m: m.get_by_role('button', name=re.compile('recargar|actualizar', re.I)),
+                    lambda m: m.locator('[title*="ecargar" i], [title*="ctualizar" i], [aria-label*="ecargar" i], [aria-label*="ctualizar" i]')],
+                    'recargar bandeja', 5000).click(timeout=timeout)
+            except RuntimeError:
+                for texto in ('Más', 'Consultas y solicitudes', 'Bandeja de descargas'):
+                    _esperar_unico(page, [lambda m, t=texto: m.get_by_text(texto_exacto(t))], texto, timeout).click(timeout=timeout)
+                _esperar_unico(page, [lambda m: m.get_by_text(texto_exacto('Bandeja de descargas'))], 'título bandeja', timeout)
 
     def descargar_csv(self, page, carpeta_destino, nombre_empresa, timeout, ctx):
         try:
