@@ -124,6 +124,18 @@ def elegir_fila(filas, pedido):
     return i if filas[i][5].strip() == 'Finalizado' else None
 
 
+def elegir_celda_cuenta(celdas):
+    """celdas = [(fila, texto)] de las celdas con el id de la cuenta. Todas tienen que ser de la
+    MISMA fila (una sola cuenta); se prefiere la del nombre de la cuenta. Devuelve su posición."""
+    filas = {fila for fila, _ in celdas}
+    if len(filas) != 1:
+        raise MotivoMacro('El inicio muestra %d cuentas; el bot espera una sola. Revisar.' % len(filas))
+    for i, (_, texto) in enumerate(celdas):
+        if texto.upper() == 'CUENTA CORRIENTE BANCARIA':
+            return i
+    return 0
+
+
 def ajustar_saldo(saldos, datos, avisos):
     """El núcleo conserva este mismo diccionario: corregimos antes de que escriba _SALDOS_."""
     ultimo = datos['movimientos'][0][3] if datos['movimientos'] else None
@@ -249,9 +261,10 @@ class BotMacroNavar(BotBanco):
             raise RuntimeError('Hay más de un cierre de cartel.')
         if cierres:
             cierres[0].click(timeout=timeout)
-        # 10/11/2026: buscar la FILA por su texto encontró 3 (la tabla tiene filas adentro de filas).
-        # Se busca la celda de la cuenta, que es una sola, y de ahí su propia fila (el tr que la contiene).
-        celda = self.unico(page, 'td#collectionTableCuentas_ON-REGISTER', timeout)
+        # 10/12/2026: Macro le pone el MISMO id (collectionTableCuentas_ON-REGISTER) a varias celdas de
+        # la fila de la cuenta (nombre, número...): cualquiera abre la misma cuenta. Por eso no se pide
+        # una sola celda sino UNA SOLA FILA; si aparecen celdas de dos filas, hay dos cuentas y se frena.
+        celda = self.celda_de_la_cuenta(page, timeout)
         self.cuenta, self.saldo_inicio = None, None
         try:
             textos = celda.locator('xpath=ancestor::tr[1]/td').all_inner_texts()
@@ -265,6 +278,28 @@ class BotMacroNavar(BotBanco):
             log('   Aviso: no pude leer la fila de la cuenta en el inicio (%s); sigo con el detalle.' % type(e).__name__)
         celda.click(timeout=timeout)
         self.confirmar_cuenta(page, timeout)
+
+    @staticmethod
+    def celda_de_la_cuenta(page, timeout):
+        """Devuelve la celda a clickear de la fila de la cuenta del inicio. Espera a que aparezca."""
+        limite = time.monotonic() + max(timeout, 0) / 1000.0
+        while True:
+            celdas = []
+            for marco in page.frames:
+                try:
+                    for celda in _visibles(marco.locator('td#collectionTableCuentas_ON-REGISTER')):
+                        # A qué fila pertenece: el número de orden de su <tr> dentro de la página.
+                        fila = celda.evaluate('td => [...document.querySelectorAll("tr")].indexOf(td.closest("tr"))')
+                        celdas.append(((marco.url, fila), celda.inner_text().strip(), celda))
+                except Exception:
+                    pass  # la página se está armando: se vuelve a mirar
+            if celdas:
+                elegida = elegir_celda_cuenta([(fila, texto) for fila, texto, _ in celdas])
+                log('   Cuenta del inicio: %d celdas en una sola fila.' % len(celdas))
+                return celdas[elegida][2]
+            if time.monotonic() >= limite:
+                raise MotivoMacro('No apareció la cuenta en la tabla del inicio.')
+            page.wait_for_timeout(250)
 
     def confirmar_cuenta(self, page, timeout):
         """Confirma que se está adentro de la cuenta corriente. El Número del detalle es el que vale

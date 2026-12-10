@@ -6,7 +6,8 @@ import tempfile
 import unittest
 from unittest.mock import patch, MagicMock
 from openpyxl import Workbook
-from bots.macro.navar import validar_excel, elegir_fila, ajustar_saldo, monto, BotMacroNavar, PATRON_DESAFIO
+from bots.macro.navar import (validar_excel, elegir_fila, ajustar_saldo, monto, BotMacroNavar, PATRON_DESAFIO,
+                              elegir_celda_cuenta, MotivoMacro)
 from lector.extractos import leer_planilla_macro
 from nucleo.salidas import escribir_estado_drive
 import setup_credenciales
@@ -183,6 +184,22 @@ class CartelAntiestafas(unittest.TestCase):
         for texto in ('Ingresá el código que te enviamos por SMS', 'Ingresá tu token',
                       'Te enviamos un código al celular', 'No soy un robot'):
             self.assertIsNotNone(PATRON_DESAFIO.search(texto), texto)
+
+
+
+class CeldaDeLaCuenta(unittest.TestCase):
+    """10/12/2026: Macro repite el id de la celda de la cuenta en 3 celdas de la misma fila."""
+
+    def test_tres_celdas_de_una_fila(self):
+        celdas = [(7, '999 9999999 9'), (7, 'CUENTA CORRIENTE BANCARIA'), (7, '$ 1.234,56')]
+        self.assertEqual(elegir_celda_cuenta(celdas), 1)
+
+    def test_sin_el_nombre_usa_la_primera(self):
+        self.assertEqual(elegir_celda_cuenta([(3, 'a'), (3, 'b')]), 0)
+
+    def test_dos_cuentas_frena(self):
+        with self.assertRaises(MotivoMacro):
+            elegir_celda_cuenta([(3, 'CUENTA CORRIENTE BANCARIA'), (5, 'CAJA DE AHORRO')])
 
 
 if __name__ == '__main__':
