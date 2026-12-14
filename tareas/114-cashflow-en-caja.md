@@ -1,5 +1,5 @@
 # Tarea 114 — Tablero web: cashflow dentro de Caja
-Estado: lista para revisión
+Estado: terminada (instalada y publicada, versión 54, 14/12/2026)
 Rama: tarea/cashflow-en-caja
 
 ## Objetivo
@@ -140,3 +140,9 @@ Huellas SHA-256 de la entrega (para identificar exactamente los archivos revisab
   "—". Con datos reales apareció un error: un contenedor que ya llegó pero sigue "en aduana" recibía nacionalización
   estimada; ahora se saltean los que tienen llegada real. Instalado en /dev (control ok), sin publicar.
 
+
+## Cierre (14/12/2026, Claude)
+- Cambios de Claude sobre la entrega de Codex (detalle en INSTALAR.md de la carpeta de entrega, en Drive):
+  IVA que vuelve en 0 por decisión de Thomas; no se estima nacionalización de contenedores que ya llegaron;
+  ceros como "—" en la tabla; gastos fijos = último mes cerrado (parámetro `fijos_meses`, decisión de Thomas).
+- Instalado y publicado como versión 54 del tablero.
