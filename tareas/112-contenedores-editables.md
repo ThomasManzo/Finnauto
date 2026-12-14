@@ -1,5 +1,5 @@
 # Tarea 112 — Stock: fechas y pagos de los contenedores en camino, editables desde el tablero web
-Estado: pendiente
+Estado: en curso
 Rama: tarea/contenedores-editables
 
 ## Objetivo
@@ -89,5 +89,14 @@ Todo en la carpeta de Drive que te pasa Claude al lanzarte (Scripts del cliente)
 - Nada de datos reales en el repo. Al terminar, "Qué hice" al final de esta consigna, commiteado en tu rama.
 
 ## Qué hice
+(Codex se quedó sin cupo antes de escribir esta sección; el detalle completo está en `INSTALAR.md` de la carpeta
+`correcciones_117` en Drive. Lo resume Claude.) Entregó página armada por anclas desde la 116, `contenedores_web.gs`
+nuevo, cambios chicos en el backend del tablero (lectura de Contenedores por encabezado, cambios pendientes superpuestos)
+y en el importador (columnas `fecha_salida` e `id`, aplicar la cola en cada corrida). 16 pruebas de backend y 10
+combinaciones de pantalla pasan; regresión de dispositivos sin problemas.
 
 ## Revisión
+- 14/12/2026 (Claude): pruebas corridas de nuevo, todas pasan. Encabezados que usa el backend verificados contra el
+  armador de la solapa Contenedores de Tablero. Ojo: en `INSTALAR.md` la huella de `hg_datos.gs` quedó vieja
+  (vale la de `resultado_armado.txt`). Combinada con la 113 en `correcciones_119` (`combinar_119.py`), pruebas de las dos
+  tareas y regresión de dispositivos pasan sobre la página combinada. Falta: OK de Thomas para instalar y publicar.
