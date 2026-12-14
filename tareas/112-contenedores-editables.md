@@ -1,5 +1,5 @@
 # Tarea 112 — Stock: fechas y pagos de los contenedores en camino, editables desde el tablero web
-Estado: en curso
+Estado: terminada (instalada y publicada, versión 53, 14/12/2026)
 Rama: tarea/contenedores-editables
 
 ## Objetivo

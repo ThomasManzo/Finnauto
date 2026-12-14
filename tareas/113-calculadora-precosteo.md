@@ -1,5 +1,5 @@
 # Tarea 113 — Tablero web: calculadora de precosteo de importación
-Estado: lista para revisión
+Estado: terminada (instalada y publicada, versión 53, 14/12/2026)
 Rama: tarea/calculadora-precosteo
 
 ## Objetivo
