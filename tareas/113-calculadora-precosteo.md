@@ -143,3 +143,7 @@ Todo en la carpeta de Drive que te pasa Claude al lanzarte (Scripts del cliente)
   que no coincide plenamente con los asteriscos, y el cargador duplicado queda configurable.
 
 ## Revisión
+- 14/12/2026 (Claude): `prueba_excel.py` (94 celdas, compara contra los valores guardados del Excel, no contra otra copia
+  de la cuenta), backend (76) y pantalla corridas de nuevo: pasan. Revisado a mano un caso inventado (Ley 25.413 y costo
+  por unidad sin IVA cierran). Combinada con la 112 en `correcciones_119`. Falta: OK de Thomas para instalar y publicar,
+  y la respuesta del despachante sobre el cargador en la Ley 25.413.
