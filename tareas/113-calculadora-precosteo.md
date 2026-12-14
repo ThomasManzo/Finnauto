@@ -1,5 +1,5 @@
 # Tarea 113 — Tablero web: calculadora de precosteo de importación
-Estado: pendiente
+Estado: lista para revisión
 Rama: tarea/calculadora-precosteo
 
 ## Objetivo
@@ -87,5 +87,59 @@ Todo en la carpeta de Drive que te pasa Claude al lanzarte (Scripts del cliente)
   el repo. Al terminar, "Qué hice" al final de esta consigna, commiteado en tu rama.
 
 ## Qué hice
+
+- Implementación terminada en `correcciones_118/` de la carpeta de Scripts indicada, sin tocar las fuentes
+  vigentes ni la base 116. En el repo se modifica **sólo esta consigna**; el Excel, el código entregado, los
+  parámetros y la evidencia quedan en Drive, conforme al alcance pedido.
+- `aplicar_118.py` verifica la huella exigida y arma `pagina2.html` mediante seis anclas únicas: estilos,
+  menú, ícono, despacho de sección y bloque nuevo. No reescribe secciones anteriores. El menú incorpora
+  Precosteo después de Simulador. Fuentes separadas: `precosteo_motor.js`, `precosteo_ui.js`,
+  `precosteo_backend.js` y `precosteo.css`. El armado genera `precosteo_web.gs` completo para instalar.
+- Motor puro compartido por navegador y servidor, con los renglones del Excel, optativos, configuración
+  de tasas y cargos, doble cargador por defecto y resultados en ambas monedas. Los valores iniciales
+  se extraen del Excel; los datos particulares de la operación no se convierten en valores por defecto.
+- Backend con `@OnlyCurrentDoc`, verificación de acceso, permiso de edición, bloqueo, validación,
+  recálculo al guardar, protección de textos contra fórmulas y control de cambios simultáneos. Crear,
+  abrir, modificar, duplicar y borrar; fechas de pago opcionales y resultados en columnas legibles.
+  `prepararPrecosteos()` crea las dos solapas sin pisar lo existente. Encabezados leídos por nombre.
+- Los parámetros permiten cambiar valores iniciales y qué campos se pueden editar sin modificar código.
+  Los guardados conservan sus valores, incluso al cambiar los parámetros. Los lectores pueden calcular
+  y abrir, pero no guardar ni borrar. `quien` usa una clave temporal anónima, sin pedir acceso al correo;
+  la auditoría nominada sigue en el historial de Sheets.
+- Pantalla con campos grandes, tarjetas en teléfono, guardados, confirmación de borrado y aviso de cambios
+  sin guardar. Imprimir / PDF usa una hoja A4 mediante el diálogo de impresión del navegador.
+- **Diferencia respecto del contexto de la consigna:** las fuentes vigentes no envían el FOB por producto
+  en `webDatos`. El archivo nuevo lo lee del espejo `_cont_productos` que ya existe en Tablero, sin
+  tocar las fuentes ni abrir otra planilla. El costo estimado por producto se muestra y no se escribe.
+
+### Comprobaciones
+
+- `prueba_excel.py`: **94 celdas coinciden a dos decimales** contra los valores guardados del Excel,
+  incluidos totales, costos por unidad y aumentos porcentuales. Sin diferencias. La comparación y
+  cualquier dato del archivo quedan exclusivamente en Drive.
+- `prueba_backend.cjs`: **76 comprobaciones correctas** con planilla simulada y datos inventados:
+  casos adicionales de la consigna, CRUD, duplicación, parámetros/columnas reordenados, permisos,
+  bloqueo, versiones en conflicto, validaciones y protección contra fórmulas.
+- `prueba_pantalla.py`: Playwright conectado al backend dentro del simulador de Sheets; cargar,
+  guardar, cambiar, abrir, duplicar, borrar/cancelar y usuario sin edición. **Diez vistas correctas**:
+  390, 768, 1024, 1180 y 1456 px, letra Normal y Grande; sin desbordes ni texto recortado.
+  Capturas de 390 y 1024 en `capturas/` y resultado en `resultado_pantalla.json`.
+- PDF de prueba con datos inventados: **una página A4**, renderizada e inspeccionada visualmente.
+  Se usó PyMuPDF ya disponible; no se instalaron dependencias.
+- Prueba de dispositivos 116 copiada y adaptada dentro de 118: cinco dispositivos y todas las secciones,
+  sin errores de JavaScript ni problemas de ancho. La prueba original no se modifica.
+- `INSTALAR.md` deja el orden de instalación, las reglas del Excel y los pasos de verificación.
+  `huellas.json` y `fuentes_vigentes_huellas.json` permiten verificar entregables y fuentes.
+  Huellas SHA-256 abreviadas finales: página `db6a1c6d10b93deb`; backend `3fa0d19d21e0efab`.
+
+### Pendiente para revisión e instalación
+
+- No se instaló, publicó ni ejecutó nada contra las planillas reales. No debería haber permisos nuevos;
+  el instructivo indica frenar y anotar cualquier permiso inesperado. La autorización real queda por probar
+  dentro del circuito de instalación.
+- Combinar las inserciones con la tarea 112 antes de reemplazar la página productiva; no pegar una página
+  completa encima de la otra corrección. Repetir las pruebas de ambas al combinarlas.
+- Confirmar con el despachante la fórmula de la Ley 25.413: se conserva exactamente su lista de sumandos,
+  que no coincide plenamente con los asteriscos, y el cargador duplicado queda configurable.
 
 ## Revisión
