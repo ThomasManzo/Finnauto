@@ -1,5 +1,5 @@
 # Tarea 114 — Tablero web: cashflow dentro de Caja
-Estado: pendiente
+Estado: lista para revisión
 Rama: tarea/cashflow-en-caja
 
 ## Objetivo
@@ -95,5 +95,42 @@ La maqueta aprobada por Thomas está en la carpeta de Drive que te pasa Claude: 
 - No se instala ni publica nada: eso lo hace Claude con el OK de Thomas.
 
 ## Qué hice
+
+- Entrega completa en la carpeta de Scripts del cliente, `correcciones_120/`. Verifiqué las cinco huellas de la base
+  instalada contra `correcciones_119/INSTALAR.md` antes de empezar y al terminar; la 119 quedó intacta.
+- Archivos de entrega: `pagina2.html`, `hg_tablero_datos.gs`, `hg_tablero.gs` y `proformas_web.gs`. Este último salió
+  de la copia vigente de Scripts (coincide con las otras dos copias más recientes); su huella previa está documentada
+  para compararla también con el instalado antes de reemplazarlo.
+- Caja sigue el orden de la maqueta: cuatro cuadros, cashflow mensual/semanal y base/pesimista, detalle por contenedor,
+  tabla horizontal con conceptos fijos, cuatro bloques cerrados y explicación final. Se retiraron de Caja los bloques
+  reemplazados, los cortes y los avisos informativos propios de esa sección. Proformas muestra sólo errores recientes.
+- El servidor entrega ambos escenarios, sus meses y sus resúmenes. Respeta pagos de socios y nacionalización manual,
+  usa precosteos con sus fechas, reprograma vencidos y calcula el recupero por cada pago. El punto más bajo lleva una
+  cuenta acumulada sin aportes; el cierre normal incluye el aporte y abre la semana siguiente.
+- Agregué `prepararCashflowParametros`, repetible sin pisar valores. El porcentaje propuesto y su conciliación contra
+  el Excel están documentados únicamente en Drive. La pantalla marca porcentaje/plazo como supuestos y explica qué
+  impuestos se agrupan, incluyendo que es crédito fiscal esperado y no una devolución bancaria garantizada.
+- Encontré que el espejo existente del Plan cortaba en 60 filas, aunque el Plan admite 24 meses. La preparación amplía
+  solamente ese rango a 120 filas, conservando la conexión y N:P. No se abre otra planilla ni se agrega un espejo.
+- Si faltan espejos/columnas, fechas o importes, hay precosteos ambiguos, los pagos no concilian con el Plan o el control
+  de caja sin estimaciones falla, se frena la vista con un motivo concreto. La caja anterior conserva sus controles.
+- Pruebas en Drive: `prueba_backend.cjs` (148 comprobaciones con planilla simulada y datos inventados),
+  `prueba_excel_referencia.py` (lectura y conciliación de la referencia), `prueba_pantalla.py` (40 combinaciones de los
+  cinco anchos pedidos, Normal/Grande, ambos períodos y escenarios, con importes largos), y
+  `prueba_dispositivos_116.py` (las diez secciones en los cinco dispositivos originales: cero problemas).
+  Se comprobaron desplegables, columna fija, bloques, proformas y falta de Plan; sin errores JS ni desbordes.
+  Capturas revisadas en `capturas/` y `capturas_regresion/`; datos de prueba y resultados también quedan en Drive.
+- `INSTALAR.md` incluye orden, preparación, huellas completas antes/después, controles y revisión en `/dev`.
+  No instalé dependencias, no instalé ni publiqué en Apps Script y no hice cambios fuera de la carpeta autorizada y esta
+  consigna. Pendiente de Claude: revisión, conciliación productiva, confirmación de supuestos e instalación con el OK de Thomas.
+
+Huellas SHA-256 de la entrega (para identificar exactamente los archivos revisables en Drive):
+
+| Archivo | SHA-256 |
+| --- | --- |
+| `pagina2.html` | `0cc0b663c5db476cc6da2df2754453d2b32fda8eb64db546b76d545fb3931f17` |
+| `hg_tablero_datos.gs` | `f02b01f86c0e2a32f60b4ea2aca2b5b966717637b877d38b69f4aebc32a6a5b1` |
+| `hg_tablero.gs` | `8e92b4f6f573afd8c39561f716692aecac508f9aeb5584cf354a8a1f5798622e` |
+| `proformas_web.gs` | `afedfa4ee2ad525a2d040097f1e183dbbfd5608fdeff046950a307ade290f9b8` |
 
 ## Revisión
