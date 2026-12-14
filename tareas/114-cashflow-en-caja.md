@@ -134,3 +134,9 @@ Huellas SHA-256 de la entrega (para identificar exactamente los archivos revisab
 | `proformas_web.gs` | `afedfa4ee2ad525a2d040097f1e183dbbfd5608fdeff046950a307ade290f9b8` |
 
 ## Revisión
+- 14/12/2026 (Claude): pruebas de backend y pantalla corridas de nuevo: pasan. Cambios antes de instalar: el IVA que vuelve
+  queda en 0 por defecto (decisión de Thomas: el 46 % propuesto sumaba anticipos de Ganancias e Ingresos Brutos, y el
+  cashflow no resta el IVA de las ventas, así que inflaba la caja); con 0 se apaga también el de los precosteos; ceros como
+  "—". Con datos reales apareció un error: un contenedor que ya llegó pero sigue "en aduana" recibía nacionalización
+  estimada; ahora se saltean los que tienen llegada real. Instalado en /dev (control ok), sin publicar.
+
