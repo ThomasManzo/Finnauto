@@ -1,5 +1,6 @@
 # 115 — Tablero HG: Caja, Cashflow e Importaciones en secciones separadas
-Estado: consigna (15/12/2026)
+Estado: lista para revisión (15/12/2026)
+Rama: tarea/caja-cashflow-importaciones
 
 ## Contexto
 Tablero web del cliente Horizon (Apps Script). La versión publicada (54) es la entrega de
@@ -31,3 +32,44 @@ Apps Script: lo instala Claude. Nada de datos reales en este archivo ni en commi
 - Pasar `prueba_backend.cjs` y `prueba_pantalla.py` (actualizar las combinaciones de secciones).
 - Al final, en `correcciones_121/INSTALAR.md`: qué archivos cambiaron, huellas SHA-256 (16 primeros) y
   pasos de instalación. Sección "Qué hice" en esta consigna.
+
+
+## Qué hice
+
+- Entrega en Drive, `Scripts/correcciones_121/`, partiendo de las copias vigentes de la 120.
+  Verifiqué sus cuatro huellas contra el último cierre de `INSTALAR.md`; la 120 quedó intacta.
+- Cambié `pagina2.html` y `hg_tablero_datos.gs`. Incluí copias sin cambios de `hg_tablero.gs`
+  y `proformas_web.gs`, las pruebas actualizadas, datos inventados y capturas.
+- Caja muestra líquido disponible y a liberar por separado, saldos por cuenta, calendario de
+  liberaciones y comprobantes/proformas. Quité el cuadro combinado y el total de la nota de
+  “A liberar”. No queda cashflow en Caja.
+- Cashflow tiene su entrada en el menú, los tres cuadros de necesidad de fondos, gráfico y tabla
+  mensual/semanal, escenarios, gastos futuros, parámetros y explicación de la proyección.
+- Agregué `pesimista_pct_ventas`, inicial 0,8, con validación entre 0 y 1. El pesimista reduce
+  solamente los cobros de ventas proyectadas y conserva el factor pesimista de nacionalización.
+  Mercado Pago pendiente y los gastos mantienen sus importes. La pantalla explica ambos supuestos.
+  La preparación existente agrega el parámetro sin pisar valores; base y control cero se conservan.
+- Importaciones reúne tránsito/aduana, editor de contenedores, pagos previstos a proveedores,
+  nacionalización por contenedor en ambos escenarios y calculadora de precosteo. Retiré los
+  bloques de Stock y la entrada separada Precosteo; sus preferencias y callbacks apuntan ahora
+  a Importaciones. Las preventas siguen en Stock. La nacionalización muestra explícitamente
+  el horizonte del Plan y concilia con los escenarios; los pagos muestran moneda y quién paga.
+- Conservé IVA inicial en cero, gastos fijos del último mes cerrado, exclusión de llegadas reales,
+  reglas de precosteos, pagos de socios/manuales y cadena de aportes de la versión instalada.
+- Pruebas con datos inventados: `prueba_backend.cjs`, **383 comprobaciones OK**, incluida igualdad
+  exacta de base con la 120 y de pesimista con base al usar ventas al 100 % y el mismo factor;
+  `prueba_pantalla.py`, **70 combinaciones OK** (cinco anchos, Normal/Grande, secciones y escenarios);
+  `prueba_dispositivos_116.py`, **55 vistas, cero problemas**. Se probaron navegación real,
+  desplegables, columna fija, edición/cancelación, guardado local de precosteo, proformas y falta
+  de Plan, sin errores JS ni desbordes. Revisé capturas de celular y escritorio.
+- `INSTALAR.md` documenta archivos, huellas SHA-256 de 16 caracteres, preparación, instalación
+  y controles pendientes en la planilla real. No instalé dependencias ni instalé/publiqué Apps Script.
+- Observación para revisión: la impresión A4 del cashflow completo sigue sin entrar en el armado
+  de páginas. Reproduje la misma limitación en la 120 original; no rediseñé la paginación. Caja e
+  Importaciones sí armaron sus páginas con la muestra. Queda documentado también en Drive.
+- En git sólo se modifica esta consigna. Pendiente de Claude: revisar, conciliar con la planilla
+  real e instalar/publicar con el OK de Thomas.
+
+## Revisión
+
+Pendiente de Claude.
