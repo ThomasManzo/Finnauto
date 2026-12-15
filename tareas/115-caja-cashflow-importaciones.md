@@ -1,5 +1,5 @@
 # 115 — Tablero HG: Caja, Cashflow e Importaciones en secciones separadas
-Estado: lista para revisión (15/12/2026)
+Estado: terminada (instalada y publicada, versión 55, 15/12/2026)
 Rama: tarea/caja-cashflow-importaciones
 
 ## Contexto
@@ -72,4 +72,4 @@ Apps Script: lo instala Claude. Nada de datos reales en este archivo ni en commi
 
 ## Revisión
 
-Pendiente de Claude.
+Claude (15/12/2026): conserva los cambios de la 114 (fijos del último mes cerrado, IVA 0, contenedores llegados); backend 383 OK. Instalado y publicado como versión 55.
