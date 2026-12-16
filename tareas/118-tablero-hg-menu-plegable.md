@@ -58,3 +58,15 @@ las tablas anchas (Cashflow por semanas, Rentabilidad) quedan con barra de despl
 ## Revisión
 
 - 16/12/2026 (Claude): capturas de escritorio revisadas; .gs idénticos a la 122. pagina2.html (20f8c0c28538b809) instalado en /dev y verificado después de recargar. Falta: OK de Thomas para publicar junto con la 116.
+
+## Agregado (16/12/2026, pedido de Thomas)
+Trabajar sobre `correcciones_123/` (misma carpeta; actualizar huellas en su INSTALAR.md).
+1. Con el menú achicado, en escritorio con mouse: al pasar el mouse por la franja de íconos, el menú se abre
+   **superpuesto** al contenido (no lo corre), después de una pausa corta (~300 ms) para que no se abra al
+   cruzar sin querer. Al sacar el mouse se vuelve a achicar (con una pausa corta similar).
+2. El botón sigue fijando el menú abierto o achicado, como ahora.
+3. Pantallas táctiles: teléfono y tablet sin cambios (su barra de siempre). En una notebook táctil, tocar la
+   franja abre el menú superpuesto y tocar afuera lo cierra.
+4. Teclado: al llegar con Tab a la franja, se abre igual que con el mouse.
+5. Impresión sin cambios.
+Comprobaciones: las mismas de arriba más capturas del menú superpuesto en escritorio.
