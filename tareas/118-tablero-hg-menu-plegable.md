@@ -56,3 +56,5 @@ las tablas anchas (Cashflow por semanas, Rentabilidad) quedan con barra de despl
   en Drive.
 
 ## Revisión
+
+- 16/12/2026 (Claude): capturas de escritorio revisadas; .gs idénticos a la 122. pagina2.html (20f8c0c28538b809) instalado en /dev y verificado después de recargar. Falta: OK de Thomas para publicar junto con la 116.
