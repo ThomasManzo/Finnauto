@@ -55,6 +55,31 @@ las tablas anchas (Cashflow por semanas, Rentabilidad) quedan con barra de despl
   por Claude. Solo esta consigna va al commit; código, pruebas y capturas quedan
   en Drive.
 
+- **Agregado del 16/12/2026:** actualicé `pagina2.html` en la misma carpeta
+  `correcciones_123/`. Con la preferencia achicada, el mouse abre el menú completo
+  superpuesto después de 300 ms y lo cierra 300 ms después de salir. Cruzar rápido
+  no lo abre; volver durante la pausa evita que se cierre. La tabla conserva su
+  posición, ancho y contenido. El botón sigue fijando y guardando la elección;
+  mirar el menú temporalmente no la cambia.
+- Tab abre el superpuesto y permite recorrerlo y salir; Escape lo cierra dejando
+  el foco en el botón. En notebook táctil, el primer toque abre sin navegar por
+  accidente, el siguiente permite elegir y tocar afuera cierra. El botón conserva
+  su acción directa. Se probó también mouse y toque en el mismo equipo emulado.
+- Amplié `prueba_menu_123.py`: pausas, cruce rápido, reentrada, teclado, fijación
+  desde el superpuesto, preferencia conservada, dos tamaños de notebook táctil y
+  regreso desde teléfono. Agregué seis capturas `*_superpuesto.png` en `capturas/`
+  (cuatro de escritorio con ambas letras y dos de notebook táctil emulada).
+- Volvieron a pasar `prueba_backend.cjs` (441 comprobaciones), `prueba_pantalla.py`
+  (70 combinaciones, Rentabilidad/Empresa y A4), `prueba_dispositivos_116.py`
+  (55 vistas sin desbordes ni errores JS) y `prueba_menu_123.py`. Teléfono/tablet
+  conservan la geometría de 122. Impresión nativa y A4 idénticas a 122 también
+  con el menú superpuesto. Revisé capturas de escritorio, notebook táctil y teléfono.
+- Actualicé `correcciones_123/INSTALAR.md`, incluidos los pasos para reemplazar la
+  primera parte ya instalada en /dev. Huella nueva de `pagina2.html`:
+  `921c0d24b2f652ea` (anterior: `20f8c0c28538b809`). Los cinco `.gs` siguen idénticos
+  a 122. Datos de prueba inventados, sin dependencias nuevas. No toqué Apps Script
+  ni publiqué. Queda revisar e instalar este agregado; solo la consigna va al commit.
+
 ## Revisión
 
 - 16/12/2026 (Claude): capturas de escritorio revisadas; .gs idénticos a la 122. pagina2.html (20f8c0c28538b809) instalado en /dev y verificado después de recargar. Falta: OK de Thomas para publicar junto con la 116.
