@@ -95,3 +95,4 @@ Trabajar sobre `correcciones_123/` (misma carpeta; actualizar huellas en su INST
 4. Teclado: al llegar con Tab a la franja, se abre igual que con el mouse.
 5. Impresión sin cambios.
 Comprobaciones: las mismas de arriba más capturas del menú superpuesto en escritorio.
+- 16/12/2026 (Claude): agregado revisado (captura superpuesta OK, .gs iguales a 122); pagina2.html 921c0d24b2f652ea instalado en /dev y verificado después de recargar.
