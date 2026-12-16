@@ -1,5 +1,5 @@
 # Tarea 117 — Tope de tiempo para la bajada de Mercado Libre / Mercado Pago
-Estado: pendiente
+Estado: lista para revisión
 Rama: tarea/tope-bajada
 
 ## Objetivo
@@ -48,5 +48,27 @@ tablero se queda sin las ventas del día.
 - Sin datos reales en código ni pruebas (el repo es público).
 
 ## Qué hice
+
+- `ingestas/mercado_datos.py`: agregué `--tope-minutos`, con 30 minutos para la diaria y 10 para
+  la rápida. Acepta decimales y rechaza valores que no sirven para el temporizador. El vigilante
+  arranca al tomar el candado y se cancela al terminar, también si hay una excepción.
+- Al vencer el tope, escribe en stderr (con vaciado inmediato) los minutos y la fuente o paso en
+  curso, y corta el proceso con código 1. Usa un hilo y `os._exit`, sin depender de alarmas de Unix.
+- El estado diario ya se guardaba de forma atómica después de cada fuente buena: conservé ese
+  comportamiento y dejé un comentario sobre por qué permite retomar después de un corte.
+- `tests/test_mercado_datos.py`: agregué pruebas de los topes, argumentos inválidos, cancelación y
+  un corte real en un subproceso con una fuente falsa dormida y un tope de 1,2 segundos. Verifiqué
+  el aviso, código 1, CSV anterior intacto, estado de la fuente terminada, candado libre y una nueva
+  corrida que retoma sin repetir esa fuente. También probé el corte con `fcntl` deshabilitado.
+- Corregí la preparación de las pruebas para simular `mp_saldo.armar_liberaciones`: las bajadas
+  falsas no generan sus reportes. Antes de corregirlo confirmé las mismas cinco fallas con el
+  código original de la rama, sin el vigilante.
+- Comprobación: `.venv/bin/python -m unittest tests.test_mercado_datos -q`: **21 pruebas OK**.
+  `pytest` no está instalado en este entorno; usé el ejecutor de la biblioteca estándar que ya
+  admite el archivo, sin instalar dependencias. `git diff --check`: OK.
+- Todo se probó con datos inventados y carpetas temporales, sin red ni llavero. No hubo ejecución
+  en Windows: se verificó aquí la variante sin `flock`; el candado de Windows sigue con el
+  comportamiento previo. No quedan dudas de implementación ni se tocaron archivos fuera de la
+  consigna. La entrada `.venv` que ya estaba sin seguimiento queda fuera del commit.
 
 ## Revisión
