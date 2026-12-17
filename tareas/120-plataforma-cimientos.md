@@ -200,4 +200,19 @@ que cubrir:
 - El neto de Mercado Libre sale de los pagos con datos de liquidación y muestra su cobertura. El reporte de Mercado Pago trae renglones distintos con el mismo id y tipo, así que la clave conserva también el orden de aparición. Si el exportador reordena esos renglones, puede reasignar la aparición. El mapeo deja asentadas ambas decisiones.
 
 ## Revisión
-(lo completa Claude)
+Claude, 17/12/2026:
+- **Código:** revisado. Incluye modelos, vínculos entre clientes (también como restricción de la base), acceso por membresía
+  con permiso explícito, adaptador, claves únicas, transacción por venta y resumen. Sin datos reales en el diff. Las 10
+  pruebas pasan sobre Postgres (`embedded-postgres`, sin instalar nada con brew). El repo principal y los archivos de Drive
+  quedaron sin cambios.
+- **Validación contra el tablero actual** (subagente validador, detalle fuera del repo): el importador copia bien. Los 19
+  números del resumen, rehechos desde los CSV, dan igual al centavo. Contra el tablero, 9 coinciden y 9 difieren por
+  criterio del resumen. Hay 1 diferencia de origen: el saldo diario de Galicia del CSV se toma antes de los últimos
+  débitos del día.
+- **Para las tareas siguientes (no bloquean esta):**
+  - la caja de MP tiene que salir del reporte de liberaciones, porque el de liquidaciones no trae los retiros;
+  - el neto de ML y el conteo de Tiendanube tienen que excluir las ventas canceladas o anuladas, como el tablero;
+  - el neto de Tiendanube no viene en el CSV;
+  - faltan mostrador, venta bruta, Flex y "a liberar".
+- **Veredicto:** aprobable como cimientos. El resumen es una herramienta interna de control, no algo que se le muestre al cliente.
+
