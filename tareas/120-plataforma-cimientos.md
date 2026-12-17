@@ -1,5 +1,5 @@
 # Tarea 120 — Plataforma: cimientos (modelo de datos común + importador del cliente piloto)
-Estado: pendiente
+Estado: lista para revisión
 Rama: tarea/plataforma-cimientos
 
 ## Objetivo
@@ -190,8 +190,14 @@ que cubrir:
    mails ni rutas con el mail de la cuenta.
 
 ## Qué hice
-(lo completa Codex: archivos, cómo lo probó, resultado de las comprobaciones 1-7, dudas. **Los números de la comprobación 5
-NO van acá** porque son reales: dejarlos en `~/finauto-plataforma/resumen_2026-11.txt`.)
+
+- Armé el proyecto Django, los modelos, las migraciones, el control de acceso por membresía y los comandos de alta, importación y resumen. Dejé los pasos de uso en `plataforma/LEEME.md`, el detalle de columnas y fórmulas en `plataforma/datos/MAPEO.md` y las pruebas inventadas en `plataforma/datos/pruebas/`.
+- Comprobaciones 1 y 2. Instalé las dependencias fijadas en `plataforma/.venv` con Python 3.13. Usé Django 5.2.20, psycopg 3.3.10 y el paquete `embedded-postgres` 18.6.0, que incluye Postgres para esta Mac. Pasaron `pip check`, `manage.py check` y `makemigrations --check`.
+- Comprobación 3. Pasaron 10 pruebas de Django sobre Postgres. Cubren cargas repetidas, cambios de ventas y movimientos, reversión de una venta incompleta, aislamiento entre clientes, signos, monedas y el resumen de ejemplo.
+- Comprobaciones 4 y 6. Corrí las migraciones y di de alta al piloto. Importé todos los archivos de su carpeta sin rechazos. La segunda carga dio cero filas nuevas y cero actualizadas. Comparé SHA-256 antes y después. Los archivos de origen conservaron sus huellas y la base quedó en `~/finauto-plataforma/pg/`, con acceso solo para el usuario local.
+- Comprobación 5. El resumen de noviembre quedó en `~/finauto-plataforma/resumen_2026-11.txt`. Cotejé cada línea con un cálculo hecho directamente sobre los CSV. Para la revisión queda compararlo con el tablero actual.
+- Comprobación 7. Revisé el diff contra `main` y los archivos a commitear. Los cambios están en `plataforma/` y esta consigna. Los ejemplos son inventados y la base y el resumen privado quedaron fuera del repo.
+- El neto de Mercado Libre sale de los pagos con datos de liquidación y muestra su cobertura. El reporte de Mercado Pago trae renglones distintos con el mismo id y tipo, así que la clave conserva también el orden de aparición. Si el exportador reordena esos renglones, puede reasignar la aparición. El mapeo deja asentadas ambas decisiones.
 
 ## Revisión
 (lo completa Claude)

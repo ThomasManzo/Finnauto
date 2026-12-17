@@ -1,0 +1,5 @@
+id_origen,tipo_transaccion,medio_pago,monto_bruto,comision,impuestos,monto_neto,fecha_transaccion,fecha_liquidacion,fecha_liberacion,unidad_negocio,id_venta_ml
+PAGO-DE-PRUEBA,SETTLEMENT,tarjeta,100,-10,-2,88,2026-11-30 23:45,2026-11-30 23:45,2026-12-05 13:00,,PACK-FICTICIO
+PAGO-DE-PRUEBA,SETTLEMENT,tarjeta,4,-1,0,3,2026-11-30 23:45,2026-11-30 23:45,2026-12-05 13:00,,PACK-FICTICIO
+PAGO-DE-PRUEBA,REFUND,tarjeta,-10,0,0,-10,2026-12-01 00:00,2026-12-01 00:00,,,PACK-FICTICIO
+OTRO-PAGO,FEE,,0,-8,0,-8,2026-11-21 00:00,2026-11-21 00:00,,,

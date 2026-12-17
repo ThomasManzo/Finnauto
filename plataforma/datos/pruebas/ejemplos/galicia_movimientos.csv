@@ -1,0 +1,5 @@
+fecha,concepto,referencia,importe,saldo,tipo
+2026-11-28,Débito de prueba,01,-1234.5,42,impuesto
+2026-11-28,Débito de prueba,01,-1234.5,42,impuesto
+2026-11-28,Ajuste,02,0,42,otro
+2026-11-30,Cobro de prueba,03,44.50,86.50,Tiendanube

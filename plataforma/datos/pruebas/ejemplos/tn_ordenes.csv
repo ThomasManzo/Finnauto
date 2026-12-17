@@ -1,0 +1,4 @@
+numero_orden,fecha,estado_pago,sku,producto,cantidad,precio,subtotal,descuento,costo_envio,total,cuotas,neto_cobrado,fecha_acreditacion
+001,2026-11-01 00:15,paga,C-1,Cartulina,2,10,35,-5,4,34,1,30,2026-12-01
+001,2026-11-01 00:15,paga,S-1,Sobre,3,5,,,,,,,
+002,2026-11-22 10:00,cancelada,L-1,Lápiz,1,15,15,0,0,15,,,
