@@ -1,0 +1,4 @@
+fecha,id,descripcion,credito,debito,saldo,medio,unidad
+2026-11-30 23:45:06,PAGO-DE-PRUEBA,payment,88,0,200.00,tarjeta,
+2026-11-30 23:45:06,PAGO-DE-PRUEBA,reserve_for_payment,0,88,112.00,tarjeta,
+2026-12-05 13:00:00,PAGO-DE-PRUEBA,payment,88,0,200.00,tarjeta,

@@ -1,0 +1,5 @@
+id_venta,id_pack,fecha_venta,estado,sku,id_publicacion,titulo,variante,unidades,precio_unitario,ingresos_productos,cargo_venta_impuestos,ingresos_envio,costos_envio,descuentos_bonificaciones,anulaciones_reembolsos,otros_cargos,total,tiene_cuotas,venta_por_publicidad,forma_entrega,provincia_comprador,fecha_entregado,id_pago_mp,descuadrada
+PACK-FICTICIO,PACK-FICTICIO,2026-11-30 23:45,En camino,,,,,,,100,-12,7,-5,-3,-10,-2,75,no,,correo,, ,PAGO-DE-PRUEBA,no
+ORDEN-A,PACK-FICTICIO,2026-11-30 23:45,En camino,AAA,PUB-A,Lápiz,,1,40,,,,,,,,,no,,correo,,,PAGO-DE-PRUEBA,
+ORDEN-B,PACK-FICTICIO,2026-11-30 23:45,En camino,BBB,PUB-B,Goma,,1,35,,,,,,,,,no,,correo,,,PAGO-DE-PRUEBA,
+ORDEN-C,PACK-FICTICIO,2026-11-30 23:45,En camino,CCC,PUB-C,Regla,,1,25,,,,,,,,,no,,correo,,,PAGO-DE-PRUEBA,

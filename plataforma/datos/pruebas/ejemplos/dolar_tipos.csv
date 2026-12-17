@@ -1,0 +1,4 @@
+fecha,tipo,compra,venta,fuente
+2026-11-27,oficial,999.1234,1010.10,proveedor-ficticio
+2026-11-27,mep,1100.80,1110.00,proveedor-ficticio
+2026-11-27,blue,1200.00,1230.00,proveedor-ficticio
