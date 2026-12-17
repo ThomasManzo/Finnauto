@@ -1,5 +1,6 @@
 # 116 — Tablero HG: Rentabilidad sin IVA y con impuestos
-Estado: consigna (15/12/2026)
+Estado: lista para revisión (15/12/2026)
+Rama: tarea/rentabilidad-impuestos
 
 ## Contexto
 Tablero web de Horizon (Apps Script). Versión publicada 55 = entrega `correcciones_121/` en Drive
@@ -36,3 +37,48 @@ IVA de los cargos de ML, Flex, publicidad y gastos con factura. Además no resta
 - Pasar `prueba_backend.cjs`, `prueba_pantalla.py` y `prueba_dispositivos_116.py`.
 - `correcciones_122/INSTALAR.md`: archivos cambiados, huellas SHA-256 (16 primeros), funciones a correr
   para crear las listas nuevas en HG Datos y pasos. Sección "Qué hice" en esta consigna.
+
+## Qué hice
+
+- Dejé la entrega en Drive, `04 Sistema/Scripts/correcciones_122/`, partiendo de la 121.
+  Verifiqué las cuatro huellas de la base contra su `INSTALAR.md`; la base quedó intacta.
+  Cambié `hg_tablero_datos.gs`, `pagina2.html`, `hg_tablero.gs` y copié/modifiqué también
+  `hg_datos.gs`. Incluí `proformas_web.gs` idéntico, sin necesidad de reemplazarlo.
+- Rentabilidad calcula ventas, cargos, neto, Flex, publicidad y fijos sin IVA. El neto se
+  reconstruye con tasas separadas para ventas y cargos. Los cargos incluyen los ajustes que
+  ya integraban la diferencia entre venta y neto; el criterio está explicado en pantalla
+  y en la instalación. Sueldos sin IVA; los demás fijos con IVA por defecto, a confirmar.
+- Agregué la preparación repetible de `Impuestos_parametros`, `DDJJ`, `con_iva` e
+  `iva_revision`, conservando valores existentes. Funciones: `prepararImpuestos122` en HG
+  Datos y `prepararRentabilidad122` en HG Tablero. La segunda actualiza sólo los tres
+  espejos indicados en la instalación.
+- Impuestos resta IIBB sobre ventas sin IVA y Ley 25.413 identificada en los movimientos
+  de ambas cuentas, con reintegros descontados. Ganancias queda en cero hasta tener dato.
+  DDJJ presentada marca el mes definitivo e informa IVA a pagar por separado, sin volver
+  a restarlo del resultado. Empresa muestra los dos saldos fiscales de la última DDJJ,
+  fuera de caja y separados de la valuación de la foto para evitar duplicarlos.
+- Conservé las fuentes originales y sus controles; la nueva cuenta viaja en el objeto
+  `rentabilidad`. La historia manual sin desglose queda señalada y sin resultado comparable.
+  Fuentes faltantes, tasas inválidas o DDJJ duplicadas/incompletas generan un aviso y
+  control fallido, sin impedir consultar las otras vistas.
+- El control cero compara los rubros contra la cuenta anterior con tasas cero y sin Ley
+  25.413. También probé tasas cero con movimientos bancarios: la diferencia es exactamente
+  ese impuesto real, que no desaparece al poner una alícuota en cero.
+- Resolví Cashflow A4 apaisado: tres períodos por tabla, continuaciones con encabezados
+  repetidos y todas las celdas conservadas, incluidos los detalles abiertos. Caja e
+  Importaciones siguen imprimiendo sin desbordes.
+- Pruebas con datos inventados: `prueba_backend.cjs`, 383 controles anteriores + 58 nuevos
+  (441); `prueba_pantalla.py`, 70 combinaciones anteriores más Rentabilidad/Empresa en
+  cinco anchos y A4 mes/semana × base/pesimista; `prueba_dispositivos_116.py`, 55 vistas
+  sin errores ni desbordes. La impresión se compara celda por celda contra la pantalla.
+  Capturas y muestras quedaron en Drive. No instalé dependencias.
+- `INSTALAR.md` detalla huellas SHA-256, proyectos de destino, funciones y comprobaciones.
+  Queda para Claude la instalación y conciliación productiva: confirmar tasas, tratamiento
+  de cargos/ajustes, marcas de fijos y descripciones de Ley 25.413 contra ambas fuentes.
+  No abrí planillas reales, no toqué Apps Script, no publiqué ni envié mensajes.
+- En esta rama se commitea únicamente esta consigna. El código y las pruebas quedan en
+  Drive, como pidió Thomas; no se incorporaron datos reales al repositorio.
+
+## Revisión
+
+Pendiente de Claude.
