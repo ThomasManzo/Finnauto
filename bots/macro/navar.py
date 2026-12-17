@@ -475,7 +475,12 @@ class BotMacroNavar(BotBanco):
             lambda m: m.get_by_role('link', name=texto_exacto('Más'))], 'menú Más', timeout)
         mas.click(timeout=timeout)
         texto = texto_exacto('Bandeja de descargas')
-        abrir = [lambda m: m.locator('a, [role=menuitem]').filter(has_text=texto),
+        # 17/12/2026 (corrida con Chrome): el link es a#BandejadeDescargas. Buscar "a o menuitem con ese
+        # texto" lo encontraba DOS veces (el link y el renglón del menú que lo contiene), y el bot no
+        # aprieta si hay dos. Ahora se busca primero por su id y después solo entre links.
+        abrir = [lambda m: m.locator('a#BandejadeDescargas'),
+                 lambda m: m.locator('a').filter(has_text=texto),
+                 lambda m: m.locator('[role=menuitem]:not(:has(a))').filter(has_text=texto),
                  lambda m: m.locator('button').filter(has_text=texto),
                  lambda m: m.locator('[onclick]').filter(has_text=texto)]
         try:
