@@ -311,6 +311,14 @@ class BotMacroNavar(BotBanco):
             except Exception:
                 host = '?'
             log('   Se abrió otra pestaña (%s).' % tapar(host))
+            # 17/12/2026: la pestaña nueva nace vacía; se anota adónde va (sin lo que va después del "?"),
+            # si baja un archivo y si se cierra, para entender qué hace el XLS.
+            try:
+                p.on('framenavigated', lambda f: f == p.main_frame and log('   La otra pestaña fue a: %s' % tapar(f.url.split('?')[0])))
+                p.on('download', lambda d: log('   La otra pestaña bajó un archivo: %s' % tapar(d.suggested_filename)))
+                p.on('close', lambda *_: log('   La otra pestaña se cerró.'))
+            except Exception:
+                pass
         page.on('crash', lambda *_: log('   Chrome se colgó en la página del banco.'))
         page.on('close', lambda *_: log('   La pestaña del banco se cerró.'))
         page.on('dialog', cartelito)
