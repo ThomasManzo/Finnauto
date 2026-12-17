@@ -1,5 +1,5 @@
 # Tarea 120 — Plataforma: cimientos (modelo de datos común + importador del cliente piloto)
-Estado: lista para revisión
+Estado: aprobada (mergeada 17/12/2026)
 Rama: tarea/plataforma-cimientos
 
 ## Objetivo
