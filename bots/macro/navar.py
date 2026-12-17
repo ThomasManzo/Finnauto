@@ -166,6 +166,11 @@ def elegir_celda_cuenta(celdas):
     return 0
 
 
+# El botón del cartel: empieza con "Ir a bandeja de descargas" (la frase larga del cartel empieza con
+# "Te informamos", así que no se confunde).
+EMPIEZA_IR_A_BANDEJA = re.compile(r'^\s*ir\s+a\s+(la\s+)?bandeja\s+de\s+descargas', re.I)
+
+
 def texto_exacto(texto):
     """El texto entero, sin importar mayúsculas ni espacios de más (para botones y títulos de Macro)."""
     return re.compile(r'^\s*' + r'\s+'.join(re.escape(p) for p in texto.split()) + r'\s*$', re.I)
@@ -382,20 +387,23 @@ class BotMacroNavar(BotBanco):
     def _bandeja(self, page, pedido, timeout):
         # 10/12/2026: el cartel con "IR A BANDEJA DE DESCARGAS" tarda unos segundos en aparecer después
         # de pedir el XLS, y la página puede escribir los textos en minúscula y mostrarlos en mayúscula.
-        # Por eso se espera el botón hasta 30 s y los textos se comparan sin importar mayúsculas.
+        # 17/12/2026: en la notebook no se vio el botón en 30 s; se lo busca también como link y aceptando
+        # algo más después del texto (un ícono, por ejemplo). Si no aparece, se anota en el log qué hay
+        # en pantalla con la palabra "bandeja" (son rótulos de la página, nunca datos ni claves).
         try:
-            boton = _esperar_unico(page, [lambda m: m.get_by_role('button', name=texto_exacto('Ir a bandeja de descargas')),
-                lambda m: m.get_by_text(texto_exacto('Ir a bandeja de descargas'))], 'botón Ir a bandeja de descargas', 30000)
+            boton = _esperar_unico(page, [
+                lambda m: m.get_by_role('button', name=EMPIEZA_IR_A_BANDEJA),
+                lambda m: m.get_by_role('link', name=EMPIEZA_IR_A_BANDEJA),
+                lambda m: m.get_by_text(EMPIEZA_IR_A_BANDEJA)], 'botón Ir a bandeja de descargas', 30000)
         except RuntimeError as e:
             log('   No vi el botón del cartel (%s); voy por el menú.' % str(e)[:80])
+            self.anotar_rotulos(page, 'bandeja')
             boton = None
         ocultar_publicidad(page)
         if boton:
             boton.click(timeout=timeout)
         else:
-            for texto in ('Más', 'Consultas y solicitudes', 'Bandeja de descargas'):
-                _esperar_unico(page, [lambda m, t=texto: m.get_by_text(texto_exacto(t))], texto, timeout).click(timeout=timeout)
-        _esperar_unico(page, [lambda m: m.get_by_text(texto_exacto('Bandeja de descargas'))], 'título bandeja', timeout)
+            self.abrir_bandeja_por_menu(page, timeout)
         limite = time.monotonic() + 180
         while True:
             tabla = self.unico(page, 'table:has-text("Fecha de inicio"):has-text("Estado")', timeout)
@@ -422,9 +430,43 @@ class BotMacroNavar(BotBanco):
                     lambda m: m.locator('[title*="ecargar" i], [title*="ctualizar" i], [aria-label*="ecargar" i], [aria-label*="ctualizar" i]')],
                     'recargar bandeja', 5000).click(timeout=timeout)
             except RuntimeError:
-                for texto in ('Más', 'Consultas y solicitudes', 'Bandeja de descargas'):
-                    _esperar_unico(page, [lambda m, t=texto: m.get_by_text(texto_exacto(t))], texto, timeout).click(timeout=timeout)
-                _esperar_unico(page, [lambda m: m.get_by_text(texto_exacto('Bandeja de descargas'))], 'título bandeja', timeout)
+                self.abrir_bandeja_por_menu(page, timeout)
+
+    def abrir_bandeja_por_menu(self, page, timeout):
+        """Más > Bandeja de descargas. 17/12/2026: "Consultas y Solicitudes" es un TÍTULO (h3) del menú
+        desplegable, no un botón: no se lo aprieta. Se abre "Más" y se va directo al link de la bandeja."""
+        mas = _esperar_unico(page, [lambda m: m.locator('a#more'),
+            lambda m: m.get_by_role('link', name=texto_exacto('Más'))], 'menú Más', timeout)
+        mas.click(timeout=timeout)
+        texto = texto_exacto('Bandeja de descargas')
+        abrir = [lambda m: m.locator('a, [role=menuitem]').filter(has_text=texto),
+                 lambda m: m.locator('button').filter(has_text=texto),
+                 lambda m: m.locator('[onclick]').filter(has_text=texto)]
+        try:
+            link = _esperar_unico(page, abrir, 'link Bandeja de descargas', 5000)
+        except RuntimeError:
+            # Algunos menús se despliegan al pasar el mouse, no con el clic.
+            mas.hover(timeout=timeout)
+            try:
+                link = _esperar_unico(page, abrir, 'link Bandeja de descargas', 10000)
+            except RuntimeError:
+                self.anotar_rotulos(page, 'bandeja|consultas')
+                raise
+        link.click(timeout=timeout)
+
+    @staticmethod
+    def anotar_rotulos(page, palabras):
+        """Para el próximo arreglo: deja en el log los rótulos visibles que contienen esas palabras, con
+        su etiqueta (a, button, h3...). Son textos fijos de la página, cortados a 60 caracteres."""
+        try:
+            vistos = []
+            for marco in page.frames:
+                for el in _visibles(marco.get_by_text(re.compile(palabras, re.I))):
+                    etiqueta = el.evaluate('e => e.tagName.toLowerCase() + (e.id ? "#" + e.id : "")')
+                    vistos.append('%s "%s"' % (etiqueta, re.sub(r'\d', '9', el.inner_text().strip())[:60]))
+            log('   En pantalla con "%s": %s' % (palabras, '; '.join(vistos[:8]) or 'nada'))
+        except Exception as e:
+            log('   No pude anotar los rótulos (%s).' % type(e).__name__)
 
     def descargar_csv(self, page, carpeta_destino, nombre_empresa, timeout, ctx):
         try:
