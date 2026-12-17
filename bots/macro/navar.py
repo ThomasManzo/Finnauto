@@ -231,6 +231,7 @@ class BotMacroNavar(BotBanco):
             accion = 'abriendo la página'
             # Toda página que abra esta pestaña recibe la regla que oculta la publicidad.
             page.add_init_script(SCRIPT_SIN_PUBLICIDAD)
+            self.vigilar_ventana(page)
             page.goto(self.url, timeout=timeout)
             self.frenar_desafio(page)
             accion = 'buscando el campo Usuario y su botón'
@@ -291,6 +292,33 @@ class BotMacroNavar(BotBanco):
             marca = CLAVE_ENVIADA_SIN_CONFIRMAR + ': ' if enviado else ''
             raise RuntimeError(marca + 'Macro no confirmó el paso ' + paso + ' (' + detalle + '); revisar '
                                'formulario o segundo factor. No se reintentó.') from None
+
+    @staticmethod
+    def vigilar_ventana(page):
+        """17/12/2026: la ventana se cerró sola justo después de pedir el XLS. Para saber por qué, el log
+        anota si Chrome se colgó, si se abrió otra pestaña, si la página mostró un cartelito del navegador
+        (alert/confirm) o si se cerró. Los textos son del banco; los números se tapan con 9."""
+        tapar = lambda t: re.sub(r'\d', '9', str(t or ''))[:120]
+        def cartelito(d):
+            log('   El banco mostró un cartelito del navegador (%s): "%s". Se cierra con Cancelar.' % (d.type, tapar(d.message)))
+            try:
+                d.dismiss()   # lo mismo que hace Playwright por su cuenta cuando nadie escucha
+            except Exception:
+                pass
+        def otra(p):
+            try:
+                host = p.url.split('/')[2] if '://' in p.url else p.url[:40]
+            except Exception:
+                host = '?'
+            log('   Se abrió otra pestaña (%s).' % tapar(host))
+        page.on('crash', lambda *_: log('   Chrome se colgó en la página del banco.'))
+        page.on('close', lambda *_: log('   La pestaña del banco se cerró.'))
+        page.on('dialog', cartelito)
+        try:
+            page.context.on('page', otra)
+            page.context.on('close', lambda *_: log('   El navegador se cerró.'))
+        except Exception:
+            pass
 
     def capturar_empresa_activa(self, page):
         return 'NAVAR SA' if _hay_visible(page, lambda m: m.get_by_text(PATRON_NAVAR)) else None
