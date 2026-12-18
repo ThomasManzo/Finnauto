@@ -4,11 +4,14 @@ from django.db import transaction
 from django.db.models import Q
 
 from .models import (
-    Cliente, Corrida, Cotizacion, Cuenta, Liberacion, Membresia, Movimiento,
-    PublicidadDiaria, SaldoDiario, Venta, VentaItem,
+    Cliente, Corrida, Cotizacion, Cuenta, FlexMensual, Liberacion, Membresia, Movimiento,
+    ParametroCliente, PublicidadDiaria, PublicidadMensual, SaldoDiario, Venta, VentaItem,
 )
 
-EDITABLES = (Cuenta, Liberacion, Movimiento, PublicidadDiaria, SaldoDiario, Venta, VentaItem)
+EDITABLES = (
+    Cuenta, FlexMensual, Liberacion, Movimiento, ParametroCliente, PublicidadDiaria,
+    PublicidadMensual, SaldoDiario, Venta, VentaItem,
+)
 CONSULTABLES = (*EDITABLES, Membresia, Corrida, Cliente, Cotizacion)
 
 

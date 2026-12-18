@@ -157,20 +157,34 @@ class ImportacionPrueba(TestCase):
             ventas_atribuidas=Decimal(0),
         )
         salida = StringIO()
-        call_command("resumen", cliente=self.cliente.codigo, mes="2026-11", stdout=salida)
-        esperado = [
-            "Mercado Libre ARS | cantidad 1 | total 75.00 | neto 81.00 (1/1 pagos con liquidación)",
-            "Mercado Libre ARS | cargos -12.00 | otros cargos -2.00",
-            "Tiendanube ARS | cantidad 2 | total 49.00 | neto 30.00 (1/2 órdenes con neto)",
-            "Publicidad ARS | costo 4.55",
-            "Publicidad USD | costo 2.00",
-            "Galicia (galicia-principal) ARS | entradas 44.50 | salidas -2469.00 | neto -2424.50",
-            "Galicia (galicia-principal) ARS | cierre 2026-11-30 | saldo 86.50",
-            "Mercado Pago (mercadopago) ARS | entradas 91.00 | salidas -8.00 | neto 83.00",
-            "Mercado Pago (mercadopago) ARS | cierre 2026-11-30 | saldo 208.20 | disponible 120.20 | a liberar 88.00",
-            "Dólar oficial comprador 2026-11-27 | 1000.1234 ARS por USD",
-        ]
-        self.assertEqual(salida.getvalue().splitlines(), ["Resumen de 2026-11", *esperado])
+        call_command("resumen", cliente=self.cliente.codigo, mes="2026-11", formato="json", stdout=salida)
+        datos = json.loads(salida.getvalue())
+        indicadores = {(r["nombre"], r.get("moneda")): r["valor"] for r in datos["indicadores"]
+                       if "canal" not in r}
+        self.assertEqual(datos["mes"], "2026-11")
+        self.assertTrue(all(r["criterio"] for r in datos["indicadores"]))
+        esperado = {
+            ("ml_cantidad_todos_los_estados", "ARS"): 1,
+            ("ml_neto_tablero", "ARS"): "75.00",
+            ("ml_neto_liquidaciones_referencia", "ARS"): "81.00",
+            ("ml_cargos", "ARS"): "-12.00",
+            ("ml_otros_cargos", "ARS"): "-2.00",
+            ("tiendanube_neto", "ARS"): "30.00",
+            ("publicidad_api", "ARS"): "4.55",
+            ("publicidad_api", "USD"): "2.00",
+            ("galicia_entradas", "ARS"): "44.50",
+            ("galicia_salidas", "ARS"): "-2469.00",
+            ("galicia_neto", "ARS"): "-2424.50",
+            ("galicia_saldo_csv", "ARS"): "86.50",
+            ("mp_entradas", "ARS"): "88.00",
+            ("mp_salidas", "ARS"): "-88.00",
+            ("mp_neto", "ARS"): "0.00",
+            ("mp_saldo_csv", "ARS"): "208.20",
+            ("mp_disponible_cierre", "ARS"): "120.20",
+            ("mp_a_liberar", "ARS"): "91.00",
+            ("dolar_oficial_comprador", None): "1000.1234",
+        }
+        self.assertEqual({clave: indicadores[clave] for clave in esperado}, esperado)
 
     def test_cliente_inexistente_no_importa(self):
         with self.assertRaises(CommandError):

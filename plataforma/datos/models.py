@@ -97,6 +97,7 @@ class Corrida(DatoCliente):
     rechazadas = models.PositiveIntegerField(default=0)
     mensaje = models.TextField(blank=True)
     es_control = models.BooleanField(default=False)
+    detalle_control = models.JSONField(default=dict, blank=True)
 
     class Meta:
         constraints = [
@@ -130,6 +131,7 @@ class Movimiento(DatoCuenta):
     clave = models.CharField(max_length=64)
     id_externo = models.TextField(blank=True)
     instante = models.DateTimeField(null=True, blank=True)
+    orden_origen = models.PositiveIntegerField(null=True, blank=True)
     fecha_acreditacion = models.DateField(null=True, blank=True)
     liberado_en = models.DateTimeField(null=True, blank=True)
     descripcion = models.TextField()
@@ -224,6 +226,41 @@ class PublicidadDiaria(DatoCliente):
             fields=("cliente", "fuente", "tienda", "fecha", "publicacion"),
             name="publicidad_clave",
         )]
+
+
+class ParametroCliente(DatoCliente):
+    nombre = models.SlugField()
+    valor = models.DecimalField(max_digits=18, decimal_places=8)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=("cliente", "nombre"), name="parametro_cliente_nombre",
+        )]
+
+
+class FlexMensual(DatoCliente):
+    clave = models.CharField(max_length=64)
+    periodo = models.DateField()
+    proveedor = models.TextField()
+    envios = models.PositiveIntegerField(null=True, blank=True)
+    importe = dinero()
+    fecha_factura = models.DateField(null=True, blank=True)
+    notas = models.TextField(blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("cliente", "clave"), name="flex_cliente_clave")]
+
+
+class PublicidadMensual(DatoCliente):
+    clave = models.CharField(max_length=64)
+    periodo = models.DateField()
+    plataforma = models.TextField()
+    importe = dinero()
+    fuente = models.TextField(blank=True)
+    notas = models.TextField(blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("cliente", "clave"), name="publicidad_mes_cliente_clave")]
 
 
 class Cotizacion(models.Model):

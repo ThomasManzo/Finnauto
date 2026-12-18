@@ -1,0 +1,176 @@
+"""Las mismas fuentes y alertas para la consola y la página."""
+from collections import Counter
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+
+from django.db.models import Max
+from django.utils import timezone
+
+from .models import Corrida, Cotizacion, Liberacion, Movimiento, PublicidadDiaria, SaldoDiario, Venta
+
+HORAS_AMARILLO = 26
+HORAS_ROJO = 50
+DIAS_HABILES_AMARILLO = 2
+ORDEN = {"rojo": 0, "amarillo": 1, "verde": 2}
+
+# Una bajada puede dejar dos archivos. Cada uno conserva su importación y su última fecha.
+FUENTES = {
+    "galicia": ("Galicia", "galicia_movimientos.csv", "galicia_saldo.csv"),
+    "mercadopago": ("Mercado Pago", "mp_movimientos.csv"),
+    "mercadopago_saldo": ("Saldo de Mercado Pago", "mp_saldo.csv", "mp_liberaciones.csv"),
+    "dolar": ("Dólar oficial", "dolar.csv"),
+    "dolar_tipos": ("Tipos de dólar", "dolar_tipos.csv"),
+    "mercadolibre": ("Ventas de Mercado Libre", "ml_ventas.csv"),
+    "tiendanube": ("Ventas de Tiendanube", "tn_ordenes.csv"),
+    "mercadolibre_publicidad": ("Publicidad de Mercado Libre", "ml_publicidad.csv"),
+}
+DIARIAS = {"galicia", "mercadopago", "mercadopago_saldo", "dolar", "dolar_tipos"}
+MODELOS_CON_FECHA = (Movimiento, SaldoDiario, Liberacion, Venta, PublicidadDiaria)
+
+
+@dataclass
+class Archivo:
+    nombre: str
+    importacion: Corrida | None
+    ultimo_dato: date | None
+
+    @property
+    def resultado(self):
+        corrida = self.importacion
+        if corrida is None:
+            return "Sin importación"
+        return (
+            f"{corrida.get_estado_display()} · {corrida.nuevas} nuevas · "
+            f"{corrida.rechazadas} rechazadas"
+        )
+
+
+@dataclass
+class Fuente:
+    nombre: str
+    bajada: Corrida | None
+    hasta: date | None
+    archivos: list[Archivo]
+    color: str
+    motivo: str
+
+
+def dias_habiles(hasta, hoy):
+    """Contar de lunes a viernes desde el día siguiente a 'hasta', incluido hoy."""
+    semanas, resto = divmod(max((hoy - hasta).days, 0), 7)
+    return semanas * 5 + sum((hasta.weekday() + dia) % 7 < 5 for dia in range(1, resto + 1))
+
+
+def semaforo(clave, bajada, hasta, archivos, ahora):
+    # Primero van los problemas que frenan una bajada o importación.
+    # Si hay varias causas del mismo color, se muestran juntas.
+    rojos, amarillos = [], []
+    if bajada and bajada.estado == Corrida.Estado.FALLO:
+        motivo = str(bajada.detalle_control.get("motivo") or "").strip()
+        rojos.append(f"La bajada falló ({motivo})" if motivo else "La bajada falló")
+
+    referencia = bajada.fin if bajada else None
+    aviso_edad = "La última bajada"
+    if bajada is None:
+        # Sin control, miramos cuándo se intentó importar un archivo de la fuente por última vez.
+        referencia = max((archivo.importacion.fin for archivo in archivos if archivo.importacion), default=None)
+        aviso_edad = "No hay control de la bajada y la última importación"
+        if referencia is None and any(archivo.ultimo_dato for archivo in archivos):
+            amarillos.append("Sin control ni importación registrada")
+
+    if referencia is not None:
+        edad = ahora - timezone.localtime(referencia, timezone.get_default_timezone())
+        if edad >= timedelta(hours=HORAS_AMARILLO):
+            horas, minutos = divmod(int(edad.total_seconds()) // 60, 60)
+            avisos = rojos if edad > timedelta(hours=HORAS_ROJO) else amarillos
+            avisos.append(f"{aviso_edad} fue hace {horas} h {minutos:02d} min")
+
+    for archivo in archivos:
+        corrida = archivo.importacion
+        if corrida is None:
+            continue
+        if corrida.estado == Corrida.Estado.FALLO:
+            rojos.append(f"Falló la importación de {archivo.nombre}")
+        elif corrida.estado == Corrida.Estado.PARCIAL or corrida.rechazadas:
+            amarillos.append(f"Hay que revisar la importación de {archivo.nombre}")
+
+    # En ventas y publicidad puede haber días sin movimientos aunque la bajada funcione.
+    if clave in DIARIAS and hasta:
+        atraso = dias_habiles(hasta, ahora.date())
+        if atraso > DIAS_HABILES_AMARILLO:
+            amarillos.append(f"El archivo llega hasta hace {atraso} días hábiles")
+
+    if rojos:
+        return "rojo", " · ".join(rojos)
+    if amarillos:
+        return "amarillo", " · ".join(amarillos)
+    return "verde", ""
+
+
+def fecha_hasta(bajada):
+    if bajada:
+        try:
+            return date.fromisoformat(bajada.detalle_control.get("hasta"))
+        except (TypeError, ValueError):
+            pass
+    return None
+
+
+def _ultimos_datos(clientes):
+    fechas = {}
+    for modelo in MODELOS_CON_FECHA:
+        filas = (
+            modelo.objects.filter(cliente_id__in=clientes)
+            .values("cliente_id", "fuente").annotate(ultima=Max("fecha"))
+        )
+        for fila in filas:
+            fecha = fila["ultima"]
+            if isinstance(fecha, datetime):
+                fecha = timezone.localdate(fecha, timezone.get_default_timezone())
+            fechas[fila["cliente_id"], fila["fuente"]] = fecha
+    return fechas
+
+
+def panel_bajadas(clientes, *, ahora=None):
+    """Recibe solo los clientes autorizados y busca la última fecha por archivo."""
+    ahora = timezone.localtime(ahora or timezone.now(), timezone.get_default_timezone())
+    ids = [cliente["id"] for cliente in clientes]
+    if not ids:
+        return []
+
+    # El id desempata importaciones terminadas a la misma hora.
+    corridas = {
+        (corrida.cliente_id, corrida.es_control, corrida.fuente): corrida
+        for corrida in Corrida.objects.filter(cliente_id__in=ids)
+        .order_by("cliente_id", "es_control", "fuente", "-fin", "-pk")
+        .distinct("cliente_id", "es_control", "fuente")
+    }
+    fechas = _ultimos_datos(ids)
+    # La cotización es común. Se muestra donde hay control o importación de esa fuente.
+    cotizaciones = {
+        fila["origen"]: fila["ultima"]
+        for fila in Cotizacion.objects.values("origen").annotate(ultima=Max("fecha"))
+    }
+    panel = []
+    for cliente in sorted(clientes, key=lambda cliente: cliente["nombre"].casefold()):
+        id_cliente = cliente["id"]
+        fuentes = []
+        for clave, (nombre, *nombres_archivo) in FUENTES.items():
+            bajada = corridas.get((id_cliente, True, clave))
+            archivos = []
+            for archivo in nombres_archivo:
+                importacion = corridas.get((id_cliente, False, archivo))
+                fecha = fechas.get((id_cliente, archivo))
+                if bajada or importacion or fecha:
+                    archivos.append(Archivo(archivo, importacion, cotizaciones.get(archivo, fecha)))
+            if archivos:
+                hasta = fecha_hasta(bajada)
+                color, motivo = semaforo(clave, bajada, hasta, archivos, ahora)
+                fuentes.append(Fuente(nombre, bajada, hasta, archivos, color, motivo))
+        fuentes.sort(key=lambda fuente: (ORDEN[fuente.color], fuente.nombre.casefold()))
+        panel.append({"cliente": cliente, "fuentes": fuentes})
+    return panel
+
+
+def contar_colores(panel):
+    return Counter(fuente.color for bloque in panel for fuente in bloque["fuentes"])

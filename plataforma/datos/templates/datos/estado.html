@@ -1,0 +1,78 @@
+{% extends "datos/base.html" %}
+{% block titulo %}Estado de las bajadas{% endblock %}
+{% block sesion %}
+<form method="post" action="{% url 'logout' %}">
+  {% csrf_token %}
+  <button type="submit">Cerrar sesión</button>
+</form>
+{% endblock %}
+{% block contenido %}
+<header>
+  <h1>Estado de las bajadas</h1>
+  <p class="resumen">{{ panel|length }} cliente{{ panel|length|pluralize }} · {{ total_fuentes }} fuente{{ total_fuentes|pluralize }} · {{ verdes }} bien, {{ amarillos }} para mirar, {{ rojos }} sin bajar</p>
+  <p class="zona">Hora de Buenos Aires</p>
+</header>
+{% for bloque in panel %}
+<section aria-labelledby="cliente-{{ bloque.cliente.id }}">
+  <h2 id="cliente-{{ bloque.cliente.id }}">{{ bloque.cliente.nombre }}</h2>
+  {% if bloque.fuentes %}
+  <table role="table" aria-labelledby="cliente-{{ bloque.cliente.id }}">
+    <thead role="rowgroup">
+      <tr role="row">
+        <th role="columnheader" scope="col">Fuente</th>
+        <th role="columnheader" scope="col">Semáforo</th>
+        <th role="columnheader" scope="col">Por qué</th>
+        <th role="columnheader" scope="col">Última bajada</th>
+        <th role="columnheader" scope="col">Hasta</th>
+        <th role="columnheader" scope="col">Última importación</th>
+        <th role="columnheader" scope="col">Último dato en la base</th>
+      </tr>
+    </thead>
+    <tbody role="rowgroup">
+      {% for fuente in bloque.fuentes %}
+      <tr role="row">
+        <th role="rowheader" scope="row">{{ fuente.nombre }}</th>
+        <td role="cell" class="color {{ fuente.color }}"><span aria-hidden="true">●</span> {{ fuente.color }}</td>
+        <td role="cell" class="por-que">{{ fuente.motivo }}</td>
+        <td role="cell">
+          <span class="et-movil" aria-hidden="true">Última bajada</span>
+          {% if fuente.bajada %}
+          <span class="momento">{{ fuente.bajada.fin|date:"d/m/Y H:i" }}</span>
+          <small>{{ fuente.bajada.get_estado_display }}</small>
+          {% else %}Sin control{% endif %}
+        </td>
+        <td role="cell">
+          <span class="et-movil" aria-hidden="true">Hasta</span>
+          <span class="momento">{{ fuente.hasta|date:"d/m/Y"|default:"—" }}</span>
+        </td>
+        <td role="cell">
+          <span class="et-movil" aria-hidden="true">Última importación</span>
+          {% for archivo in fuente.archivos %}
+          <p class="archivo">
+            <small>{{ archivo.nombre }}</small>
+            {% if archivo.importacion %}<span class="momento">{{ archivo.importacion.fin|date:"d/m/Y H:i" }}</span>{% endif %}
+            <small>{{ archivo.resultado }}</small>
+          </p>
+          {% endfor %}
+        </td>
+        <td role="cell">
+          <span class="et-movil" aria-hidden="true">Último dato en la base</span>
+          {% for archivo in fuente.archivos %}
+          <p class="archivo">
+            {% if fuente.archivos|length > 1 %}<small>{{ archivo.nombre }}</small>{% endif %}
+            <span class="momento">{{ archivo.ultimo_dato|date:"d/m/Y"|default:"—" }}</span>
+          </p>
+          {% endfor %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>Todavía no hay fuentes registradas.</p>
+  {% endif %}
+</section>
+{% empty %}
+<p>No tenés clientes asignados.</p>
+{% endfor %}
+{% endblock %}
