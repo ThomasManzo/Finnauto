@@ -42,13 +42,25 @@ Se omiten los datos auxiliares de producto, cuotas y diagnósticos del exportado
 | `mp_saldo.csv` | `fecha`, `disponible` y `a_liberar`. El saldo es disponible más a liberar cuando están los dos. Si falta a liberar se conserva el disponible y el saldo total queda sin dato. El interés del día queda en el CSV. |
 | `dolar.csv` | `fecha`, `compra`, `venta` y `fuente` con tipo oficial. |
 | `dolar_tipos.csv` | `fecha`, `compra`, `venta`, `fuente` y `tipo` (oficial, mep o blue). Se guarda el archivo de origen en las dos series para poder comparar. |
-| `control.json` | Por fuente, se conserva el último estado `ok`, las `filas` y la hora `actualizado` o, si falta, la hora general `corrida`. El texto del motivo queda en el archivo original. |
+| `control.json` | Por fuente, se guarda el informe completo tal como viene, incluidos `desde`, `hasta`, `motivo` y los campos propios de cada bajada. Para ubicarlo en el tiempo se usa `actualizado` o, si falta, la hora general `corrida`. Si una fuente desaparece o llega un informe más viejo, se conserva su último estado conocido. |
 
 Para Galicia, fecha, importe, saldo, concepto y referencia forman una huella. Si la combinación aparece más de una vez en el día, se agrega su número de aparición para conservar cada movimiento. El tipo se puede corregir en una carga posterior.
 
 En los movimientos de Mercado Pago la base de la clave es `id_origen` más `tipo_transaccion`. La exportación trae renglones distintos para algunas de esas claves, por lo que se numera cada aparición en el orden del CSV. En liberaciones se usa evento, instante e id, también con número de aparición. Los archivos de saldos se identifican por día y cuenta. Al volver a cargar se actualizan las claves que cambiaron. Si una fuente quita un movimiento histórico del archivo, el importador conserva la copia anterior. El origen no ofrece un identificador propio para distinguir los renglones repetidos de un mismo evento. Si se reordenan, el número de aparición puede quedar asignado a otro de esos renglones.
 
 Una fila con valores inválidos se deja para revisar y se sigue con la siguiente. Si el problema está en una venta, se deja afuera el grupo completo. Los grupos cuentan todas sus filas en el resultado de la corrida. Si el formato del archivo impide distinguir los registros con seguridad, se marca como fallido.
+
+## Panel de las bajadas
+
+La página y el comando usan las mismas reglas. Las fechas y horas se leen en hora de Buenos Aires.
+
+- **Rojo** si falló la bajada, si falló la última importación de algún archivo de esa fuente o si pasaron más de 50 horas desde la última bajada.
+- **Amarillo** si la última importación de algún archivo quedó parcial o rechazó filas, o si pasaron entre 26 y 50 horas desde la última bajada, incluidos los dos límites. Para Galicia, Mercado Pago, su saldo y las dos fuentes de dólar, también queda amarillo cuando el archivo llega hasta un día que quedó más de dos días hábiles atrás. Se cuenta desde el día siguiente a esa fecha hasta hoy, de lunes a viernes. Los feriados pueden dar una falsa alarma.
+- **Verde** en los demás casos. En ventas y publicidad se muestra hasta qué día llega la fuente aunque sea antiguo. Puede haber días sin ventas o sin publicidad.
+
+Los rojos tienen prioridad sobre los amarillos. Cada aviso muestra su motivo. Los datos que faltan aparecen con un guion o con un texto que indica qué falta. Para los controles guardados antes de este panel, la fecha y el resultado se pueden ver de entrada. El detalle del informe se completa cuando se vuelve a importar el control.
+
+Galicia reúne movimientos y saldos. La fuente de saldo de Mercado Pago reúne el saldo y las liberaciones. Cuando una fuente genera más de un archivo, se muestra por separado el resultado de la última importación y el último día guardado de cada uno. El último día de cada dólar se toma de su serie compartida, para los clientes con esa fuente registrada.
 
 ## Números del resumen
 

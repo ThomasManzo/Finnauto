@@ -1,5 +1,5 @@
 # Tarea 123 — Plataforma: panel de estado de las bajadas
-Estado: pendiente
+Estado: lista para revisión
 Rama: tarea/plataforma-panel-bajadas
 
 ## Objetivo
@@ -107,7 +107,29 @@ Escribirlas en **un solo lugar** del código, con comentarios, y copiarlas en `M
    con el mail de la cuenta. No queda Postgres ni `runserver` corriendo.
 
 ## Qué hice
-(Lo completa Codex.)
+
+- Amplié `Corrida` y el importador para guardar el informe completo de cada fuente de `control.json`. La migración 0003 deja disponibles las corridas anteriores. El informe anterior de una fuente se conserva si la fuente desaparece del control.
+- Agregué el comando `estado_bajadas` y la página de solo lectura `/estado/` con login de Django y acceso por membresía o permiso explícito. Los dos consultan las mismas reglas y fechas en hora de Buenos Aires. Agrupé los movimientos y saldos de Galicia, y el saldo y las liberaciones de Mercado Pago, bajo sus respectivas bajadas, mostrando la importación y la fecha guardada de cada archivo. Documenté el uso en `plataforma/LEEME.md` y las reglas en `MAPEO.md`.
+- Con `FINAUTO_DEBUG=1`, desde `plataforma/`, pasaron `manage.py check`, `manage.py makemigrations --check` y las 15 pruebas de `manage.py test` sobre Postgres, incluidas las 10 de la tarea 120. Instalé en `plataforma/.venv` las dependencias que ya estaban fijadas, sin agregar otras. Verifiqué en procesos de consola los códigos 1 con rojo y 0 sin rojos.
+- Apliqué las migraciones y corrí `importar_csv` y `estado_bajadas` para el piloto. La importación terminó bien. Cotejé el control de las ocho fuentes y las fechas máximas de cada CSV contra la base. Los 11 archivos de Drive conservaron su SHA-256. El panel dio ocho verdes y el comando salió con código 0.
+- Probé el login, el cierre de sesión y el aislamiento por cliente con usuarios y datos inventados. Las capturas quedaron en `~/finauto-plataforma/capturas/123/computadora.png` y `~/finauto-plataforma/capturas/123/celular.png`. Apagué Postgres y `runserver`.
+- Revisé el diff contra `main`. Los cambios se limitan a `plataforma/` y esta consigna. La transcripción omite el nombre del cliente y las cantidades. Los ejemplos de las pruebas son inventados.
+
+Salida de `estado_bajadas` para el piloto, con el encabezado del cliente y las cantidades omitidos.
+
+```text
+Fuente | Semáforo | Por qué | Última bajada (Buenos Aires) | Hasta | Última importación (Buenos Aires) | Último dato en la base
+Dólar oficial | verde | — | 17/12/2026 06:48 · Bien | 16/12/2026 | dolar.csv · 18/12/2026 02:21 · Bien · [cantidades omitidas] | 16/12/2026
+Galicia | verde | — | 17/12/2026 20:01 · Bien | 16/12/2026 | galicia_movimientos.csv · 18/12/2026 02:21 · Bien · [cantidades omitidas] | 16/12/2026
+ |  |  |  |  | galicia_saldo.csv · 18/12/2026 02:21 · Bien · [cantidades omitidas] | 17/12/2026
+Mercado Pago | verde | — | 17/12/2026 06:43 · Bien | 16/12/2026 | mp_movimientos.csv · 18/12/2026 02:21 · Bien · [cantidades omitidas] | 16/12/2026
+Publicidad de Mercado Libre | verde | — | 17/12/2026 06:48 · Bien | 16/12/2026 | ml_publicidad.csv · 18/12/2026 02:21 · Bien · [cantidades omitidas] | 16/12/2026
+Saldo de Mercado Pago | verde | — | 17/12/2026 09:30 · Bien | 16/12/2026 | mp_saldo.csv · 18/12/2026 02:21 · Bien · [cantidades omitidas] | 16/12/2026
+ |  |  |  |  | mp_liberaciones.csv · 18/12/2026 02:21 · Bien · [cantidades omitidas] | 16/12/2026
+Tipos de dólar | verde | — | 17/12/2026 06:48 · Bien | 16/12/2026 | dolar_tipos.csv · 18/12/2026 02:21 · Bien · [cantidades omitidas] | 16/12/2026
+Ventas de Mercado Libre | verde | — | 18/12/2026 02:00 · Bien | 17/12/2026 | ml_ventas.csv · 18/12/2026 02:21 · Bien · [cantidades omitidas] | 17/12/2026
+Ventas de Tiendanube | verde | — | 18/12/2026 02:00 · Bien | 26/11/2026 | tn_ordenes.csv · 18/12/2026 02:21 · Bien · [cantidades omitidas] | 26/11/2026
+```
 
 ## Revisión
 (Lo completa Claude.)

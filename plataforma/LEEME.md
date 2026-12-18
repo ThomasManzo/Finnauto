@@ -51,6 +51,21 @@ Para guardar el resumen privado, la carpeta de destino ya se creó al preparar l
 
 Las fechas, los signos y las fórmulas están en [MAPEO.md](datos/MAPEO.md).
 
+## Ver el estado de las bajadas
+
+Desde `plataforma/`, con la base preparada:
+
+```sh
+export FINAUTO_DEBUG=1
+.venv/bin/python manage.py migrate
+.venv/bin/python manage.py estado_bajadas
+.venv/bin/python manage.py estado_bajadas --cliente comercio-ejemplo
+```
+
+El comando muestra el semáforo, su motivo, la última bajada, la última importación y el último día guardado. Devuelve código 1 si hay alguna fuente en rojo.
+
+Para abrir el mismo panel en la Mac, corré `.venv/bin/python manage.py runserver 127.0.0.1:8000 --noreload` y entrá a [Estado de las bajadas](http://127.0.0.1:8000/estado/). Iniciá sesión con un usuario de Django. Quien administra la base asigna los clientes por membresía o da el permiso `datos.ver_todos_los_clientes` para consultar el conjunto. Las reglas de cada color están en [MAPEO.md](datos/MAPEO.md).
+
 ## Verificar con ejemplos inventados
 
 ```sh

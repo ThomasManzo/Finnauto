@@ -320,6 +320,7 @@ def importar_control(cliente, archivo):
             cambio, _ = guardar_fila(Corrida, clave, dict(
                 inicio=fecha, fin=fecha, estado=estado, leidas=entero(datos["filas"]),
                 mensaje="Estado informado por Conexiones.",
+                detalle_control=datos,
             ))
             totales[cambio] += 1
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError):

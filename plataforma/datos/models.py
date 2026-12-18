@@ -97,6 +97,7 @@ class Corrida(DatoCliente):
     rechazadas = models.PositiveIntegerField(default=0)
     mensaje = models.TextField(blank=True)
     es_control = models.BooleanField(default=False)
+    detalle_control = models.JSONField(default=dict, blank=True)
 
     class Meta:
         constraints = [
