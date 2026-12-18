@@ -1,5 +1,5 @@
 # Tarea 125 — Plataforma: la publicidad de Mercado Libre la manda la API
-Estado: lista para revisión
+Estado: revisada (falta el OK de Thomas para mergear)
 Rama: tarea/plataforma-publicidad-api
 
 ## Objetivo
@@ -61,4 +61,13 @@ Solo dentro de `plataforma/` y la sección "Qué hice" de esta consigna.
 - `git diff main --stat` mostró cambios solo en `plataforma/` y esta consigna. Sin dudas pendientes.
 
 ## Revisión
-(Lo completa Claude.)
+Claude, 18/12/2026. **Aprobable.**
+- La regla quedó como la pidió Thomas:
+  - si la API cubre el mes, manda la API;
+  - si no lo cubre, la planilla, con la lista de días que faltan;
+  - Meta y otras plataformas salen siempre de la planilla;
+  - en el mes en curso se cuenta hasta ayer.
+- En noviembre la API cubrió los 30 días, así que quedó elegida.
+- Ajuste mío: si Mercado Libre queda sin dato, `publicidad_mes` sumaba solo las otras plataformas sin avisar. Ahora va
+  marcado `incompleto: falta Mercado Libre`, con su prueba y la aclaración en `MAPEO.md`.
+- Corren bien las 28 pruebas, `check` y `makemigrations --check`. El diff toca solo `plataforma/` y esta consigna.

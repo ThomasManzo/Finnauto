@@ -220,7 +220,9 @@ class CriteriosTableroPrueba(TestCase):
         self.assertEqual(self.valores(datos, "publicidad_mes"), [None])
 
         self.publicidad_planilla("Meta", 5)
-        self.assertEqual(self.valores(self.resumen(), "publicidad_ml_elegida", "publicidad_mes"), [None, "5.00"])
+        datos = self.resumen()
+        self.assertEqual(self.valores(datos, "publicidad_ml_elegida", "publicidad_mes"), [None, "5.00"])
+        self.assertEqual(self.indicador(datos, "publicidad_mes")["incompleto"], "falta Mercado Libre")
 
     @patch("datos.resumen_mes.timezone.now", return_value=datetime(2026, 12, 4, 1, tzinfo=UTC))
     def test_publicidad_del_mes_en_curso_cuenta_hasta_ayer_en_buenos_aires(self, _ahora):

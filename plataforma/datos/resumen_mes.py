@@ -194,8 +194,10 @@ def resumen_publicidad(agregar, cliente, inicio, fin):
         costos = otras_plataformas.copy() if moneda == Moneda.ARS else []
         if costo_ml is not None:
             costos.append(costo_ml)
+        # Si Mercado Libre no tiene dato, el total queda marcado como incompleto para que no pase por completo.
+        incompleto = {"incompleto": "falta Mercado Libre"} if costo_ml is None and costos else {}
         agregar("publicidad_mes", sum(costos, CERO) if costos else None,
                 "Suma de Mercado Libre según la fuente elegida y las demás plataformas cargadas en la planilla.",
-                moneda=moneda)
+                moneda=moneda, **incompleto)
     agregar("publicidad_planilla_total", sum(planilla.values(), CERO) if planilla else None,
             "Suma de Mercado Libre y otras plataformas en la planilla mensual.", moneda=Moneda.ARS)
