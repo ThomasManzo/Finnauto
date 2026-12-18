@@ -1,5 +1,5 @@
 # Tarea 123 — Plataforma: panel de estado de las bajadas
-Estado: lista para revisión
+Estado: revisada (falta el OK de Thomas para mergear)
 Rama: tarea/plataforma-panel-bajadas
 
 ## Objetivo
@@ -133,4 +133,17 @@ Ventas de Tiendanube | verde | — | 18/12/2026 02:00 · Bien | 26/11/2026 | tn_
 ```
 
 ## Revisión
-(Lo completa Claude.)
+Claude, 18/12/2026. **Aprobable.**
+- Corrí `check`, `makemigrations --check` y las 17 pruebas sobre Postgres: todo bien. No queda Postgres ni `runserver`
+  corriendo. El diff contra `main` toca solo `plataforma/` y esta consigna, sin datos reales.
+- Revisé el código:
+  - el semáforo está en un solo lugar (`datos/estado_bajadas.py`), con los umbrales como constantes;
+  - la página exige login, filtra por membresía con `para_usuario`, es solo lectura y sale del sistema con un formulario
+    POST con CSRF.
+- Miré las dos capturas: respetan el sistema visual de Finauto en computadora y en celular.
+- Pedí tres ajustes y quedaron hechos en `34aff23`:
+  1. una fuente sin control quedaba verde para siempre; ahora mira la edad de su última importación;
+  2. la barra lateral se cortaba en páginas largas;
+  3. se agregó la protección contra que la página se muestre metida dentro de otra (`X-Frame-Options`).
+- Para cuando haya servidor: falta la configuración de producción (HTTPS, cookies seguras, hosts permitidos). Va en la
+  etapa del servidor, no acá.
