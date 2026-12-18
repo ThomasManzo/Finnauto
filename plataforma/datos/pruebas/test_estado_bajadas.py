@@ -15,7 +15,7 @@ from django.urls import reverse
 
 from datos.adaptadores.csv_ecommerce import importar_archivo
 from datos.estado_bajadas import Archivo, panel_bajadas, semaforo
-from datos.models import Cliente, Corrida, Membresia
+from datos.models import Cliente, Corrida, Membresia, PublicidadDiaria
 
 AHORA = datetime(2026, 12, 8, 9, tzinfo=ZoneInfo("America/Argentina/Buenos_Aires"))
 
@@ -107,14 +107,46 @@ class PanelPrueba(TestCase):
         self.assertIn("2 rechazadas", saldo.resultado)
         self.assertEqual(fuentes["Ventas de Mercado Libre"].archivos[0].ultimo_dato, date(2026, 11, 30))
 
-    def test_pagina_solo_muestra_los_clientes_autorizados(self):
+    def test_sin_control_mide_el_atraso_desde_la_importacion_mas_nueva(self):
+        self.corrida(self.a, "galicia_saldo.csv", fin=AHORA - timedelta(days=3))
+        self.corrida(self.a, "galicia_movimientos.csv", fin=AHORA)
+        clientes = list(Cliente.objects.filter(pk=self.a.pk).values())
+        casos = (
+            (timedelta(hours=25, minutes=59), "verde", ""),
+            (timedelta(hours=26), "amarillo", "26 h 00 min"),
+            (timedelta(hours=50), "amarillo", "50 h 00 min"),
+            (timedelta(hours=50, minutes=1), "rojo", "50 h 01 min"),
+        )
+        for edad, color, tiempo in casos:
+            with self.subTest(edad=edad):
+                fuente, = panel_bajadas(clientes, ahora=AHORA + edad)[0]["fuentes"]
+                self.assertIsNone(fuente.bajada)
+                self.assertEqual(fuente.color, color)
+                motivo = f"No hay control de la bajada y la última importación fue hace {tiempo}" if tiempo else ""
+                self.assertEqual(fuente.motivo, motivo)
+
+    def test_sin_control_ni_importacion_pero_con_datos_queda_amarillo(self):
+        dato = PublicidadDiaria.objects.create(
+            cliente=self.a, fuente="ml_publicidad.csv", tienda="ejemplo", fecha=AHORA.date(),
+            publicacion="anuncio-ejemplo", moneda="ARS", costo=4, clics=2, ventas_atribuidas=0,
+        )
+        clientes = list(Cliente.objects.filter(pk=self.a.pk).values())
+        fuente, = panel_bajadas(clientes, ahora=AHORA)[0]["fuentes"]
+        self.assertEqual(fuente.archivos[0].ultimo_dato, dato.fecha)
+        self.assertEqual(fuente.color, "amarillo")
+        self.assertEqual(fuente.motivo, "Sin control ni importación registrada")
+
+    @patch("datos.estado_bajadas.timezone.now", return_value=AHORA)
+    def test_pagina_solo_muestra_los_clientes_autorizados(self, _):
         url = reverse("estado")
         self.corrida(self.a, "ml_ventas.csv", nuevas=2)
         self.corrida(self.b, "tn_ordenes.csv", nuevas=17)
         self.assertRedirects(self.client.get(url), reverse("login") + f"?next={url}")
         self.client.force_login(self.usuario)
-        self.assertContains(self.client.get(url), self.a.nombre)
-        self.assertContains(self.client.get(url), "2 nuevas")
+        respuesta = self.client.get(url)
+        self.assertContains(respuesta, self.a.nombre)
+        self.assertContains(respuesta, "2 nuevas")
+        self.assertEqual(respuesta.headers["X-Frame-Options"], "DENY")
         for direccion in (url, f"{url}?cliente=b", f"{url}?cliente={self.b.pk}"):
             respuesta = self.client.get(direccion)
             self.assertNotContains(respuesta, self.b.nombre)

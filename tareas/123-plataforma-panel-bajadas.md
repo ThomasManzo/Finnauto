@@ -114,6 +114,7 @@ Escribirlas en **un solo lugar** del código, con comentarios, y copiarlas en `M
 - Apliqué las migraciones y corrí `importar_csv` y `estado_bajadas` para el piloto. La importación terminó bien. Cotejé el control de las ocho fuentes y las fechas máximas de cada CSV contra la base. Los 11 archivos de Drive conservaron su SHA-256. El panel dio ocho verdes y el comando salió con código 0.
 - Probé el login, el cierre de sesión y el aislamiento por cliente con usuarios y datos inventados. Las capturas quedaron en `~/finauto-plataforma/capturas/123/computadora.png` y `~/finauto-plataforma/capturas/123/celular.png`. Apagué Postgres y `runserver`.
 - Revisé el diff contra `main`. Los cambios se limitan a `plataforma/` y esta consigna. La transcripción omite el nombre del cliente y las cantidades. Los ejemplos de las pruebas son inventados.
+- Ajustes de la revisión de Claude. El semáforo mide el atraso desde la importación más nueva si falta el control y avisa en amarillo si solo hay datos guardados. Documenté la regla en `MAPEO.md`, estiré el fondo de la barra lateral hasta el pie y agregué `XFrameOptionsMiddleware`. Pasaron `check`, `makemigrations --check` y las 17 pruebas en Postgres. Rehice `~/finauto-plataforma/capturas/123/computadora.png` con datos inventados y apagué Postgres y `runserver`.
 
 Salida de `estado_bajadas` para el piloto, con el encabezado del cliente y las cantidades omitidos.
 

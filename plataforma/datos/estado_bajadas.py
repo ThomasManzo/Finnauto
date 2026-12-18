@@ -65,17 +65,25 @@ def semaforo(clave, bajada, hasta, archivos, ahora):
     # Primero van los problemas que frenan una bajada o importación.
     # Si hay varias causas del mismo color, se muestran juntas.
     rojos, amarillos = [], []
-    if bajada:
-        if bajada.estado == Corrida.Estado.FALLO:
-            motivo = str(bajada.detalle_control.get("motivo") or "").strip()
-            rojos.append(f"La bajada falló ({motivo})" if motivo else "La bajada falló")
+    if bajada and bajada.estado == Corrida.Estado.FALLO:
+        motivo = str(bajada.detalle_control.get("motivo") or "").strip()
+        rojos.append(f"La bajada falló ({motivo})" if motivo else "La bajada falló")
 
-        edad = ahora - timezone.localtime(bajada.fin, timezone.get_default_timezone())
+    referencia = bajada.fin if bajada else None
+    aviso_edad = "La última bajada"
+    if bajada is None:
+        # Sin control, miramos cuándo se intentó importar un archivo de la fuente por última vez.
+        referencia = max((archivo.importacion.fin for archivo in archivos if archivo.importacion), default=None)
+        aviso_edad = "No hay control de la bajada y la última importación"
+        if referencia is None and any(archivo.ultimo_dato for archivo in archivos):
+            amarillos.append("Sin control ni importación registrada")
+
+    if referencia is not None:
+        edad = ahora - timezone.localtime(referencia, timezone.get_default_timezone())
         if edad >= timedelta(hours=HORAS_AMARILLO):
             horas, minutos = divmod(int(edad.total_seconds()) // 60, 60)
-            aviso = f"La última bajada fue hace {horas} h {minutos:02d} min"
             avisos = rojos if edad > timedelta(hours=HORAS_ROJO) else amarillos
-            avisos.append(aviso)
+            avisos.append(f"{aviso_edad} fue hace {horas} h {minutos:02d} min")
 
     for archivo in archivos:
         corrida = archivo.importacion

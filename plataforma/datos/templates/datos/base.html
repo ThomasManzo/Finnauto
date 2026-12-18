@@ -16,9 +16,10 @@
     * { box-sizing: border-box; }
     body { margin: 0; background: var(--fondo); color: var(--tinta); font: 14.5px/1.5 var(--sans); }
     .app { display: grid; grid-template-columns: 210px minmax(0, 1fr); min-height: 100vh; }
-    .lado {
+    .lado { background: var(--lado); color: var(--lado-texto); }
+    /* El fondo llega hasta el pie de la página y el menú acompaña al bajar. */
+    .lado-contenido {
       position: sticky; top: 0; height: 100vh; padding: 30px 22px;
-      background: var(--lado); color: var(--lado-texto);
       display: flex; flex-direction: column; gap: 24px;
     }
     .logo { color: #F3F0E8; font: 600 25px var(--serif); }
@@ -63,7 +64,7 @@
     .errorlist { color: var(--rojo); padding-left: 1.2em; }
     @media (max-width: 1060px) {
       .app { grid-template-columns: minmax(0, 1fr); }
-      .lado {
+      .lado-contenido {
         position: static; height: auto; padding: 16px 22px;
         flex-direction: row; align-items: center; justify-content: space-between;
       }
@@ -72,7 +73,7 @@
     @media (max-width: 760px) {
       main { padding: 26px 18px 44px; }
       h1 { font-size: 30px; }
-      .lado { padding-inline: 18px; }
+      .lado-contenido { padding-inline: 18px; }
       table, tbody { display: block; }
       thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
       tbody tr {
@@ -91,8 +92,10 @@
 </head>
 <body class="app">
   <aside class="lado">
-    <div class="logo"><span aria-hidden="true">●</span> finauto</div>
-    {% block sesion %}{% endblock %}
+    <div class="lado-contenido">
+      <div class="logo"><span aria-hidden="true">●</span> finauto</div>
+      {% block sesion %}{% endblock %}
+    </div>
   </aside>
   <main>{% block contenido %}{% endblock %}</main>
 </body>
