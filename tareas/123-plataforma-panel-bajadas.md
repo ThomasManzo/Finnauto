@@ -1,5 +1,5 @@
 # Tarea 123 — Plataforma: panel de estado de las bajadas
-Estado: revisada (falta el OK de Thomas para mergear)
+Estado: aprobada (mergeada 18/12/2026)
 Rama: tarea/plataforma-panel-bajadas
 
 ## Objetivo

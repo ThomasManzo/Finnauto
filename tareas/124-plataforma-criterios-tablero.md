@@ -1,5 +1,5 @@
 # Tarea 124 — Plataforma: los números del mes con los mismos criterios que el tablero del piloto
-Estado: revisada (falta el OK de Thomas para mergear, junto con la 123)
+Estado: aprobada (mergeada 18/12/2026)
 Rama: tarea/plataforma-criterios-tablero
 
 ## Objetivo
