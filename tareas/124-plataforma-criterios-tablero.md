@@ -1,5 +1,5 @@
 # Tarea 124 — Plataforma: los números del mes con los mismos criterios que el tablero del piloto
-Estado: pendiente (arranca cuando la 123 esté revisada; se trabaja sobre su rama)
+Estado: lista para revisión
 Rama: tarea/plataforma-criterios-tablero
 
 ## Objetivo
@@ -137,7 +137,28 @@ Las pruebas anteriores siguen pasando.
    nombres de clientes del piloto, mails ni rutas con el mail de la cuenta. No queda Postgres corriendo.
 
 ## Qué hice
-(Lo completa Codex.)
+
+- Amplié `resumen` en texto y JSON. Muestra ventas válidas y excluidas, venta bruta, neto por canal y
+  total, Flex, publicidad por las dos fuentes y ambos saldos de Galicia. La caja de Mercado Pago sale
+  de liberaciones, con control de disponible, pases separados y cálculo de a liberar.
+- Agregué la migración posterior a la 123, el comando `parametro` para la comisión por cliente y
+  `importar_cargas` para las tres solapas del Excel. La carga registra altas, cambios, repeticiones y
+  rechazos por solapa. Documenté las claves, columnas y fórmulas en `plataforma/datos/MAPEO.md`.
+- Usé `hg_tablero.gs`, `hg_tablero_datos.gs` y `hg_datos.gs` de `correcciones_124`. Para el Cierre
+  usé `correcciones_115/cierre_web.gs`, la copia más nueva encontrada. Su huella coincide con las
+  copias de igual fecha en `correcciones_111`, `correcciones_113` y `correcciones_114`.
+- Instalé con `.venv/bin/python -m pip`. Fijé `openpyxl==3.1.5` y su dependencia
+  `et-xmlfile==2.0.0`. Pasaron `check`, `makemigrations --check` y las 23 pruebas sobre Postgres
+  con `FINAUTO_DEBUG=1`.
+- Importé y recalculé noviembre en local. Guardé los resúmenes y la tabla comparativa fuera del repo,
+  en `~/finauto-plataforma/`. Los hashes de las 20 fuentes coincidieron en la segunda carga. En la
+  primera, el único cambio entre lecturas fue el archivo de control de bajadas, que no aporta importes.
+  Las cargas se leyeron sin rechazos. Postgres quedó apagado.
+- En noviembre, el mostrador que suma el tablero está en un bloque histórico de otra solapa. Las tres
+  filas de la solapa autorizada corresponden a diciembre. La validación privada cuantifica el efecto
+  sobre venta bruta, venta válida y neto, y señala las diferencias de centavos de la referencia anterior.
+  También deja a la vista la diferencia de publicidad API contra planilla y el desfase del CSV de Galicia
+  respecto del extracto.
 
 ## Revisión
 (Lo completa Claude.)

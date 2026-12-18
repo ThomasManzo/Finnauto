@@ -1,100 +1,18 @@
+import json
 import re
-from collections import defaultdict
 from datetime import date, datetime, time
-from decimal import Decimal
 
 from django.core.management.base import BaseCommand, CommandError
+from django.core.serializers.json import DjangoJSONEncoder
 from django.utils import timezone
 
-from datos.models import Cliente, Cotizacion, Cuenta, Moneda, Movimiento, PublicidadDiaria, SaldoDiario, Venta
-
-CERO = Decimal("0.00")
-
-
-def saldo_texto(valor):
-    return "sin dato" if valor is None else f"{valor:.2f}"
+from datos.models import Cliente, Cotizacion, Moneda
+from datos.resumen_caja import resumen_caja
+from datos.resumen_mes import resumen_publicidad, resumen_ventas
 
 
-def resumen_ventas(escribir, cliente, inicio, fin):
-    ventas = Venta.objects.filter(cliente=cliente, fecha__gte=inicio, fecha__lt=fin)
-    for canal in (Venta.Canal.ML, Venta.Canal.TN):
-        por_moneda = defaultdict(list)
-        for venta in ventas.filter(canal=canal):
-            por_moneda[venta.moneda].append(venta)
-        if not por_moneda:
-            escribir(f"{canal.label} | sin ventas")
-        for moneda, grupo in sorted(por_moneda.items()):
-            total = sum((venta.total for venta in grupo), CERO)
-            if canal == Venta.Canal.ML:
-                cargos = sum((venta.cargos for venta in grupo), CERO)
-                otros = sum((venta.otros_cargos for venta in grupo), CERO)
-                ids = {pago for venta in grupo for pago in venta.ids_pago_mp}
-                liquidaciones = Movimiento.objects.filter(
-                    cliente=cliente, fuente="mp_movimientos.csv", moneda=moneda, id_externo__in=ids,
-                )
-                por_pago = defaultdict(lambda: CERO)
-                for pago, monto in liquidaciones.values_list("id_externo", "monto"):
-                    por_pago[pago] += monto
-                neto = sum(por_pago.values(), CERO) if por_pago else None
-                cobertura = f"{len(por_pago)}/{len(ids)} pagos con liquidación"
-                detalle = f"cargos {cargos:.2f} | otros cargos {otros:.2f}"
-            else:
-                cobros = [venta.neto_cobrado for venta in grupo if venta.neto_cobrado is not None]
-                neto = sum(cobros, CERO) if cobros else None
-                cobertura = f"{len(cobros)}/{len(grupo)} órdenes con neto"
-                detalle = ""
-            escribir(
-                f"{canal.label} {moneda} | cantidad {len(grupo)} | total {total:.2f} | "
-                f"neto {saldo_texto(neto)} ({cobertura})"
-            )
-            if detalle:
-                escribir(f"Mercado Libre {moneda} | {detalle}")
-
-
-def resumen_publicidad(escribir, cliente, inicio, fin):
-    totales = defaultdict(lambda: CERO)
-    filas = PublicidadDiaria.objects.filter(cliente=cliente, fecha__gte=inicio, fecha__lt=fin)
-    for moneda, costo in filas.values_list("moneda", "costo"):
-        totales[moneda] += costo
-    for moneda, costo in sorted(totales.items()):
-        escribir(f"Publicidad {moneda} | costo {costo:.2f}")
-    if not totales:
-        escribir("Publicidad | sin datos")
-
-
-def resumen_cuentas(escribir, cliente, inicio, fin):
-    for entidad in ("Galicia", "Mercado Pago"):
-        cuentas = Cuenta.objects.filter(cliente=cliente, entidad=entidad).order_by("identificador")
-        if not cuentas:
-            escribir(f"{entidad} | sin cuenta")
-        for cuenta in cuentas:
-            movimientos = Movimiento.objects.filter(cliente=cliente, cuenta=cuenta, fecha__gte=inicio, fecha__lt=fin)
-            totales = {cuenta.moneda: (CERO, CERO)}
-            for moneda, monto in movimientos.values_list("moneda", "monto"):
-                entradas, salidas = totales.get(moneda, (CERO, CERO))
-                if monto >= 0:
-                    entradas += monto
-                else:
-                    salidas += monto
-                totales[moneda] = entradas, salidas
-            etiqueta = f"{entidad} ({cuenta.identificador})"
-            for moneda, (entradas, salidas) in sorted(totales.items()):
-                escribir(
-                    f"{etiqueta} {moneda} | entradas {entradas:.2f} | salidas {salidas:.2f} | "
-                    f"neto {entradas + salidas:.2f}"
-                )
-            cierre = SaldoDiario.objects.filter(
-                cliente=cliente, cuenta=cuenta, moneda=cuenta.moneda, fecha__gte=inicio, fecha__lt=fin,
-            ).order_by("-fecha", "fuente").first()
-            if cierre is None:
-                escribir(f"{etiqueta} {cuenta.moneda} | cierre sin dato")
-                continue
-            detalle = ""
-            if cuenta.clase == Cuenta.Clase.BILLETERA:
-                detalle = f" | disponible {saldo_texto(cierre.disponible)} | a liberar {saldo_texto(cierre.a_liberar)}"
-            escribir(
-                f"{etiqueta} {cuenta.moneda} | cierre {cierre.fecha} | saldo {saldo_texto(cierre.saldo)}{detalle}"
-            )
+def texto(valor):
+    return "sin dato" if valor is None else str(valor)
 
 
 class Command(BaseCommand):
@@ -103,8 +21,9 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--cliente", required=True)
         parser.add_argument("--mes", required=True)
+        parser.add_argument("--formato", choices=("texto", "json"), default="texto")
 
-    def handle(self, *, cliente, mes, **opciones):
+    def handle(self, *, cliente, mes, formato, **opciones):
         try:
             if not re.fullmatch(r"[0-9]{4}-[0-9]{2}", mes):
                 raise ValueError
@@ -115,18 +34,32 @@ class Command(BaseCommand):
         cliente = Cliente.objects.filter(codigo=cliente, activo=True).first()
         if cliente is None:
             raise CommandError("El cliente no existe o está inactivo.")
-        inicio = timezone.make_aware(datetime.combine(primero, time.min), timezone.get_default_timezone())
-        fin = timezone.make_aware(datetime.combine(siguiente, time.min), timezone.get_default_timezone())
-        escribir = self.stdout.write
-        escribir(f"Resumen de {mes}")
-        resumen_ventas(escribir, cliente, inicio, fin)
-        resumen_publicidad(escribir, cliente, primero, siguiente)
-        resumen_cuentas(escribir, cliente, primero, siguiente)
+        zona = timezone.get_default_timezone()
+        inicio = timezone.make_aware(datetime.combine(primero, time.min), zona)
+        fin = timezone.make_aware(datetime.combine(siguiente, time.min), zona)
+        indicadores = []
+
+        def agregar(nombre, valor, criterio, **detalle):
+            indicadores.append(dict(nombre=nombre, valor=valor, criterio=criterio, **detalle))
+
+        resumen_ventas(agregar, cliente, inicio, fin, primero)
+        resumen_publicidad(agregar, cliente, primero, siguiente)
+        resumen_caja(agregar, cliente, primero, siguiente)
         dolar = Cotizacion.objects.filter(
             tipo=Cotizacion.Tipo.OFICIAL, moneda_base=Moneda.USD, moneda=Moneda.ARS,
             fecha__gte=primero, fecha__lt=siguiente,
         ).order_by("-fecha", "origen", "pk").first()
-        if dolar is None:
-            escribir("Dólar oficial comprador | sin dato")
+        agregar("dolar_oficial_comprador", dolar.compra if dolar else None,
+                "Compra del último oficial del mes, priorizando dolar.csv.",
+                fecha=dolar.fecha if dolar else None, unidad="ARS por USD")
+
+        if formato == "json":
+            self.stdout.write(json.dumps(dict(mes=mes, indicadores=indicadores),
+                                         cls=DjangoJSONEncoder, ensure_ascii=False, indent=2))
         else:
-            escribir(f"Dólar oficial comprador {dolar.fecha} | {dolar.compra:.4f} ARS por USD")
+            self.stdout.write(f"Resumen de {mes}")
+            for indicador in indicadores:
+                nombre, valor, criterio = (indicador[campo] for campo in ("nombre", "valor", "criterio"))
+                detalles = " | ".join(f"{campo} {texto(dato)}" for campo, dato in indicador.items()
+                                      if campo not in ("nombre", "valor", "criterio"))
+                self.stdout.write(f"{nombre} | {texto(valor)} | {detalles + ' | ' if detalles else ''}{criterio}")

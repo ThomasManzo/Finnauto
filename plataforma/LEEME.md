@@ -9,7 +9,7 @@ Desde la raíz del repo, pegar este bloque en la Terminal:
 ```sh
 cd plataforma
 python3.13 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+.venv/bin/python -m pip install -r requirements.txt
 export FINAUTO_DEBUG=1
 .venv/bin/python manage.py migrate
 ```
@@ -37,8 +37,17 @@ El comando muestra el resultado de cada archivo. `ok` indica que lo leyó comple
 
 ## Consultar el resumen
 
+Para agregar los datos de mostrador, Flex y publicidad, usá una copia descargada de la planilla.
+La comisión se guarda por cliente. El valor de abajo es un ejemplo. Para consultar la comisión cargada, omití `--valor`.
+
+```sh
+.venv/bin/python manage.py importar_cargas --cliente comercio-ejemplo --archivo "/ruta/a/Datos.xlsx"
+.venv/bin/python manage.py parametro --cliente comercio-ejemplo --nombre comision_tiendanube --valor 0.05
+```
+
 ```sh
 .venv/bin/python manage.py resumen --cliente comercio-ejemplo --mes 2026-11
+.venv/bin/python manage.py resumen --cliente comercio-ejemplo --mes 2026-11 --formato json
 ```
 
 Para guardar el resumen privado, la carpeta de destino ya se creó al preparar la plataforma:
@@ -49,7 +58,7 @@ Para guardar el resumen privado, la carpeta de destino ya se creó al preparar l
 )
 ```
 
-Las fechas, los signos y las fórmulas están en [MAPEO.md](datos/MAPEO.md).
+Ambos formatos usan los mismos nombres de indicadores. En JSON los importes decimales salen como texto para conservar los centavos y los valores sin dato salen como `null`. Las fechas, los signos y las fórmulas están en [MAPEO.md](datos/MAPEO.md).
 
 ## Ver el estado de las bajadas
 

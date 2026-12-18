@@ -25,9 +25,9 @@ En Mercado Libre se guardan los importes de la cabecera una sola vez:
 | `otros_cargos` | Otros cargos | El de origen |
 | `total` | Total | El de origen |
 
-Mercado Libre no trae columna de neto cobrado en el CSV de ventas. El resumen lo calcula con el reporte de liquidaciones de Mercado Pago. En Tiendanube el neto se guarda como viene. El campo `costo_envio` de ese CSV corresponde al envío cobrado, según la exportación actual.
+En Mercado Libre el tablero toma `total` como neto de la venta. Las liquidaciones de Mercado Pago se muestran también como referencia. En Tiendanube se guarda el neto que informa el CSV y se puede estimar en el resumen. El campo `costo_envio` de ese CSV corresponde al envío cobrado.
 
-La posición identifica cada producto dentro de la venta. Al actualizarla se guarda la lista completa junto con la cabecera. Se conserva el estado y los importes originales de ventas canceladas y devueltas. Un reembolso ya incluido en el total de origen no se vuelve a restar. Se cuenta una venta por cabecera, cualquiera sea su estado.
+La posición identifica cada producto dentro de la venta. Al actualizarla se guarda la lista completa junto con la cabecera. Se conserva el estado y los importes originales de ventas canceladas y devueltas. Un reembolso ya incluido en el total de origen no se vuelve a restar. Se guarda una venta por cabecera, cualquiera sea su estado. El resumen aplica los filtros de cada canal.
 
 Se omiten los datos auxiliares de producto, cuotas y diagnósticos del exportador que quedan en los CSV. Cada archivo de ventas representa una tienda del piloto. El identificador de tienda permite incorporar otras tiendas con el mismo canal en futuros adaptadores.
 
@@ -44,11 +44,24 @@ Se omiten los datos auxiliares de producto, cuotas y diagnósticos del exportado
 | `dolar_tipos.csv` | `fecha`, `compra`, `venta`, `fuente` y `tipo` (oficial, mep o blue). Se guarda el archivo de origen en las dos series para poder comparar. |
 | `control.json` | Por fuente, se guarda el informe completo tal como viene, incluidos `desde`, `hasta`, `motivo` y los campos propios de cada bajada. Para ubicarlo en el tiempo se usa `actualizado` o, si falta, la hora general `corrida`. Si una fuente desaparece o llega un informe más viejo, se conserva su último estado conocido. |
 
-Para Galicia, fecha, importe, saldo, concepto y referencia forman una huella. Si la combinación aparece más de una vez en el día, se agrega su número de aparición para conservar cada movimiento. El tipo se puede corregir en una carga posterior.
+Para Galicia, fecha, importe, saldo, concepto y referencia forman una huella. Si la combinación aparece más de una vez en el día, se agrega su número de aparición para conservar cada movimiento. El tipo y la posición en el CSV se actualizan al volver a cargar. La posición permite elegir el último movimiento de cada día. En los movimientos guardados antes de la tarea 124 se usa el orden de alta hasta que se reimporte el CSV.
 
 En los movimientos de Mercado Pago la base de la clave es `id_origen` más `tipo_transaccion`. La exportación trae renglones distintos para algunas de esas claves, por lo que se numera cada aparición en el orden del CSV. En liberaciones se usa evento, instante e id, también con número de aparición. Los archivos de saldos se identifican por día y cuenta. Al volver a cargar se actualizan las claves que cambiaron. Si una fuente quita un movimiento histórico del archivo, el importador conserva la copia anterior. El origen no ofrece un identificador propio para distinguir los renglones repetidos de un mismo evento. Si se reordenan, el número de aparición puede quedar asignado a otro de esos renglones.
 
 Una fila con valores inválidos se deja para revisar y se sigue con la siguiente. Si el problema está en una venta, se deja afuera el grupo completo. Los grupos cuentan todas sus filas en el resultado de la corrida. Si el formato del archivo impide distinguir los registros con seguridad, se marca como fallido.
+
+## Cargas desde Excel
+
+Se lee una copia descargada del archivo en modo lectura. Se buscan los encabezados en la primera o segunda fila. Si el Excel trae fechas como celdas de fecha, se toma el día local. `periodo` acepta una fecha de Excel o texto AAAA-MM y se guarda como el primer día del mes. Los montos se guardan en ARS con dos decimales.
+
+| Solapa | Columnas y datos que se guardan | Clave dentro del cliente |
+| --- | --- | --- |
+| `Ventas_mostrador`, formato de carga | `fecha` y `comprobante` obligatorios, `sku` si está, y `total` como bruto y neto del renglón. Se guarda en Ventas con canal mostrador. `unidades`, `precio_unitario`, `descuento`, `medio_cobro` y `cobrado` son datos auxiliares del comprobante. | Comprobante, SKU y número de aparición de la combinación. |
+| `Ventas_mostrador`, formato de Ventas | `fecha`, `id_venta`, `estado`, `ingresos_productos` como bruto, `total_neto` como neto y `forma_entrega` si figura. `sku` distingue renglones de un mismo comprobante. | ID de venta, SKU y número de aparición de la combinación. |
+| `Logistica_flex` | `periodo`, `proveedor` e `importe` obligatorios, más `envios`, `fecha_factura` y `notas` si están. | Período, proveedor, fecha de factura y número de aparición. |
+| `Publicidad` | `periodo`, `plataforma` e `importe` obligatorios, más `fuente` y `notas` si están. | Período, plataforma, fuente y número de aparición. |
+
+Se saltean las filas vacías. La corrida de cada solapa informa filas nuevas, actualizadas, repetidas y rechazadas. Las correcciones conservan el registro si mantienen su clave. Quitar un renglón del Excel conserva lo cargado anteriormente, igual que en el importador de CSV. Para los renglones con una misma clave de origen importa el orden de aparición. El importador trabaja con las tres solapas de la tabla.
 
 ## Panel de las bajadas
 
@@ -66,11 +79,14 @@ Galicia reúne movimientos y saldos. La fuente de saldo de Mercado Pago reúne e
 
 ## Números del resumen
 
-- **Ventas por canal y moneda.** Cantidad de cabeceras y suma de `total`. Neto de Tiendanube igual a la suma de `neto_cobrado` informado. Neto de Mercado Libre igual a la suma de `monto_neto` de los movimientos de liquidación para los identificadores de pago distintos de las ventas del mes, incluidos los retiros o ajustes si llevan uno de esos identificadores. Las liquidaciones se asignan a esas ventas por identificador aunque el movimiento se registre en otro mes. Se informa la cobertura de órdenes o pagos para que se vea cuánto tiene respaldo. El neto queda sin dato cuando no hay ninguno informado.
-- **Cargos de Mercado Libre.** Suma por separado de `cargo_venta_impuestos` y `otros_cargos`, con sus signos. La primera columna viene agrupada con impuestos en el CSV.
-- **Publicidad.** Suma de `costo` de los días del mes, por moneda.
-- **Movimientos de Galicia y Mercado Pago.** Para cada cuenta y moneda, entradas igual a la suma de montos positivos, salidas igual a la suma de montos negativos, y neto igual a entradas más salidas. En Mercado Pago se usa el reporte de liquidaciones. La tabla de liberaciones queda disponible para contrastar el cierre y trae otros hechos, como retiros, que pueden faltar en liquidaciones.
-- **Saldos de cierre.** Se muestra el último saldo informado dentro del mes para cada cuenta, con la fecha que le corresponde. Si falta todo el mes, figura sin dato. En Mercado Pago se muestran también disponible y a liberar de ese mismo día.
-- **Dólar oficial comprador.** Se muestra `compra` del último día del mes con cotización disponible. Si los dos archivos tienen ese día, se prioriza `dolar.csv`. Días sin cotización se saltean. Si no hay ningún oficial en ese mes, queda sin dato.
+- **Ventas válidas.** Una cabecera por venta o paquete. Mercado Libre excluye estados que contienen `cancel` o `devuelt`. Tiendanube cuenta órdenes pagadas. El resumen muestra cantidad, total original y precio de productos de las ventas excluidas, con el estado que las dejó afuera.
+- **Venta bruta y venta sin canceladas ni devueltas.** La bruta suma `ingresos_productos` de Mercado Libre de todos los estados, precio por unidades de Tiendanube pagadas y mostrador. La segunda aplica el filtro de ventas válidas a los mismos importes. Las dos indican si cargaron mostrador para el mes.
+- **Neto de ventas.** El neto del tablero para Mercado Libre suma `total` de todos los estados, donde ya están los cargos, envíos y reembolsos. La referencia de liquidaciones suma `monto_neto` para los ID de pago de las ventas del mes, incluidos los movimientos registrados en otro mes. Se muestran los cargos e impuestos y los otros cargos. En Tiendanube, un `neto_cobrado` informado, incluido cero, tiene prioridad. Si está vacío, se reparte el total entre los productos, se resta la comisión redondeada por producto y se suma el neto estimado. Se muestra cuántas órdenes tienen neto informado, estimado o pendiente de valor. El neto total suma el neto del tablero de Mercado Libre, el de Tiendanube disponible y el de mostrador cargado.
+- **Flex.** Costo de las cargas mensuales repartido entre los envíos de Mercado Libre válidos con entrega Flex. El resumen lo muestra con signo negativo si hay envíos válidos y en cero si hay una carga y ningún envío. Queda sin dato si falta la carga.
+- **Publicidad.** Costo positivo de la API diaria y de la planilla mensual de Mercado Libre, con diferencia API menos planilla. También se muestra la planilla por plataforma y su total. Se indica que el margen observado usó la planilla y que Controles declara otra prioridad, para que se puedan cotejar ambos criterios.
+- **Caja.** Galicia usa el extracto y Mercado Pago usa crédito menos débito de cada liberación en fecha de Buenos Aires, incluidos retiros. Entradas y salidas son los movimientos con signo positivo y negativo, y el neto es su suma. El consolidado separa los pares retiro de Mercado Pago y crédito de Galicia del mismo importe dentro de tres días, cuando cada punta tiene una única candidata. Los pares se buscan en todo el historial y se muestran con las dos fechas, aunque una punta quede fuera del mes. El neto de pases registra solo las puntas del período. El cálculo automático usa los archivos importados. El Cierre puede tener clasificaciones manuales adicionales para sus categorías.
+- **Saldos.** Para Galicia se muestran el último día del CSV de saldos y el saldo del último movimiento del mes. La diferencia usa el último movimiento del día del CSV si hay uno. Para Mercado Pago se muestran el disponible previo y el último disponible informado del mes. El control compara disponible inicial más neto de liberaciones contra el disponible del último día calendario. El total y el campo a liberar del CSV quedan disponibles como referencia.
+- **Mercado Pago a liberar.** Suma del neto de los movimientos liquidados hasta el final del mes y que se liberan a partir del día siguiente al saldo disponible, siguiendo el corte de la Foto y del calendario del tablero. Si falta la fecha del saldo, se usa el primer día del mes siguiente.
+- **Dólar oficial comprador.** Se usa `compra` del último día del mes con cotización disponible. Si ambas series tienen ese día, se prioriza `dolar.csv`. Si falta la cotización del mes, queda sin dato.
 
-Cada total se calcula dentro de una moneda con decimales.
+Los totales se calculan con decimales por moneda.

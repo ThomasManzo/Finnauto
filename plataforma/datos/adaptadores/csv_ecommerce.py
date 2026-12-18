@@ -212,12 +212,12 @@ def clave_con_aparicion(apariciones, *partes):
     return huella(base, apariciones[base])
 
 
-def movimiento_galicia(fila, clave, corrida, apariciones):
+def movimiento_galicia(fila, clave, corrida, apariciones, numero):
     importe, saldo = monto(fila["importe"]), monto(fila["saldo"])
     concepto, referencia = requerido(fila["concepto"]), fila["referencia"]
     clave["clave"] = clave_con_aparicion(apariciones, clave["fecha"], importe, saldo, concepto, referencia)
     valores = dict(
-        descripcion=concepto, referencia=referencia, monto=importe, saldo=saldo,
+        descripcion=concepto, referencia=referencia, monto=importe, saldo=saldo, orden_origen=numero,
         tipo=TIPOS_GALICIA.get(fila["tipo"].strip().lower(), Movimiento.Tipo.OTRO),
     )
     return guardar_movimiento(clave, valores, corrida)
@@ -249,7 +249,7 @@ def guardar_movimiento(clave, valores, corrida):
     return guardar_fila(Movimiento, clave, {**valores, "corrida": corrida})[0]
 
 
-def guardar_otra_fila(cliente, fuente, fila, corrida, cuenta, apariciones):
+def guardar_otra_fila(cliente, fuente, fila, corrida, cuenta, apariciones, numero):
     clave = dict(cliente=cliente, fuente=fuente)
     if fuente == "ml_publicidad.csv":
         return guardar_fila(PublicidadDiaria, dict(
@@ -288,7 +288,7 @@ def guardar_otra_fila(cliente, fuente, fila, corrida, cuenta, apariciones):
 
     clave["fecha"] = date.fromisoformat(fila["fecha"])
     if fuente == "galicia_movimientos.csv":
-        return movimiento_galicia(fila, clave, corrida, apariciones)
+        return movimiento_galicia(fila, clave, corrida, apariciones, numero)
     if fuente == "galicia_saldo.csv":
         return guardar_fila(SaldoDiario, clave, {"saldo": monto(fila["saldo"])})[0]
     disponible, a_liberar = monto(fila["disponible"]), monto(fila["a_liberar"], opcional=True)
@@ -347,7 +347,7 @@ def importar_filas(cliente, archivo, corrida):
                 if es_venta:
                     estado = guardar_venta(cliente, fuente, registros)
                 else:
-                    estado = guardar_otra_fila(cliente, fuente, registros[0], corrida, cuenta, apariciones)
+                    estado = guardar_otra_fila(cliente, fuente, registros[0], corrida, cuenta, apariciones, grupo[0][0])
         except (ValueError, KeyError, InvalidOperation, ValidationError, DataError, IntegrityError, OverflowError):
             totales["rechazadas"] += len(grupo)
             if len(muestras) < 8:
