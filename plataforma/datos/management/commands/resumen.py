@@ -12,6 +12,8 @@ from datos.resumen_mes import resumen_publicidad, resumen_ventas
 
 
 def texto(valor):
+    if isinstance(valor, list):
+        return ", ".join(map(str, valor))
     return "sin dato" if valor is None else str(valor)
 
 
