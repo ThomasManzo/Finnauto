@@ -1,5 +1,5 @@
 # Tarea 124 — Plataforma: los números del mes con los mismos criterios que el tablero del piloto
-Estado: lista para revisión
+Estado: revisada (falta el OK de Thomas para mergear, junto con la 123)
 Rama: tarea/plataforma-criterios-tablero
 
 ## Objetivo
@@ -162,4 +162,17 @@ Las pruebas anteriores siguen pasando.
 - Agregué `--rango-mostrador` para cargar bloques históricos con claves propias y rechazo por fila. Verifiqué que una segunda carga no duplica, cotejé los cinco renglones de noviembre con el recálculo local y pasaron las 24 pruebas sobre Postgres.
 
 ## Revisión
-(Lo completa Claude.)
+Claude, 18/12/2026. **Aprobable.**
+- Corrí `check`, `makemigrations --check` y las 24 pruebas sobre Postgres: todo bien. No queda Postgres corriendo.
+- El diff contra la 123 toca solo `plataforma/` y esta consigna. No tiene datos reales ni el nombre de la hoja del
+  mostrador histórico: la hoja se pasa al correr el comando.
+- Los modelos nuevos son `ParametroCliente`, `FlexMensual` y `PublicidadMensual`. Son todos del cliente, con claves
+  únicas, y entran en el control de acceso por membresía.
+- **Noviembre contra el tablero:** coinciden todos los números menos dos, y ninguno es un error:
+  - el neto de Mercado Libre por liquidaciones, que queda solo como referencia (el tablero no lo usa);
+  - la publicidad de la API contra la de la planilla, que se muestran las dos porque la elección es de Thomas.
+- **Centavos:** el recálculo del script da 2 a 5 centavos distintos de lo que había anotado la validación del 17/12 en
+  la venta bruta, la venta válida y el neto total. Seguramente es por el redondeo fila por fila del tablero. Queda para
+  mirar cuando se migre.
+- Pedí sumar el mostrador histórico, que el tablero toma de un rango fijo de otra solapa. Quedó en `1c54236`, con
+  `--rango-mostrador`.
