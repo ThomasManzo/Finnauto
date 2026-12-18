@@ -420,6 +420,46 @@ class BotMacroNavar(BotBanco):
     def aplicar_filtro_fechas(self, page, desde, hasta, timeout):
         return True
 
+    @staticmethod
+    def apretar_xls(page, timeout, espera_ms=45000):
+        """Aprieta el XLS de "Descargar listado completo" y espera el archivo.
+        17/12/2026: Thomas lo probó a mano y el XLS BAJA DIRECTO (no hace falta la bandeja). El banco lo
+        baja desde una pestaña nueva que se abre y se cierra sola; por eso se escucha la descarga en la
+        pestaña del banco Y en cualquier pestaña nueva. Si en 45 s no bajó nada, devuelve None y se
+        sigue por la Bandeja de descargas, que es como lo hacía el banco en el recorrido de noviembre."""
+        bajadas = []
+        def anotar(d):   # Playwright pide una función común, no bajadas.append
+            bajadas.append(d)
+        def nueva(p):
+            try:
+                p.on('download', anotar)
+            except Exception:
+                pass
+        page.on('download', anotar)
+        page.context.on('page', nueva)
+        try:
+            ocultar_publicidad(page)
+            page.locator('#actionButtonDescargaXlsCuentas').first.scroll_into_view_if_needed(timeout=timeout)
+            BotMacroNavar.unico(page, '#actionButtonDescargaXlsCuentas', timeout).click(timeout=timeout)
+            log('   Apreté XLS de "Descargar listado completo"; espero el archivo.')
+            limite = time.monotonic() + espera_ms / 1000.0
+            while not bajadas and time.monotonic() < limite and not page.is_closed():
+                page.wait_for_timeout(500)
+        finally:
+            for quitar in (lambda: page.remove_listener('download', anotar),
+                           lambda: page.context.remove_listener('page', nueva)):
+                try:
+                    quitar()
+                except Exception:
+                    pass
+        if len(bajadas) > 1:
+            raise ValueError('Macro bajó %d archivos con un solo clic; no sé cuál es.' % len(bajadas))
+        if bajadas:
+            log('   Bajó directo: %s' % re.sub(r'\d', '9', bajadas[0].suggested_filename))
+            return bajadas[0]
+        log('   No bajó nada directo en %d s; voy a la Bandeja de descargas.' % (espera_ms // 1000))
+        return None
+
     def _bandeja(self, page, pedido, timeout):
         # 10/12/2026: el cartel con "IR A BANDEJA DE DESCARGAS" tarda unos segundos en aparecer después
         # de pedir el XLS, y la página puede escribir los textos en minúscula y mostrarlos en mayúscula.
@@ -519,15 +559,17 @@ class BotMacroNavar(BotBanco):
             self.confirmar_cuenta(page, timeout)
             pedido = dt.datetime.now()
             ocultar_publicidad(page)
-            self.unico(page, '#actionButtonDescargaXlsCuentas', timeout).click(timeout=timeout)
-            flecha = self._bandeja(page, pedido, timeout)
-            ocultar_publicidad(page)
-            with page.expect_download(timeout=timeout) as info:
-                flecha.click(timeout=timeout)
-            descarga = info.value
-            if Path(descarga.suggested_filename).suffix.lower() != '.xls':
+            descarga = self.apretar_xls(page, timeout)
+            if descarga is None:
+                flecha = self._bandeja(page, pedido, timeout)
+                ocultar_publicidad(page)
+                with page.expect_download(timeout=timeout) as info:
+                    flecha.click(timeout=timeout)
+                descarga = info.value
+            extension = Path(descarga.suggested_filename).suffix.lower()
+            if extension not in ('.xls', '.xlsx'):
                 raise ValueError('Macro no entregó el XLS esperado.')
-            temporal = Path(ctx.descargas_dir) / ('macro_por_validar_' + uuid.uuid4().hex + '.xls')
+            temporal = Path(ctx.descargas_dir) / ('macro_por_validar_' + uuid.uuid4().hex + extension)
             descarga.save_as(str(temporal))
             datos = validar_excel(temporal, self.cuenta, pedido, dias_atras_tolerados=self.dias)
             self.avisos.extend(datos['avisos'])
