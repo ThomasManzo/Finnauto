@@ -60,8 +60,9 @@ Se lee una copia descargada del archivo en modo lectura. Se buscan los encabezad
 | `Ventas_mostrador`, formato de Ventas | `fecha`, `id_venta`, `estado`, `ingresos_productos` como bruto, `total_neto` como neto y `forma_entrega` si figura. `sku` distingue renglones de un mismo comprobante. | ID de venta, SKU y número de aparición de la combinación. |
 | `Logistica_flex` | `periodo`, `proveedor` e `importe` obligatorios, más `envios`, `fecha_factura` y `notas` si están. | Período, proveedor, fecha de factura y número de aparición. |
 | `Publicidad` | `periodo`, `plataforma` e `importe` obligatorios, más `fuente` y `notas` si están. | Período, plataforma, fuente y número de aparición. |
+| Rango de mostrador histórico, por ejemplo `Archivo de ejemplo!B5:Y9` | Bloque de 24 columnas en el orden de Ventas, sin encabezado. Dentro del bloque, la fecha es la columna 1, el estado la 2, el ID de venta la 8, el bruto (`ingresos_productos`) la 10, el neto (`total_neto`) la 17 y la forma de entrega la 18. Se guarda en ARS con canal mostrador. | Solapa, columna inicial y fila del Excel, con una clave propia de mostrador histórico. |
 
-Se saltean las filas vacías. La corrida de cada solapa informa filas nuevas, actualizadas, repetidas y rechazadas. Las correcciones conservan el registro si mantienen su clave. Quitar un renglón del Excel conserva lo cargado anteriormente, igual que en el importador de CSV. Para los renglones con una misma clave de origen importa el orden de aparición. El importador trabaja con las tres solapas de la tabla.
+Se saltean las filas vacías. La corrida de cada solapa o rango informa filas nuevas, actualizadas, repetidas y rechazadas. Las correcciones conservan el registro si mantienen su clave. Quitar un renglón del Excel conserva lo cargado anteriormente, igual que en el importador de CSV. Para los renglones con una misma clave de origen importa el orden de aparición. En los bloques históricos, una corrección se hace en la misma celda de origen y los rangos superpuestos conservan una sola venta por ubicación.
 
 ## Panel de las bajadas
 

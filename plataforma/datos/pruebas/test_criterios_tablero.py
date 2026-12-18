@@ -207,3 +207,53 @@ class CriteriosTableroPrueba(TestCase):
         sin_cargas = Cliente.objects.create(codigo="sin-cargas", nombre="Sin cargas")
         self.assertEqual(self.valores(self.resumen(sin_cargas), "mostrador_neto", "flex", "publicidad_planilla_ml"),
                          [None, None, None])
+
+    def test_rangos_de_mostrador_historico_y_solapa_conviven(self):
+        libro = Workbook()
+        mostrador = libro.active
+        mostrador.title = "Ventas_mostrador"
+        mostrador.append(["fecha", "id_venta", "estado", "ingresos_productos", "total_neto", "sku"])
+        mostrador.append([date(2026, 11, 1), "m-1", "registrada", 30, 25, "A"])
+        historico = libro.create_sheet("Archivo de prueba")
+        for numero, bruto, neto in ((4, 90, 85), (5, 10, 8), (6, "mal", 12), (8, 20, 16), (9, 90, 85)):
+            valores = {1: date(2026, 11, 1), 2: "registrada", 3: "A", 5: "otro canal",
+                       8: "m-1", 10: bruto, 17: neto, 18: "retiro"}
+            for columna, valor in valores.items():
+                historico.cell(row=numero, column=columna + 1, value=valor)
+
+        with TemporaryDirectory() as carpeta:
+            archivo = Path(carpeta) / "cargas.xlsx"
+            libro.save(archivo)
+            opciones = (
+                "--rango-mostrador", "Archivo de prueba!B5:Y7",
+                "--rango-mostrador", "'Archivo de prueba'!$B$5:$Y$8",
+                "--rango-mostrador", "Falta esta solapa!B5:Y5",
+                "--rango-mostrador", "Archivo de prueba!B5:X8",
+            )
+            primera = StringIO()
+            segunda = StringIO()
+            for salida in (primera, segunda):
+                call_command(
+                    "importar_cargas", *opciones, cliente=self.cliente.codigo, archivo=archivo, stdout=salida,
+                )
+            self.assertIn("Mostrador_historico #1 [parcial] 2 leídas, 1 nuevas", primera.getvalue())
+            self.assertIn("Filas inválidas en el Excel: 6", primera.getvalue())
+            self.assertIn("Mostrador_historico #2 [parcial] 3 leídas, 1 nuevas, 0 actualizadas, 1 repetidas",
+                          primera.getvalue())
+            self.assertIn("Falta la solapa del rango.", primera.getvalue())
+            self.assertIn("Indicá un rango de 24 columnas", primera.getvalue())
+            self.assertIn("Mostrador_historico #1 [parcial] 2 leídas, 0 nuevas, 0 actualizadas, 1 repetidas",
+                          segunda.getvalue())
+            self.assertIn("Mostrador_historico #2 [parcial] 3 leídas, 0 nuevas, 0 actualizadas, 2 repetidas",
+                          segunda.getvalue())
+
+        ventas = Venta.objects.filter(cliente=self.cliente)
+        self.assertEqual(set(ventas.values_list("canal", flat=True)), {Venta.Canal.MOSTRADOR})
+        self.assertEqual(ventas.values("id_externo").distinct().count(), 3)
+        self.assertEqual(list(ventas.order_by("bruto").values_list("fuente", "bruto", "neto_cobrado")), [
+            ("Mostrador_historico", Decimal(10), Decimal(8)),
+            ("Mostrador_historico", Decimal(20), Decimal(16)),
+            ("Ventas_mostrador", Decimal(30), Decimal(25)),
+        ])
+        self.assertEqual(self.valores(self.resumen(), "venta_bruta", "venta_sin_canceladas_ni_devueltas",
+                                      "neto_cobrado_total"), ["60.00", "60.00", "49.00"])

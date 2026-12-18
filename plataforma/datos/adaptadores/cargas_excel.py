@@ -1,17 +1,19 @@
-"""Copia las tres cargas del resumen desde una descarga de Excel."""
+"""Copia las cargas del resumen desde una descarga de Excel."""
 from collections import Counter
 from datetime import date, datetime
 from decimal import InvalidOperation
+from functools import partial
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
 from django.db import DataError, IntegrityError, transaction
 from django.utils import timezone
 from openpyxl import load_workbook
+from openpyxl.utils.cell import range_boundaries
 from openpyxl.utils.exceptions import InvalidFileException
 
 from datos.adaptadores.csv_ecommerce import (
-    FilaInvalida, clave_con_aparicion, entero, guardar_fila, instante, monto, requerido,
+    FilaInvalida, clave_con_aparicion, entero, guardar_fila, huella, instante, monto, requerido,
 )
 from datos.models import Cliente, Corrida, FlexMensual, Moneda, PublicidadMensual, Venta
 
@@ -41,7 +43,7 @@ def periodo(valor):
     return dia(valor).replace(day=1)
 
 
-def mostrador(cliente, fila, apariciones):
+def mostrador(cliente, fila, apariciones, numero, *, origen_rango=None):
     valor_fecha = fila["fecha"]
     fecha = instante((valor_fecha if isinstance(valor_fecha, datetime) else dia(valor_fecha)).isoformat())
     if "ingresos_productos" in fila:
@@ -55,16 +57,22 @@ def mostrador(cliente, fila, apariciones):
         bruto = total
         estado = "registrada"
         forma = ""
-    clave = clave_con_aparicion(apariciones, origen, texto(fila.get("sku")))
+    fuente = "Ventas_mostrador"
+    if origen_rango is None:
+        clave = clave_con_aparicion(apariciones, origen, texto(fila.get("sku")))
+    else:
+        # La misma fila puede venir en dos rangos que se superponen.
+        fuente = "Mostrador_historico"
+        clave = f"historico-{huella(*origen_rango, numero)}"
     return guardar_fila(Venta, dict(
-        cliente=cliente, fuente="Ventas_mostrador", tienda="mostrador", id_externo=clave,
+        cliente=cliente, fuente=fuente, tienda="mostrador", id_externo=clave,
     ), dict(
         fecha=fecha, estado=estado, moneda=Moneda.ARS, canal=Venta.Canal.MOSTRADOR,
         bruto=bruto, total=total, neto_cobrado=total, forma_entrega=forma,
     ))[0]
 
 
-def flex(cliente, fila, apariciones):
+def flex(cliente, fila, apariciones, _numero):
     mes = periodo(fila["periodo"])
     proveedor = requerido(texto(fila["proveedor"]))
     factura = dia(fila["fecha_factura"]) if texto(fila.get("fecha_factura")) else None
@@ -77,7 +85,7 @@ def flex(cliente, fila, apariciones):
     ))[0]
 
 
-def publicidad(cliente, fila, apariciones):
+def publicidad(cliente, fila, apariciones, _numero):
     mes = periodo(fila["periodo"])
     plataforma = requerido(texto(fila["plataforma"]))
     fuente = texto(fila.get("fuente"))
@@ -97,9 +105,19 @@ SOLAPAS = {
     "Publicidad": (publicidad, ({"periodo", "plataforma", "importe"},)),
 }
 
+# Orden fijo del bloque de Ventas que apila el tablero. El rango lleva solo filas de datos.
+CAMPOS_VENTAS_HISTORICAS = (
+    "fecha", "estado", "sku", "unidades", "canal", "sku_conocido", "mes", "id_venta",
+    "id_grupo", "ingresos_productos", "cargos", "ingresos_envio", "costos_envio",
+    "descuentos", "reembolsos", "otros_cargos", "total_neto", "forma_entrega",
+    "provincia", "tiene_cuotas", "publicidad", "parte", "descuadrada", "neto_confirmado",
+)
 
-def importar_solapa(cliente, hoja, guardar, formatos):
-    filas = enumerate(hoja.values, 1)
+
+def importar_solapa(cliente, libro, nombre, guardar, formatos):
+    if nombre not in libro:
+        raise FilaInvalida("Falta la solapa.")
+    filas = enumerate(libro[nombre].values, 1)
     for _ in range(2):
         _, fila = next(filas, (None, ()))
         campos = [texto(valor).casefold() for valor in fila]
@@ -108,7 +126,33 @@ def importar_solapa(cliente, hoja, guardar, formatos):
             break
     else:
         raise FilaInvalida("Falta un encabezado válido.")
+    return importar_filas(cliente, filas, campos, guardar)
 
+
+def importar_rango(cliente, libro, referencia):
+    nombre, separador, rango = referencia.rpartition("!")
+    if nombre.startswith("'") and nombre.endswith("'"):
+        nombre = nombre[1:-1].replace("''", "'")
+    if not separador or not nombre:
+        raise FilaInvalida("Indicá el rango como Hoja!B5:Y9.")
+    try:
+        izquierda, arriba, derecha, abajo = range_boundaries(rango)
+    except ValueError:
+        raise FilaInvalida("El rango de celdas no es válido.") from None
+    if (None in (izquierda, arriba, derecha, abajo)
+            or derecha - izquierda + 1 != len(CAMPOS_VENTAS_HISTORICAS)
+            or not 1 <= arriba <= abajo <= 1048576 or derecha > 16384):
+        raise FilaInvalida("Indicá un rango de 24 columnas con filas de inicio y fin válidas.")
+    if nombre not in {hoja.title for hoja in libro.worksheets}:
+        raise FilaInvalida("Falta la solapa del rango.")
+
+    hoja = libro[nombre]
+    filas = hoja.iter_rows(min_row=arriba, max_row=abajo, min_col=izquierda, max_col=derecha, values_only=True)
+    guardar = partial(mostrador, origen_rango=(nombre, izquierda))
+    return importar_filas(cliente, enumerate(filas, arriba), CAMPOS_VENTAS_HISTORICAS, guardar)
+
+
+def importar_filas(cliente, filas, campos, guardar):
     apariciones = Counter()
     totales = Counter()
     muestras = []
@@ -119,7 +163,7 @@ def importar_solapa(cliente, hoja, guardar, formatos):
         try:
             with transaction.atomic():
                 datos = {campo: valor for campo, valor in zip(campos, valores) if campo}
-                estado = guardar(cliente, datos, apariciones)
+                estado = guardar(cliente, datos, apariciones, numero)
         except (ValueError, TypeError, KeyError, InvalidOperation, DataError, IntegrityError, OverflowError):
             totales["rechazadas"] += 1
             if len(muestras) < 8:
@@ -130,7 +174,7 @@ def importar_solapa(cliente, hoja, guardar, formatos):
 
 
 @transaction.atomic
-def importar_cargas(cliente, archivo):
+def importar_cargas(cliente, archivo, rangos_mostrador=()):
     # Como con los CSV, dos cargas del mismo cliente esperan su turno.
     cliente = Cliente.objects.select_for_update().get(pk=cliente.pk)
     inicio = timezone.now()
@@ -141,18 +185,24 @@ def importar_cargas(cliente, archivo):
         libro = None
 
     corridas = []
+    cargas = [
+        (nombre, partial(importar_solapa, nombre=nombre, guardar=guardar, formatos=formatos))
+        for nombre, (guardar, formatos) in SOLAPAS.items()
+    ]
+    cargas.extend(
+        (f"Mostrador_historico #{numero}", partial(importar_rango, referencia=referencia))
+        for numero, referencia in enumerate(rangos_mostrador, 1)
+    )
     try:
-        for nombre, (guardar, formatos) in SOLAPAS.items():
+        for nombre, cargar in cargas:
             totales = Counter()
             estado = Corrida.Estado.FALLO
             if libro is None:
                 mensaje = "No se pudo abrir el Excel."
-            elif nombre not in libro:
-                mensaje = "Falta la solapa."
             else:
                 try:
                     with transaction.atomic():
-                        totales, muestras = importar_solapa(cliente, libro[nombre], guardar, formatos)
+                        totales, muestras = cargar(cliente, libro)
                 except FilaInvalida as error:
                     mensaje = str(error)
                 except (OSError, BadZipFile, ParseError):

@@ -45,6 +45,13 @@ La comisión se guarda por cliente. El valor de abajo es un ejemplo. Para consul
 .venv/bin/python manage.py parametro --cliente comercio-ejemplo --nombre comision_tiendanube --valor 0.05
 ```
 
+Para sumar mostrador histórico, pasá un rango de 24 columnas en el orden de Ventas, sin incluir encabezados. El nombre de la solapa y las celdas de abajo son inventados. Podés repetir `--rango-mostrador` para cargar varios bloques. La salida identifica los rangos en el orden del comando e indica los números de fila de los rechazos.
+
+```sh
+.venv/bin/python manage.py importar_cargas --cliente comercio-ejemplo --archivo "/ruta/a/Datos.xlsx" \
+  --rango-mostrador 'Archivo de ejemplo!B5:Y9'
+```
+
 ```sh
 .venv/bin/python manage.py resumen --cliente comercio-ejemplo --mes 2026-11
 .venv/bin/python manage.py resumen --cliente comercio-ejemplo --mes 2026-11 --formato json

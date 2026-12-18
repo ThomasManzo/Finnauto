@@ -159,6 +159,7 @@ Las pruebas anteriores siguen pasando.
   sobre venta bruta, venta válida y neto, y señala las diferencias de centavos de la referencia anterior.
   También deja a la vista la diferencia de publicidad API contra planilla y el desfase del CSV de Galicia
   respecto del extracto.
+- Agregué `--rango-mostrador` para cargar bloques históricos con claves propias y rechazo por fila. Verifiqué que una segunda carga no duplica, cotejé los cinco renglones de noviembre con el recálculo local y pasaron las 24 pruebas sobre Postgres.
 
 ## Revisión
 (Lo completa Claude.)
