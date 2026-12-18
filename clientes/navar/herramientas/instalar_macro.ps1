@@ -21,7 +21,9 @@ New-Item -ItemType Directory -Path (Split-Path $log) -Force | Out-Null
 
 # cmd.exe deja stdout y stderr juntos, agregados al final: si falla de madrugada
 # se conserva tanto el resumen de Macro como el motivo del error.
-$argumentos = '/d /c ""{0}" "{1}" --cliente navar --banco macro --si-falta >> "{2}" 2>&1"' -f $python, $script, $log
+# 18/12/2026: va con el Chrome instalado (--navegador chrome). Con el navegador de prueba de
+# Playwright, la ventana se cerraba sola al apretar XLS; con Chrome baja bien.
+$argumentos = '/d /c ""{0}" "{1}" --cliente navar --banco macro --navegador chrome --si-falta >> "{2}" 2>&1"' -f $python, $script, $log
 $accionTarea = New-ScheduledTaskAction -Execute "cmd.exe" -Argument $argumentos -WorkingDirectory $repo
 # Reintenta solo si falta; el orquestador frena tras dos claves sin confirmar. Las horas quedan
 # separadas 15 minutos o más: Macro no deja volver a entrar hasta pasados unos 10 minutos (Thomas,
