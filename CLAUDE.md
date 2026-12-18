@@ -117,3 +117,7 @@ al revés. Es un control cruzado: cada uno puede revisar lo del otro y pedirle c
 - Codex le pide cosas a Claude con `herramientas/claude.sh -p "..."`; Claude a Codex con `codex exec`.
 - **Modelo según la tarea:** los chats corren en Sonnet por defecto. Consultas y estados: Sonnet (o Haiku
   vía subagente). Validar números difíciles o diseñar algo grande: subagente `validador` (Opus). Código: Codex.
+  Del lado de Codex, el modelo también va según la tarea: programar una consigna de `tareas/` con
+  `codex exec -m gpt-6-astra`; decisiones grandes, diseño o revisar algo difícil, consulta a Astra
+  (`gpt-6.3-astra`, solo lectura, con el codex de la app ChatGPT). Las decisiones de un cliente se anotan con las dos
+  opiniones (Claude y Astra) y lo que eligió Thomas (ej.: `00 Decisiones.md` de la carpeta del cliente en Drive).

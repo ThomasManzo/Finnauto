@@ -61,6 +61,8 @@ Claude outputs/
 # del disco; los worktrees de Codex no los tienen (a propósito).
 clientes/navar/LEEME.md
 clientes/navar/documentos/
+# El LEEME de cada cliente tiene su estado real: ninguno va a GitHub (regla general, sin nombrar clientes).
+clientes/*/LEEME.md
 docs/
 *.pdf
 Marca principal/
