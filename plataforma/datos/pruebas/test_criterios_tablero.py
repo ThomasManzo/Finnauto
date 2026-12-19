@@ -1,9 +1,10 @@
 import json
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
@@ -28,8 +29,8 @@ class CriteriosTableroPrueba(TestCase):
         call_command(comando, cliente=(cliente or self.cliente).codigo, stdout=salida, **opciones)
         return salida.getvalue()
 
-    def resumen(self, cliente=None):
-        salida = self.comando("resumen", cliente=cliente, mes="2026-11", formato="json")
+    def resumen(self, cliente=None, mes="2026-11"):
+        salida = self.comando("resumen", cliente=cliente, mes=mes, formato="json")
         return json.loads(salida)["indicadores"]
 
     def indicador(self, resumen, nombre, **dimensiones):
@@ -79,6 +80,18 @@ class CriteriosTableroPrueba(TestCase):
             cliente=self.cliente, fecha=instante("2026-11-12"), moneda="ARS", canal=canal,
             tienda="ejemplo", fuente="prueba", id_externo=clave, estado=estado, bruto=bruto, total=total,
             **valores,
+        )
+
+    def publicidad_api(self, fecha, costo, publicacion="anuncio", moneda="ARS"):
+        return PublicidadDiaria.objects.create(
+            cliente=self.cliente, fuente="ml_publicidad.csv", tienda="ejemplo",
+            fecha=fecha, publicacion=publicacion, moneda=moneda, costo=costo,
+            clics=0, ventas_atribuidas=0,
+        )
+
+    def publicidad_planilla(self, plataforma, importe, periodo="2026-11-01"):
+        return PublicidadMensual.objects.create(
+            cliente=self.cliente, clave=plataforma, periodo=periodo, plataforma=plataforma, importe=importe,
         )
 
     def test_liberaciones_con_retiro_hora_local_y_control_de_saldo(self):
@@ -153,21 +166,76 @@ class CriteriosTableroPrueba(TestCase):
         self.assertEqual(self.valores(self.resumen(), "mp_a_liberar"), ["25.00"])
 
     def test_publicidad_y_saldos_de_galicia_muestran_ambas_fuentes(self):
-        PublicidadDiaria.objects.create(cliente=self.cliente, fuente="ml_publicidad.csv", tienda="ejemplo",
-                                      fecha="2026-11-02", publicacion="anuncio", moneda="ARS", costo=9,
-                                      clics=0, ventas_atribuidas=0)
-        PublicidadMensual.objects.create(cliente=self.cliente, clave="ads", periodo="2026-11-01",
-                                       plataforma="Mercado Libre", importe=12)
+        self.publicidad_api("2026-11-02", 9)
+        self.publicidad_planilla("Mercado Libre", 12)
         cuenta = self.cuenta("Galicia")
         self.saldo(cuenta, "2026-11-30", saldo=40)
         self.movimiento(cuenta, "ultimo", "2026-11-30", -2, saldo=38, orden_origen=3)
         self.movimiento(cuenta, "primero", "2026-11-30", 40, saldo=40, orden_origen=2)
         datos = self.resumen()
         self.assertEqual(self.valores(datos, "publicidad_api", "publicidad_planilla_ml",
-                                      "publicidad_diferencia_api_menos_planilla_ml",
-                                      "publicidad_fuente_margen_tablero"), ["9.00", "12.00", "-3.00", "planilla"])
+                                      "publicidad_diferencia_api_menos_planilla_ml"), ["9.00", "12.00", "-3.00"])
         self.assertEqual(self.valores(datos, "galicia_saldo_csv", "galicia_saldo_extracto",
                                       "galicia_saldo_diferencia_extracto_menos_csv"), ["40.00", "38.00", "-2.00"])
+
+    def test_publicidad_api_completa_manda_y_se_suma_meta(self):
+        for dia in range(1, 31):
+            self.publicidad_api(date(2026, 11, dia), 0 if dia == 1 else 1)
+        self.publicidad_api("2026-11-02", 2, publicacion="segundo-anuncio")
+        self.publicidad_api("2026-11-02", 4, publicacion="anuncio-usd", moneda="USD")
+        self.publicidad_planilla("Mercado Libre", 12)
+        self.publicidad_planilla("Meta", 5)
+
+        datos = self.resumen()
+        elegida = self.indicador(datos, "publicidad_ml_elegida", moneda="ARS")
+        self.assertEqual((elegida["valor"], elegida["fuente"]), ("31.00", "api"))
+        self.assertNotIn("dias_faltantes_api", elegida)
+        self.assertEqual(self.valores(datos, "publicidad_mes", "publicidad_planilla_total"), ["36.00", "17.00"])
+        self.assertEqual(self.indicador(datos, "publicidad_mes", moneda="USD")["valor"], "4.00")
+
+    def test_publicidad_api_con_un_dia_faltante_usa_planilla_y_avisa_en_ambos_formatos(self):
+        for dia in range(1, 31):
+            if dia != 14:
+                self.publicidad_api(date(2026, 11, dia), 1)
+        self.publicidad_api("2026-11-15", 1, publicacion="segundo-anuncio")
+        self.publicidad_planilla("Mercado Libre", 0)
+        self.publicidad_planilla("Meta", 5)
+
+        datos = self.resumen()
+        elegida = self.indicador(datos, "publicidad_ml_elegida")
+        self.assertEqual((elegida["valor"], elegida["fuente"]), ("0.00", "planilla"))
+        self.assertEqual(elegida["dias_faltantes_api"], ["2026-11-14"])
+        self.assertEqual(self.valores(datos, "publicidad_mes"), ["5.00"])
+        salida = self.comando("resumen", mes="2026-11", formato="texto")
+        self.assertIn("publicidad_ml_elegida | 0.00 | moneda ARS | fuente planilla | dias_faltantes_api 2026-11-14",
+                      salida)
+        self.assertIn("publicidad_mes | 5.00 | moneda ARS | Suma", salida)
+
+    def test_publicidad_sin_api_ni_planilla_queda_sin_dato(self):
+        datos = self.resumen()
+        elegida = self.indicador(datos, "publicidad_ml_elegida")
+        self.assertIsNone(elegida["valor"])
+        self.assertIsNone(elegida["fuente"])
+        self.assertEqual(elegida["dias_faltantes_api"], [f"2026-11-{dia:02d}" for dia in range(1, 31)])
+        self.assertEqual(self.valores(datos, "publicidad_mes"), [None])
+
+        self.publicidad_planilla("Meta", 5)
+        datos = self.resumen()
+        self.assertEqual(self.valores(datos, "publicidad_ml_elegida", "publicidad_mes"), [None, "5.00"])
+        self.assertEqual(self.indicador(datos, "publicidad_mes")["incompleto"], "falta Mercado Libre")
+
+    @patch("datos.resumen_mes.timezone.now", return_value=datetime(2026, 12, 4, 1, tzinfo=UTC))
+    def test_publicidad_del_mes_en_curso_cuenta_hasta_ayer_en_buenos_aires(self, _ahora):
+        self.publicidad_api("2026-12-01", 3)
+        self.publicidad_api("2026-12-02", 5)
+        self.publicidad_api("2026-12-03", 99)
+        self.publicidad_planilla("Mercado Libre", 12, periodo="2026-12-01")
+
+        datos = self.resumen(mes="2026-12")
+        elegida = self.indicador(datos, "publicidad_ml_elegida")
+        self.assertEqual((elegida["valor"], elegida["fuente"]), ("8.00", "api"))
+        self.assertNotIn("dias_faltantes_api", elegida)
+        self.assertEqual(self.valores(datos, "publicidad_api", "publicidad_mes"), ["8.00", "8.00"])
 
     def test_cargas_idempotentes_rechazos_y_acceso_por_cliente(self):
         libro = Workbook()

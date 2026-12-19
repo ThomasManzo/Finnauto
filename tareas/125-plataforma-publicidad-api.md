@@ -1,5 +1,5 @@
 # Tarea 125 — Plataforma: la publicidad de Mercado Libre la manda la API
-Estado: pendiente
+Estado: revisada (falta el OK de Thomas para mergear)
 Rama: tarea/plataforma-publicidad-api
 
 ## Objetivo
@@ -54,7 +54,20 @@ Solo dentro de `plataforma/` y la sección "Qué hice" de esta consigna.
 3. `git diff main --stat` muestra solo `plataforma/` y esta consigna. No queda Postgres corriendo.
 
 ## Qué hice
-(Lo completa Codex.)
+- En `plataforma/datos/resumen_mes.py` agregué la elección de fuente para Mercado Libre, el aviso con los días faltantes y el total con las demás plataformas de la planilla. Si falta el dato de Mercado Libre, el total muestra las otras plataformas cargadas. Conservé los importes de control y dejé en `plataforma/datos/MAPEO.md` la aclaración sobre el margen del tablero del piloto.
+- En `plataforma/datos/management/commands/resumen.py` mostré la lista de fechas separada por comas en texto. En `plataforma/datos/pruebas/test_criterios_tablero.py` probé con datos inventados la cobertura completa, un día faltante, la falta de ambas fuentes, la suma de Meta y el corte hasta ayer en Buenos Aires. También verifiqué la salida en texto y JSON.
+- Con `FINAUTO_DEBUG=1`, pasaron `check`, `makemigrations --check` y las 28 pruebas sobre Postgres.
+- En la base local del piloto, `resumen` de noviembre de 2026 mostró cobertura completa de la API. Mercado Libre quedó con fuente `api`. `pg_ctl status` confirmó que Postgres quedó apagado.
+- `git diff main --stat` mostró cambios solo en `plataforma/` y esta consigna. Sin dudas pendientes.
 
 ## Revisión
-(Lo completa Claude.)
+Claude, 18/12/2026. **Aprobable.**
+- La regla quedó como la pidió Thomas:
+  - si la API cubre el mes, manda la API;
+  - si no lo cubre, la planilla, con la lista de días que faltan;
+  - Meta y otras plataformas salen siempre de la planilla;
+  - en el mes en curso se cuenta hasta ayer.
+- En noviembre la API cubrió los 30 días, así que quedó elegida.
+- Ajuste mío: si Mercado Libre queda sin dato, `publicidad_mes` sumaba solo las otras plataformas sin avisar. Ahora va
+  marcado `incompleto: falta Mercado Libre`, con su prueba y la aclaración en `MAPEO.md`.
+- Corren bien las 28 pruebas, `check` y `makemigrations --check`. El diff toca solo `plataforma/` y esta consigna.

@@ -1,7 +1,9 @@
 from collections import defaultdict
+from datetime import timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
 from django.db.models import Count, Sum
+from django.utils import timezone
 
 from datos.models import (
     FlexMensual, Moneda, Movimiento, ParametroCliente, PublicidadDiaria, PublicidadMensual, Venta,
@@ -151,8 +153,20 @@ def calcular_flex(cliente, mes, moneda, ventas):
 
 
 def resumen_publicidad(agregar, cliente, inicio, fin):
-    api = PublicidadDiaria.objects.filter(cliente=cliente, fecha__gte=inicio, fecha__lt=fin)
-    por_moneda = {fila["moneda"]: fila["total"] for fila in api.values("moneda").annotate(total=Sum("costo"))}
+    # Hoy todavía puede estar incompleto. Para los meses cerrados se pide todo el mes.
+    hoy = timezone.localdate(timezone=timezone.get_default_timezone())
+    corte = min(fin, hoy)
+    api = PublicidadDiaria.objects.filter(cliente=cliente, fecha__gte=inicio, fecha__lt=corte)
+    por_moneda = defaultdict(lambda: CERO)
+    dias_con_api = set()
+    for fila in api.values("fecha", "moneda").annotate(total=Sum("costo")):
+        dias_con_api.add(fila["fecha"])
+        por_moneda[fila["moneda"]] += fila["total"]
+    dias_esperados = (inicio + timedelta(days=d) for d in range((corte - inicio).days))
+    dias_faltantes = [dia.isoformat() for dia in dias_esperados if dia not in dias_con_api]
+    usar_api = bool(dias_con_api) and not dias_faltantes
+    cobertura = {"dias_faltantes_api": dias_faltantes} if dias_faltantes else {}
+
     planilla = defaultdict(lambda: CERO)
     for plataforma, importe in PublicidadMensual.objects.filter(cliente=cliente, periodo=inicio).values_list(
         "plataforma", "importe",
@@ -161,6 +175,7 @@ def resumen_publicidad(agregar, cliente, inicio, fin):
     for plataforma, importe in sorted(planilla.items()):
         agregar("publicidad_planilla_plataforma", importe, "Importe mensual de la planilla por plataforma.",
                 moneda=Moneda.ARS, plataforma=plataforma)
+    otras_plataformas = [importe for plataforma, importe in planilla.items() if plataforma != "mercado libre"]
     for moneda in sorted({Moneda.ARS, *por_moneda}):
         costo_api = por_moneda.get(moneda)
         costo_planilla = planilla.get("mercado libre") if moneda == Moneda.ARS else None
@@ -169,7 +184,20 @@ def resumen_publicidad(agregar, cliente, inicio, fin):
         agregar("publicidad_planilla_ml", costo_planilla, "Suma mensual de Mercado Libre en la planilla.", moneda=moneda)
         agregar("publicidad_diferencia_api_menos_planilla_ml", diferencia,
                 "Diferencia entre la API de Mercado Ads y la planilla de Mercado Libre.", moneda=moneda)
+
+        costo_ml = costo_api if usar_api else costo_planilla
+        fuente = None if costo_ml is None else ("api" if usar_api else "planilla")
+        agregar("publicidad_ml_elegida", costo_ml,
+                "Mercado Libre usa la API si cubre el período y la planilla si falta cobertura.",
+                moneda=moneda, fuente=fuente, **cobertura)
+        # La planilla está en pesos. Las otras monedas se muestran por separado.
+        costos = otras_plataformas.copy() if moneda == Moneda.ARS else []
+        if costo_ml is not None:
+            costos.append(costo_ml)
+        # Si Mercado Libre no tiene dato, el total queda marcado como incompleto para que no pase por completo.
+        incompleto = {"incompleto": "falta Mercado Libre"} if costo_ml is None and costos else {}
+        agregar("publicidad_mes", sum(costos, CERO) if costos else None,
+                "Suma de Mercado Libre según la fuente elegida y las demás plataformas cargadas en la planilla.",
+                moneda=moneda, **incompleto)
     agregar("publicidad_planilla_total", sum(planilla.values(), CERO) if planilla else None,
             "Suma de Mercado Libre y otras plataformas en la planilla mensual.", moneda=Moneda.ARS)
-    agregar("publicidad_fuente_margen_tablero", "planilla",
-            "El margen observado usa la planilla y Controles declara la API cuando cubre el mes.")
