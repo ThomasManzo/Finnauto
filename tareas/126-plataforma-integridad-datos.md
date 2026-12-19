@@ -1,5 +1,5 @@
 # Tarea 126 — Plataforma: integridad de los datos (originales, cargas completas, bajas e historial)
-Estado: en curso
+Estado: lista para revisión
 Rama: tarea/plataforma-integridad-datos
 
 ## Objetivo
@@ -165,4 +165,52 @@ Con `FINAUTO_DEBUG=1`, desde `plataforma/`.
 
 ## Qué hice
 
+- Implementé originales comprimidos y deduplicados por cliente, fuente y SHA-256; CSV, control y Excel se importan desde los mismos bytes guardados. Cada corrida conserva el original y los parámetros del rango o confirmación.
+- Separé validación y publicación: un rechazo revierte toda la unidad, conserva lo último bueno y deja en cero altas, cambios, repetidas y bajas. El control mantiene el tratamiento independiente por fuente.
+- Agregué emparejado por contenido y multiplicidad, reactivación, corrección única cuando hay identificador, compatibilidad con las claves anteriores de mostrador y rangos estables por coordenadas. El saldo intermedio de liberaciones y la posición no definen identidad.
+- Agregué bajas por cobertura, aviso del tramo final conservado, frenos y `--confirmar-bajas` por unidad. Lo anterior al comienzo del CSV se conserva incluso con confirmación; un archivo vacío confirmado cubre todos sus vigentes. Las consultas comunes y los productos excluyen las bajas.
+- Incorporé historial de campos y productos, referencias de alta/cambio/baja, originales e historial inmutables, acceso por cliente y validaciones en Postgres. Las cotizaciones pasan a cada cliente; la migración frena ante series sin importador. Solo cuentas y parámetros siguen editables por `para_usuario`.
+- Actualicé panel, consola, LEEME y MAPEO, incluidos campos opcionales contrastados con las ingestas. Liberaciones acepta intereses sin ID; movimientos admite identificadores opcionales sin aplicarles la excepción de corrección única.
+
+### Comprobaciones
+
+- Entorno en `plataforma/.venv`, Python 3.13 y únicamente las versiones de `requirements.txt`.
+- `check`, `makemigrations --check` y `test --noinput`: correctos sobre Postgres; **52 pruebas** (28 anteriores adaptadas y 24 nuevas). Incluyen rechazo completo, originales, lectura única, historial, duplicados, correcciones, rangos superpuestos/reordenados, bajas/reactivación, resumen, cobertura, opcionales, los frenos, confirmación limitada a una unidad, aislamiento y restricciones del modelo y de Postgres.
+- Migraciones sobre base vacía mediante el runner de pruebas y sobre copia de la base existente: **la misma cantidad de filas antes y después** en las nueve tablas de datos. También probé la copia de cotizaciones a dos importadores y el rechazo de una serie huérfana sin borrar la fila.
+- Prueba real sobre copia hecha con la base original apagada, en carpeta propia con permisos 700. CSV, control y Excel se copiaron antes de importar; el rango histórico se tomó de la validación local anterior, sin llevar su nombre al repo.
+
+Las cantidades por archivo de la importación real están en la validación privada, fuera del repo.
+
+- Las 15 unidades terminaron `ok`. Segunda importación de las mismas copias: **0 altas, 0 cambios, 0 bajas y 0 rechazos en todas**. Se conservaron los originales y el historial, sin duplicarlos en la repetición.
+- Comparé el JSON de noviembre generado por el código anterior, antes de migrar, contra el nuevo después de importar: **idénticos**, sin diferencias que explicar. El detalle privado queda en `~/finauto-plataforma/validacion_126_privada.json` con permisos 600.
+- **12 de 12 SHA-256** de las fuentes leídas (CSV, control y Excel) coincidieron antes y después. No se escribió en Drive, en el Excel fuente ni en la base original.
+- Se detuvieron únicamente los Postgres iniciados para estas pruebas y se borraron sus carpetas temporarias. La base original permanece apagada. `git diff --check` correcto; cambios limitados a `plataforma/` y esta sección/Estado. Sin push ni merge.
+
+### Dudas y límites
+
+No quedaron dudas bloqueantes. No hice una recorrida manual del navegador: el panel y su control de acceso se verificaron con las pruebas de Django. No ejecuté una reconstrucción desde originales, que corresponde a la tarea 127. Los datos anteriores conservan su corrida de alta vacía cuando no existía esa información.
+
+### Correcciones de la revisión
+
+Codex las empezó y se quedó sin cupo; las terminó Claude desde ese punto.
+
+- Las cotizaciones se reparten solo a clientes con importaciones que publicaron filas.
+- Una fila anterior a la cobertura no se usa para corregir otra parecida. Excepción: las que tienen un número único (una venta, el saldo de un día) siguen siendo la misma aunque cambie la fecha.
+- Se exigen las columnas obligatorias antes de aceptar un CSV, también si está vacío y con confirmación.
+- El freno de los rangos del Excel mira la misma foto inicial para todos; una baja compartida cuenta una vez.
+- Un error en una solapa o rango frena solo esa unidad. Los errores de conexión a la base sí suben.
+- Migración 0009: Postgres rechaza modificar o borrar originales e historial, y borrar un registro con historial.
+- Las filas sin cambios no se guardan. Las claves repetidas dentro de un archivo se rechazan con cantidad y ejemplos.
+- **64 pruebas.** Nueve de las nuevas fallan con el código anterior; la de la venta que cambia de fecha también falló antes de su arreglo.
+- Reimportar los CSV del piloto sin cambios: de 16,2 s y 155.551 consultas a 1,9 s y 107. La cantidad ya no crece con las filas.
+
 ## Revisión
+
+**Claude (19/12/2026): aprobada, falta el segundo control de Astra.**
+
+- `check`, `makemigrations --check` y las 64 pruebas, corridas por mí sobre Postgres.
+- Copia nueva de la base: misma cantidad de filas al migrar; 15 unidades `ok` en dos importaciones seguidas, sin bajas ni rechazos, y la segunda sin ningún cambio. Las fuentes de Drive quedaron iguales.
+- Noviembre con el código de `main` sobre una copia sin migrar y con la 126 después de importar: los 70 indicadores idénticos.
+- Panel con los datos del piloto: todo verde. Con un archivo roto y confirmación: fuente en rojo, filas intactas y aviso de que se muestra lo último bueno.
+
+**Primer control de Astra (19/12/2026): no mergear.** Siete bloqueantes y tres mejoras, todas corregidas arriba.

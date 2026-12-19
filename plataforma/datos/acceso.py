@@ -4,15 +4,14 @@ from django.db import transaction
 from django.db.models import Q
 
 from .models import (
-    Cliente, Corrida, Cotizacion, Cuenta, FlexMensual, Liberacion, Membresia, Movimiento,
+    Cambio, Cliente, Corrida, Cotizacion, Cuenta, FlexMensual, Liberacion, Membresia, Movimiento,
     ParametroCliente, PublicidadDiaria, PublicidadMensual, SaldoDiario, Venta, VentaItem,
 )
 
-EDITABLES = (
-    Cuenta, FlexMensual, Liberacion, Movimiento, ParametroCliente, PublicidadDiaria,
-    PublicidadMensual, SaldoDiario, Venta, VentaItem,
-)
-CONSULTABLES = (*EDITABLES, Membresia, Corrida, Cliente, Cotizacion)
+EDITABLES = (Cuenta, ParametroCliente)
+CONSULTABLES = (*EDITABLES, Membresia, Corrida, Cliente, Cotizacion, Cambio,
+               FlexMensual, Liberacion, Movimiento, PublicidadDiaria, PublicidadMensual,
+               SaldoDiario, Venta, VentaItem)
 
 
 def para_usuario(usuario):
@@ -43,12 +42,11 @@ class DatosDelUsuario:
         if modelo not in CONSULTABLES or not self._habilitado():
             return []
         datos = modelo.objects.all()
-        if modelo is not Cotizacion:
-            campo = "pk" if modelo is Cliente else "cliente_id"
-            if not self._ve_todos():
-                datos = datos.filter(**{f"{campo}__in": self._membresias().values("cliente_id")})
-            if cliente_id is not None:
-                datos = datos.filter(**{campo: cliente_id})
+        campo = "pk" if modelo is Cliente else "cliente_id"
+        if not self._ve_todos():
+            datos = datos.filter(**{f"{campo}__in": self._membresias().values("cliente_id")})
+        if cliente_id is not None:
+            datos = datos.filter(**{campo: cliente_id})
         if pk is not None:
             datos = datos.filter(pk=pk)
         # Devolvemos los datos, sin objetos con métodos para cambiarlos o recorrer relaciones.

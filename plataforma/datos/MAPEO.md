@@ -44,11 +44,23 @@ Se omiten los datos auxiliares de producto, cuotas y diagnósticos del exportado
 | `dolar_tipos.csv` | `fecha`, `compra`, `venta`, `fuente` y `tipo` (oficial, mep o blue). Se guarda el archivo de origen en las dos series para poder comparar. |
 | `control.json` | Por fuente, se guarda el informe completo tal como viene, incluidos `desde`, `hasta`, `motivo` y los campos propios de cada bajada. Para ubicarlo en el tiempo se usa `actualizado` o, si falta, la hora general `corrida`. Si una fuente desaparece o llega un informe más viejo, se conserva su último estado conocido. |
 
-Para Galicia, fecha, importe, saldo, concepto y referencia forman una huella. Si la combinación aparece más de una vez en el día, se agrega su número de aparición para conservar cada movimiento. El tipo y la posición en el CSV se actualizan al volver a cargar. La posición permite elegir el último movimiento de cada día. En los movimientos guardados antes de la tarea 124 se usa el orden de alta hasta que se reimporte el CSV.
+Para Galicia, fecha, importe, saldo, concepto y referencia forman la base de identidad. En Mercado Pago la base es `id_origen` y `tipo_transaccion`; en liberaciones, evento, instante e ID. Dentro de cada grupo se empareja primero el contenido idéntico vigente y luego el idéntico dado de baja, respetando duplicados. Solo se interpreta como corrección una única fila entrante contra un único vigente cuando hay identificador del origen. Galicia nunca usa esa excepción. Los otros casos son altas y bajas, sin adivinar cuál reemplaza a cuál. La posición solo se actualiza para elegir el último movimiento del día; no genera historial. En liberaciones el saldo intermedio tampoco define identidad: se corrige sobre el mismo registro.
 
-En los movimientos de Mercado Pago la base de la clave es `id_origen` más `tipo_transaccion`. La exportación trae renglones distintos para algunas de esas claves, por lo que se numera cada aparición en el orden del CSV. En liberaciones se usa evento, instante e id, también con número de aparición. Los archivos de saldos se identifican por día y cuenta. Al volver a cargar se actualizan las claves que cambiaron. Si una fuente quita un movimiento histórico del archivo, el importador conserva la copia anterior. El origen no ofrece un identificador propio para distinguir los renglones repetidos de un mismo evento. Si se reordenan, el número de aparición puede quedar asignado a otro de esos renglones.
+Los saldos se identifican por fecha y cuenta. Las cotizaciones se identifican por cliente, archivo, fecha, tipo y monedas. La migración copia las series anteriores a cada cliente con una importación registrada de ese archivo; si una serie no tiene importador, frena sin borrar datos.
 
-Una fila con valores inválidos se deja para revisar y se sigue con la siguiente. Si el problema está en una venta, se deja afuera el grupo completo. Los grupos cuentan todas sus filas en el resultado de la corrida. Si el formato del archivo impide distinguir los registros con seguridad, se marca como fallido.
+### Campos que pueden venir vacíos
+
+Se contrastaron los campos consumidos con los exportadores de `ingestas/`. Vacío no equivale a cero en los importes opcionales.
+
+- ML: `id_pack`, SKU, título, provincia, entrega e IDs de pago. La cabecera de un paquete puede no tener campos de producto; las filas hijas llevan vacíos los importes de cabecera. Los datos auxiliares no consumidos no condicionan la carga.
+- Tiendanube: SKU, título, `neto_cobrado` y `fecha_acreditacion`. Los renglones adicionales de productos llevan vacíos los importes de cabecera.
+- Galicia: referencia y tipo (un tipo vacío se clasifica como otro).
+- MP movimientos: ID de origen, tipo, referencia de venta, fechas de liquidación y liberación. Si falta transacción se usa liquidación; debe haber al menos una fecha. Sin ID no se aplica la excepción de corrección única. Las columnas auxiliares de medio de pago, bruto, comisión, impuestos y unidad de negocio no se consumen: el neto informado es obligatorio.
+- Liberaciones: ID (incluidos intereses), medio y unidad. Descripción, fecha, crédito, débito y saldo son obligatorios.
+- Saldo MP: `a_liberar`; el disponible es obligatorio. Intereses del día no se consumen.
+- Publicidad diaria y dólar: los campos consumidos son obligatorios; las métricas auxiliares de publicidad no se consumen.
+
+Una fila o un grupo inválido impide publicar toda la unidad. El original queda guardado y la corrida informa los registros rechazados; nuevas, actualizadas, repetidas y bajas quedan en cero. Las demás unidades siguen. `control.json` conserva su tratamiento independiente por fuente porque informa estado, no importes.
 
 ## Cargas desde Excel
 
@@ -56,13 +68,23 @@ Se lee una copia descargada del archivo en modo lectura. Se buscan los encabezad
 
 | Solapa | Columnas y datos que se guardan | Clave dentro del cliente |
 | --- | --- | --- |
-| `Ventas_mostrador`, formato de carga | `fecha` y `comprobante` obligatorios, `sku` si está, y `total` como bruto y neto del renglón. Se guarda en Ventas con canal mostrador. `unidades`, `precio_unitario`, `descuento`, `medio_cobro` y `cobrado` son datos auxiliares del comprobante. | Comprobante, SKU y número de aparición de la combinación. |
-| `Ventas_mostrador`, formato de Ventas | `fecha`, `id_venta`, `estado`, `ingresos_productos` como bruto, `total_neto` como neto y `forma_entrega` si figura. `sku` distingue renglones de un mismo comprobante. | ID de venta, SKU y número de aparición de la combinación. |
-| `Logistica_flex` | `periodo`, `proveedor` e `importe` obligatorios, más `envios`, `fecha_factura` y `notas` si están. | Período, proveedor, fecha de factura y número de aparición. |
-| `Publicidad` | `periodo`, `plataforma` e `importe` obligatorios, más `fuente` y `notas` si están. | Período, plataforma, fuente y número de aparición. |
+| `Ventas_mostrador`, formato de carga | `fecha` y `comprobante` obligatorios, `sku` si está, y `total` como bruto y neto del renglón. Se guarda en Ventas con canal mostrador. `unidades`, `precio_unitario`, `descuento`, `medio_cobro` y `cobrado` son datos auxiliares del comprobante. | Comprobante y SKU, emparejando contenido y multiplicidad. |
+| `Ventas_mostrador`, formato de Ventas | `fecha`, `id_venta`, `estado`, `ingresos_productos` como bruto, `total_neto` como neto y `forma_entrega` si figura. `sku` distingue renglones de un mismo comprobante. | ID de venta y SKU, emparejando contenido y multiplicidad. |
+| `Logistica_flex` | `periodo`, `proveedor` e `importe` obligatorios, más `envios`, `fecha_factura` y `notas` si están. | Período, proveedor y fecha de factura, emparejando contenido y multiplicidad. |
+| `Publicidad` | `periodo`, `plataforma` e `importe` obligatorios, más `fuente` y `notas` si están. | Período, plataforma y fuente, emparejando contenido y multiplicidad. |
 | Rango de mostrador histórico, por ejemplo `Archivo de ejemplo!B5:Y9` | Bloque de 24 columnas en el orden de Ventas, sin encabezado. Dentro del bloque, la fecha es la columna 1, el estado la 2, el ID de venta la 8, el bruto (`ingresos_productos`) la 10, el neto (`total_neto`) la 17 y la forma de entrega la 18. Se guarda en ARS con canal mostrador. | Solapa, columna inicial y fila del Excel, con una clave propia de mostrador histórico. |
 
-Se saltean las filas vacías. La corrida de cada solapa o rango informa filas nuevas, actualizadas, repetidas y rechazadas. Las correcciones conservan el registro si mantienen su clave. Quitar un renglón del Excel conserva lo cargado anteriormente, igual que en el importador de CSV. Para los renglones con una misma clave de origen importa el orden de aparición. En los bloques históricos, una corrección se hace en la misma celda de origen y los rangos superpuestos conservan una sola venta por ubicación.
+Se omiten las filas vacías. La corrida de cada solapa o rango informa filas nuevas, actualizadas, repetidas, bajas y rechazadas. Cada solapa o rango se publica entero o se conserva lo último bueno. Los rangos se identifican por solapa y coordenadas, independientemente del orden del comando; una celda superpuesta cuenta una sola vez. Se guardan los parámetros completos del comando en cada corrida y el Excel entero una sola vez por contenido y cliente.
+
+## Originales, cobertura e historial
+
+El archivo se lee una sola vez a memoria: de esos mismos bytes salen la huella SHA-256, el contenido comprimido y la importación. Se guarda un original por cliente, fuente y contenido, también en fallos de formato. Si no se pudo leer el archivo, no hay bytes que conservar. El Excel usa la fuente estable `cargas.xlsx`; las corridas identifican la solapa o el rango. `control.json` también se conserva.
+
+En CSV, se dan de baja los ausentes entre la fecha mínima y máxima, inclusive. Para MP movimientos manda liquidación, o transacción cuando falta. Lo anterior al inicio no se toca. Lo posterior al final se conserva con aviso y cantidad en amarillo. En Excel se cubre toda la solapa o solo las celdas del rango histórico.
+
+Se frena si había vigentes y la unidad viene vacía, si el inicio supera el último día vigente, o si las bajas superan el mayor entre 5 filas y 5 % de vigentes en el período. En Excel el límite es el mayor entre 3 filas y 25 %. Los límites están en constantes de `integridad.py`. `--confirmar-bajas NOMBRE` confirma únicamente ese archivo, solapa o referencia de rango para esa ejecución: incluye los posteriores y, si está vacío, todos los vigentes de esa unidad. La corrida guarda confirmación, período o celdas y cantidad de bajas. Repetir el mismo recorte ya confirmado no requiere nueva confirmación.
+
+Los modelos consultan vigentes por defecto, incluidos los productos de ventas. Para investigar bajas se usa explícitamente `todos`. Cada dato guarda corrida de alta, último cambio y baja. Los anteriores a esta tarea pueden no tener corrida de alta. El historial registra solo campos modificados, bajas y reactivaciones; las altas quedan en la referencia de creación. Una venta conserva el antes y después de sus productos. Originales e historial rechazan edición y borrado desde el modelo, incluso operaciones en bloque. Las claves entre cliente, original, corridas e historial se comprueban también en Postgres. Los datos importados no son editables por `para_usuario`; solo cuentas y parámetros. El historial se consulta por cliente y los originales no se exponen por esa entrada.
 
 ## Panel de las bajadas
 
@@ -76,7 +98,7 @@ Si la fuente figura como «Sin control», se usa la importación más nueva entr
 
 Los rojos tienen prioridad sobre los amarillos. Cada aviso muestra su motivo. Los datos que faltan aparecen con un guion o con un texto que indica qué falta. Para los controles guardados antes de este panel, la fecha y el resultado se pueden ver de entrada. El detalle del informe se completa cuando se vuelve a importar el control.
 
-Galicia reúne movimientos y saldos. La fuente de saldo de Mercado Pago reúne el saldo y las liberaciones. Cuando una fuente genera más de un archivo, se muestra por separado el resultado de la última importación y el último día guardado de cada uno. El último día de cada dólar se toma de su serie compartida, para los clientes con esa fuente registrada.
+Galicia reúne movimientos y saldos. La fuente de saldo de Mercado Pago reúne el saldo y las liberaciones. Cuando una fuente genera más de un archivo, se muestra por separado el resultado de la última importación y el último día guardado de cada uno. El último día de cada dólar se toma exclusivamente de la serie de ese cliente. Se muestran las bajas de la última importación y, si falló, de cuándo es lo último bueno. Un tramo posterior conservado por falta del final del archivo se muestra en amarillo.
 
 ## Números del resumen
 

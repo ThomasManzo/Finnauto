@@ -41,8 +41,19 @@ class Archivo:
             return "Sin importación"
         return (
             f"{corrida.get_estado_display()} · {corrida.nuevas} nuevas · "
-            f"{corrida.rechazadas} rechazadas"
+            f"{corrida.bajas} bajas · {corrida.rechazadas} rechazadas"
+            + self.ultimo_bueno
         )
+
+    @property
+    def ultimo_bueno(self):
+        corrida = self.importacion
+        if corrida and corrida.estado == 'fallo' and self.ultimo_dato:
+            buena = Corrida.objects.filter(cliente_id=corrida.cliente_id, fuente=corrida.fuente,
+                es_control=False, estado='ok').order_by('-fin', '-pk').first()
+            fecha = timezone.localtime(buena.fin).strftime('%d/%m/%Y %H:%M') if buena else str(self.ultimo_dato)
+            return f' · Se muestra lo último bueno de {fecha}'
+        return ''
 
 
 @dataclass
@@ -91,6 +102,8 @@ def semaforo(clave, bajada, hasta, archivos, ahora):
             continue
         if corrida.estado == Corrida.Estado.FALLO:
             rojos.append(f"Falló la importación de {archivo.nombre}")
+        elif corrida.posteriores:
+            amarillos.append(f"{archivo.nombre}: {corrida.posteriores} filas posteriores conservadas; falta el tramo final")
         elif corrida.estado == Corrida.Estado.PARCIAL or corrida.rechazadas:
             amarillos.append(f"Hay que revisar la importación de {archivo.nombre}")
 
@@ -146,10 +159,10 @@ def panel_bajadas(clientes, *, ahora=None):
         .distinct("cliente_id", "es_control", "fuente")
     }
     fechas = _ultimos_datos(ids)
-    # La cotización es común. Se muestra donde hay control o importación de esa fuente.
+    # Cada cliente consulta solamente su propia serie.
     cotizaciones = {
-        fila["origen"]: fila["ultima"]
-        for fila in Cotizacion.objects.values("origen").annotate(ultima=Max("fecha"))
+        (fila["cliente_id"], fila["origen"]): fila["ultima"]
+        for fila in Cotizacion.objects.filter(cliente_id__in=ids).values("cliente_id", "origen").annotate(ultima=Max("fecha"))
     }
     panel = []
     for cliente in sorted(clientes, key=lambda cliente: cliente["nombre"].casefold()):
@@ -162,7 +175,7 @@ def panel_bajadas(clientes, *, ahora=None):
                 importacion = corridas.get((id_cliente, False, archivo))
                 fecha = fechas.get((id_cliente, archivo))
                 if bajada or importacion or fecha:
-                    archivos.append(Archivo(archivo, importacion, cotizaciones.get(archivo, fecha)))
+                    archivos.append(Archivo(archivo, importacion, cotizaciones.get((id_cliente, archivo), fecha)))
             if archivos:
                 hasta = fecha_hasta(bajada)
                 color, motivo = semaforo(clave, bajada, hasta, archivos, ahora)

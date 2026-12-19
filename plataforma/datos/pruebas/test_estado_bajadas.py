@@ -172,5 +172,5 @@ class PanelPrueba(TestCase):
         salida = StringIO()
         self.assertIsNone(call_command("estado_bajadas", cliente="a", stdout=salida))
         self.assertIn("Ventas de Mercado Libre | verde", salida.getvalue())
-        self.assertIn("08/12/2026 09:00 · Bien · 3 nuevas · 0 rechazadas", salida.getvalue())
+        self.assertIn("08/12/2026 09:00 · Bien · 3 nuevas · 0 bajas · 0 rechazadas", salida.getvalue())
         self.assertNotIn(self.b.nombre, salida.getvalue())
