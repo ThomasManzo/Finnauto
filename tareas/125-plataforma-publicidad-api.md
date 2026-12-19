@@ -1,5 +1,5 @@
 # Tarea 125 — Plataforma: la publicidad de Mercado Libre la manda la API
-Estado: revisada (falta el OK de Thomas para mergear)
+Estado: aprobada (mergeada 18/12/2026, con el OK de Thomas)
 Rama: tarea/plataforma-publicidad-api
 
 ## Objetivo
@@ -71,3 +71,6 @@ Claude, 18/12/2026. **Aprobable.**
 - Ajuste mío: si Mercado Libre queda sin dato, `publicidad_mes` sumaba solo las otras plataformas sin avisar. Ahora va
   marcado `incompleto: falta Mercado Libre`, con su prueba y la aclaración en `MAPEO.md`.
 - Corren bien las 28 pruebas, `check` y `makemigrations --check`. El diff toca solo `plataforma/` y esta consigna.
+
+## Control cruzado (Astra, 18/12/2026)
+Se puede mergear. Revisó la regla, las pruebas y que no haya datos reales en el diff. Un detalle menor queda pendiente: la cobertura de días no separa monedas. Hoy no afecta porque el importador carga solo pesos. Hay que arreglarlo si entra publicidad en dólares.
