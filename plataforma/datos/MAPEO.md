@@ -113,3 +113,23 @@ Galicia reúne movimientos y saldos. La fuente de saldo de Mercado Pago reúne e
 - **Dólar oficial comprador.** Se usa `compra` del último día del mes con cotización disponible. Si ambas series tienen ese día, se prioriza `dolar.csv`. Si falta la cotización del mes, queda sin dato.
 
 Los totales se calculan con decimales por moneda.
+
+## Comparación contra los originales
+
+La verificación compara todos los campos de negocio de cada modelo, contando repeticiones.
+Incluye fecha, número del origen, moneda, importes, estado, descripción, referencias y demás
+campos que guardan los adaptadores. La cuenta se compara por identificador, clase, entidad y
+moneda, sin usar su número interno. Los productos comparan SKU, título, unidades, precio y
+moneda como conjunto con multiplicidad, sin depender de su posición.
+
+Se excluyen números internos, cliente, corridas, marca de baja, `clave`, `base_identidad` y
+`orden_origen`. Excepciones: Galicia sí compara `orden_origen` porque define el último saldo;
+mostrador sí compara `base_identidad`, y excluye su `id_externo` generado por la plataforma.
+En los demás casos el número del origen siempre se compara. La cobertura usa `fecha()` de
+integridad: en MP, liquidación o transacción; en Excel, solapa completa o celdas del rango.
+Rangos superpuestos se publican cronológicamente, de modo que manda la última carga de la celda.
+
+El historial usa todos los registros, incluso bajas y sus productos. Compara valores con
+`serializar()`; en campos de fecha y hora normaliza el huso a UTC para reconocer el mismo instante
+cuando el original traía hora local. Verifica el encadenamiento por campo, su último valor y las
+referencias de baja. Un original se comprueba por descompresión, tamaño y SHA-256.

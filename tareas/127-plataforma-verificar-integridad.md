@@ -1,5 +1,5 @@
 # Tarea 127 — Plataforma: ver el historial, sacar un original y comprobar la base contra los originales
-Estado: lista para programar (consigna revisada por Astra, 20/12/2026)
+Estado: lista para revisión
 Rama: tarea/plataforma-verificar-integridad
 
 ## Objetivo
@@ -123,7 +123,25 @@ Con `FINAUTO_DEBUG=1`, desde `plataforma/`.
 
 ## Qué hice
 
-(lo completa Codex)
+- Agregué `historial`, `originales` y `verificar_integridad`, siempre filtrados por cliente. El historial permite combinar filtros y muestra situación actual, corridas, cambios y productos. La extracción valida tamaño y SHA-256, crea con permisos 600 y rechaza archivos existentes y destinos dentro de git.
+- La verificación bloquea al cliente antes del primer control, valida originales e historial y reconstruye una unidad por vez con los lectores existentes. El cliente provisorio vive en una transacción que se revierte siempre. `publicar()` ahora distingue omitir el freno de confirmar bajas; las cargas normales conservan su comportamiento.
+- El modo común selecciona en Postgres la última corrida aprobada por unidad antes de traer sus originales. El completo repite todas, en orden. Se comparan contenidos y multiplicidad, cuenta, productos, orden de Galicia y cobertura de fechas o celdas, con control de posteriores y avisos para datos antiguos sin respaldo.
+- La salida de verificación evita valores privados, limita ejemplos por fuente y solo nombra campos cuando hay una correspondencia única por número del origen. Agregué documentación de comandos, campos comparados y procedimiento ante rojo en LEEME y MAPEO. Sin dependencias nuevas ni migraciones.
+
+### Comprobaciones y tiempos
+
+- Sobre Postgres temporal, con `FINAUTO_DEBUG=1`: `check` correcto (0,37 s), `makemigrations --check` sin cambios (0,32 s), suite completa **89 pruebas** correctas (7,49 s del runner; 9,08 s del comando). Tras el último ajuste de salida, las **20 pruebas nuevas** volvieron a pasar (1,66 s del runner; 3,18 s del comando).
+- Las pruebas nuevas cubren reconstrucción sin cambios en ninguna tabla, también ante excepción; bloqueo efectivo desde otra conexión; altas, correcciones, bajas, reactivación, vacíos confirmados, posteriores, fechas modificadas, rangos superpuestos y confirmaciones. Incluyen alteraciones SQL de importes, productos, orden, inserciones y borrados, multiplicidad, historial roto insertado, original inválido, aislamiento, búsqueda exacta, extracción y permisos. Las pruebas anteriores siguen pasando.
+- Copié la base original apagada a una carpeta temporal propia con permisos 700. Copié previamente las fuentes y el Excel; tomé carpeta y rangos de las validaciones privadas. Migración correcta. Dos importaciones correctas (4,07 s y 3,60 s); la segunda sin altas, cambios, bajas ni rechazos. Ningún dato o cantidad del piloto se agregó a los archivos versionados.
+- Sobre esa copia, ambos modos dieron bien. Medición final de los comandos de consola: **común 20,98 s; completo 28,51 s**, ambos con código 0. La alteración SQL de un importe devuelve código 1 e identifica el registro. Los tiempos son de esta Mac y esta copia, no una garantía de rendimiento en el servidor.
+- La primera comprobación detectó una diferencia textual de huso horario en el historial. Se verificó que ambos valores representaban el mismo instante y se normalizó exclusivamente la comparación de campos de fecha/hora a UTC. Una prueba nueva reproduce el caso y comprueba también el encadenamiento de dos cambios. No se relajó la comparación del contenido de negocio.
+- Apagué únicamente los dos Postgres iniciados para la tarea y borré todas las copias temporarias (bases, fuentes y resultados). Confirmé que la base original sigue apagada. No se escribió en Drive ni en la base original.
+- `git diff --check` correcto. Cambios propios limitados a `plataforma/` y esta consigna. Sin merge ni push.
+
+### Dudas
+
+- No quedan dudas funcionales bloqueantes. Sigue el límite pedido: una inserción SQL sin corrida de alta y fuera de toda cobertura es indistinguible de una fila antigua; se documenta como aviso en modo completo.
+- `main` avanzó con los commits de la tarea 117 después de crear esta rama. Por eso `git diff main --stat` incluye diferencias ajenas en ingestas, pruebas y aquella consigna. No modifiqué esos archivos ni incorporé esos commits: la comparación desde el ancestro común (`git diff main...HEAD --stat`) delimita los cambios propios. No hice merge ni rebase para alterar ese punto de partida.
 
 ## Revisión
 
