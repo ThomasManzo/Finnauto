@@ -59,7 +59,9 @@ class VerificacionPrueba(TestCase):
         archivo.write_bytes(contenido)
         importar_archivo(self.cliente, archivo)
         archivo.write_bytes(contenido.replace(b'2026-11-', b'2026-12-'))
-        importar_archivo(self.cliente, archivo)
+        corrida = importar_archivo(self.cliente, archivo, confirmar=True)
+        self.assertEqual((corrida.estado, corrida.nuevas), ('ok', 0))
+        self.assertGreater(corrida.actualizadas, 0)
         self.comprobar()
         self.sql('ventaitem', 'unidades=unidades+1', m.VentaItem.objects.first().pk)
         self.comprobar(False)
@@ -253,6 +255,67 @@ class VerificacionPrueba(TestCase):
         self.cargar([self.fila()])
         m.Cuenta.objects.update(entidad='Otro nombre', descubierto=5)
         self.comprobar()
+
+    def test_moneda_de_la_cuenta_cambiada_es_roja(self):
+        self.cargar([self.fila()])
+        m.Cuenta.objects.update(moneda='USD')
+        self.comprobar(False)
+
+    def test_posterior_anterior_a_los_originales_borrado_es_rojo_en_los_dos_modos(self):
+        self.cargar([self.fila(1)])
+        dato = m.Movimiento.objects.get()
+        with connection.cursor() as cursor:
+            cursor.execute('''INSERT INTO datos_movimiento
+                (cliente_id, cuenta_id, fuente, fecha, moneda, clave, id_externo, descripcion,
+                 referencia, monto, saldo, tipo, corrida_id, base_identidad)
+                SELECT cliente_id, cuenta_id, fuente, '2026-11-09', moneda, 'vieja', id_externo,
+                 descripcion, referencia, monto, saldo, tipo, corrida_id, base_identidad
+                FROM datos_movimiento WHERE id=%s''', [dato.pk])
+        self.assertEqual(self.cargar([self.fila(1)]).posteriores, 1)
+        self.comprobar()
+        with connection.cursor() as cursor:
+            cursor.execute("DELETE FROM datos_movimiento WHERE clave='vieja'")
+        self.comprobar(False)
+
+    def test_baja_anotada_sin_fecha_es_roja(self):
+        corrida = self.cargar([self.fila()])
+        m.Cambio.objects.create(cliente=self.cliente, corrida=corrida, tipo='movimiento',
+            registro=m.Movimiento.objects.get().pk, accion='baja', antes={}, despues={})
+        self.comprobar(False)
+
+    def test_aviso_de_la_biblioteca_de_excel_no_muestra_valores(self):
+        import warnings
+        from openpyxl import Workbook
+        from datos.adaptadores.cargas_excel import importar_cargas
+        libro = Workbook()
+        hoja = libro.active
+        hoja.title = 'Publicidad'
+        hoja.append(['periodo', 'plataforma', 'importe', 'otra'])
+        hoja.append(['2026-11', 'Ejemplo', 1, 987654321987])
+        hoja.cell(2, 4).number_format = 'yyyy-mm-dd'
+        archivo = self.carpeta / 'ejemplo.xlsx'
+        libro.save(archivo)
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore')
+            self.assertEqual(importar_cargas(self.cliente, archivo)[-1].estado, 'ok')
+        with warnings.catch_warnings(record=True) as avisos:
+            warnings.simplefilter('always')
+            verificar(self.cliente)
+        self.assertEqual([str(a.message) for a in avisos], [])
+
+    def test_buscar_dentro_de_un_rango_historico(self):
+        from openpyxl import Workbook
+        from datos.adaptadores.cargas_excel import importar_cargas
+        libro = Workbook()
+        libro.active.title = 'Ejemplo'
+        for col, valor in {1: '2026-11-01', 2: 'Registrada', 8: '1', 10: 10, 17: 8}.items():
+            libro.active.cell(2, col, valor)
+        archivo = self.carpeta / 'ejemplo.xlsx'
+        libro.save(archivo)
+        corrida = importar_cargas(self.cliente, archivo, ['Ejemplo!A2:X2'])[-1]
+        out = StringIO()
+        call_command('historial', cliente=self.cliente.codigo, fuente=corrida.fuente, buscar='x', stdout=out)
+        self.assertIn('No hay cambios', out.getvalue())
 
     def test_fila_metida_por_sql_con_el_archivo_vacio_es_roja(self):
         self.cargar([self.fila()])

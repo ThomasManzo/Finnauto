@@ -118,8 +118,8 @@ Los totales se calculan con decimales por moneda.
 
 La verificación compara todos los campos de negocio de cada modelo, contando repeticiones.
 Incluye fecha, número del origen, moneda, importes, estado, descripción, referencias y demás
-campos que guardan los adaptadores. La cuenta se compara por identificador; su nombre se puede
-editar y no sale del archivo. Los productos comparan SKU, título, unidades, precio y
+campos que guardan los adaptadores. La cuenta se compara por identificador y moneda; su nombre
+se puede editar y no sale del archivo. Los productos comparan SKU, título, unidades, precio y
 moneda como conjunto con multiplicidad, sin depender de su posición.
 
 Se excluyen números internos, cliente, corridas, marca de baja, `clave`, `base_identidad` y

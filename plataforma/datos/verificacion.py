@@ -2,6 +2,7 @@
 import gzip
 import hashlib
 import json
+import warnings
 import zlib
 from collections import defaultdict, deque
 from datetime import date, timezone as zona_utc
@@ -80,8 +81,8 @@ def contenido(dato):
         ignorados.remove('orden_origen')
     valores = {f.name: getattr(dato, f.attname) for f in dato._meta.concrete_fields if f.name not in ignorados}
     if 'cuenta' in valores:
-        # El nombre del banco se puede editar a mano: solo importa de qué cuenta es.
-        valores['cuenta'] = dato.cuenta.identificador
+        # El nombre del banco se puede editar a mano. La moneda no: cambia lo que vale cada importe.
+        valores['cuenta'] = [dato.cuenta.identificador, dato.cuenta.moneda]
     if isinstance(dato, m.Venta):
         # El orden de los productos no cambia el negocio; sí importa cuántos hay.
         valores['productos'] = sorted(json.dumps(serializar({k: v for k, v in i.items() if k != 'posicion'}),
@@ -174,6 +175,8 @@ def revisar_historial(cliente, actuales):
             ultimos[clave] = valor_historial(dato, campo, cambio.despues.get(campo))
         if 'baja_en' in cambio.despues:
             bajas[key] = cambio
+        elif cambio.accion != 'cambio':
+            errores.add(key)  # Una baja o una vuelta siempre dice la fecha.
     for (tipo, pk, campo), valor in ultimos.items():
         dato = por_id[(tipo, pk)]
         if not hasattr(dato, campo) or valor_historial(dato, campo, serializar(getattr(dato, campo))) != valor:
@@ -245,7 +248,8 @@ def verificar(cliente, completo=False, anunciar=None):
         corrida = None
         try:
             # Incluso ante una excepción, no quedan clientes, originales ni datos de prueba.
-            with transaction.atomic():
+            with transaction.atomic(), warnings.catch_warnings():
+                warnings.simplefilter('ignore')  # La biblioteca de Excel escribe el valor de la celda en sus avisos.
                 provisorio = m.Cliente.objects.create(codigo='verificacion-' + uuid4().hex, nombre='Verificación')
                 for corrida in corridas:
                     repetir(provisorio, corrida, bytes_original(m.Original.objects.get(pk=corrida.original_id)))
@@ -289,7 +293,8 @@ def verificar(cliente, completo=False, anunciar=None):
                 diferencias.append(d)
         faltantes = [d for cola in por_firma.values() for d in cola]
         posteriores_mal = False
-        if not completo and cargas[-1].original.fuente != 'cargas.xlsx':
+        # También en el completo: es la única forma de ver que falta una fila vieja, sin original.
+        if cargas[-1].original.fuente != 'cargas.xlsx':
             ultima = cargas[-1]
             hasta = ultima.parametros.get('hasta')
             if hasta:

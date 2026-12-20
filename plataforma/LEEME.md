@@ -147,4 +147,5 @@ correspondiente. No vuelvas a cargar un archivo viejo con confirmación: puede d
 posteriores válidos. Si dice **Coincide, con avisos**, el modo común puede tener datos fuera de su
 cobertura; revisalos con `--completo`. En completo, una fila sin corrida de alta y fuera de toda
 cobertura puede ser antigua y queda como aviso. Una fila agregada por SQL con esas mismas
-condiciones es indistinguible de una vieja: es un límite conocido del control.
+condiciones es indistinguible de una vieja: es un límite conocido del control. Tampoco se ve si
+alguien borra por SQL una fila vieja sin original, anterior al comienzo de los archivos.

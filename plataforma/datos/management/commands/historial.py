@@ -66,6 +66,8 @@ class Command(BaseCommand):
                         if fuente != 'Publicidad':
                             continue
                     elif fuente.startswith('Mostrador_historico '):
+                        if nombre != 'venta':
+                            continue
                         from datos.adaptadores.cargas_excel import claves_rango
                         from datos.models import Corrida
                         corrida = Corrida.objects.filter(cliente__codigo=cliente, fuente=fuente).order_by('-inicio', '-pk').first()
