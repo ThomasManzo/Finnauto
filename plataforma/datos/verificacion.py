@@ -80,7 +80,8 @@ def contenido(dato):
         ignorados.remove('orden_origen')
     valores = {f.name: getattr(dato, f.attname) for f in dato._meta.concrete_fields if f.name not in ignorados}
     if 'cuenta' in valores:
-        valores['cuenta'] = {c: getattr(dato.cuenta, c) for c in ('identificador', 'clase', 'entidad', 'moneda')}
+        # El nombre del banco se puede editar a mano: solo importa de qué cuenta es.
+        valores['cuenta'] = dato.cuenta.identificador
     if isinstance(dato, m.Venta):
         # El orden de los productos no cambia el negocio; sí importa cuántos hay.
         valores['productos'] = sorted(json.dumps(serializar({k: v for k, v in i.items() if k != 'posicion'}),
@@ -102,7 +103,8 @@ def cubre(corrida, dato):
         return True
     desde, hasta = p.get('desde'), p.get('hasta')
     if not desde:
-        return bool(p.get('confirmar_bajas'))
+        # El archivo vino vacío y se aceptó: no tendría que haber nada.
+        return True
     return fecha(dato) >= date.fromisoformat(desde) and (
         p.get('confirmar_bajas') or fecha(dato) <= date.fromisoformat(hasta))
 
@@ -158,7 +160,8 @@ def valor_historial(dato, campo, valor):
 def revisar_historial(cliente, actuales):
     por_id = {(d._meta.model_name, d.pk): d for d in actuales}
     ultimos, bajas, errores = {}, {}, set()
-    for cambio in m.Cambio.objects.filter(cliente=cliente).order_by('momento', 'pk'):
+    # El número sigue el orden en que se guardaron, aunque el reloj de la máquina se haya corregido.
+    for cambio in m.Cambio.objects.filter(cliente=cliente).order_by('pk'):
         key = (cambio.tipo, cambio.registro)
         dato = por_id.get(key)
         if dato is None:
@@ -193,9 +196,9 @@ def verificar(cliente, completo=False, anunciar=None):
     cliente = m.Cliente.objects.select_for_update().get(pk=cliente.pk)
     lineas, mal, avisos = [], False, False
     consulta = m.Corrida.objects.filter(cliente=cliente, estado='ok', original__isnull=False,
-        es_control=False).exclude(fuente='control.json').select_related('original')
+        es_control=False).exclude(fuente='control.json').select_related('original').defer('original__contenido')
     if not completo:
-        # Postgres elige las últimas antes de traer los bytes: miles de versiones no llenan memoria.
+        # Postgres elige las últimas. Los bytes se leen después, de a un archivo, para no llenar la memoria.
         consulta = consulta.order_by('fuente', '-inicio', '-pk').distinct('fuente')
     corridas = sorted(consulta, key=lambda c: (c.inicio, c.pk))
     lineas.append(f'Reconstrucción: {len(corridas)} unidades a repetir.')
@@ -237,14 +240,23 @@ def verificar(cliente, completo=False, anunciar=None):
     if not corridas:
         lineas.append('Sin unidades de negocio: no se pudo comprobar.')
     reconstruidos = []
-    if sanos and corridas:
-        # Incluso ante una excepción, no quedan clientes, originales ni datos de prueba.
-        with transaction.atomic():
-            provisorio = m.Cliente.objects.create(codigo='verificacion-' + uuid4().hex, nombre='Verificación')
-            for corrida in corridas:
-                repetir(provisorio, corrida, bytes_original(corrida.original))
-            reconstruidos = datos(provisorio)
-            transaction.set_rollback(True)
+    comparable = sanos and bool(corridas)
+    if comparable:
+        corrida = None
+        try:
+            # Incluso ante una excepción, no quedan clientes, originales ni datos de prueba.
+            with transaction.atomic():
+                provisorio = m.Cliente.objects.create(codigo='verificacion-' + uuid4().hex, nombre='Verificación')
+                for corrida in corridas:
+                    repetir(provisorio, corrida, bytes_original(m.Original.objects.get(pk=corrida.original_id)))
+                reconstruidos = datos(provisorio)
+                transaction.set_rollback(True)
+        except excel.FALLAS_BASE:
+            raise
+        except Exception as error:
+            # Decimos cuál y qué clase de error, sin el texto: puede traer datos privados.
+            lineas.append(f'No se pudo repetir {corrida.fuente} (corrida {corrida.pk}): {type(error).__name__}.')
+            comparable, mal = False, True
     grupos = defaultdict(lambda: [[], []])
     for lado, registros in enumerate(([d for d in actuales if d.baja_en is None], reconstruidos)):
         for d in registros:
@@ -254,7 +266,7 @@ def verificar(cliente, completo=False, anunciar=None):
         grupos[(modelo._meta.model_name, fuente_corrida(c))]
     for (tipo, origen), (reales, copias) in sorted(grupos.items()):
         cargas = [c for c in corridas if fuente_corrida(c) == origen]
-        if not cargas or not sanos:
+        if not cargas or not comparable:
             lineas.append(f'{tipo} / {origen}: no se pudo comprobar.')
             mal = True
             continue

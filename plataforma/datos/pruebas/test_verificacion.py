@@ -117,8 +117,10 @@ class VerificacionPrueba(TestCase):
         def falla(*args):
             repetir(*args)
             raise RuntimeError('fallo inventado')
-        with patch('datos.verificacion.repetir', side_effect=falla), self.assertRaises(RuntimeError):
-            verificar(self.cliente)
+        with patch('datos.verificacion.repetir', side_effect=falla):
+            bien, lineas = verificar(self.cliente)
+        self.assertFalse(bien)
+        self.assertNotIn('inventado', '\n'.join(lineas))
         self.assertEqual(antes, self.foto())
 
     def test_solo_fallos_y_control(self):
@@ -149,7 +151,9 @@ class VerificacionPrueba(TestCase):
         out = StringIO()
         call_command('historial', cliente=self.cliente.codigo, tipo='movimiento',
                      registro=m.Movimiento.todos.filter(cliente=otro).get().pk, stdout=out)
-        self.assertEqual(out.getvalue(), '')
+        inexistente = StringIO()
+        call_command('historial', cliente=self.cliente.codigo, tipo='movimiento', registro=999999, stdout=inexistente)
+        self.assertEqual(out.getvalue(), inexistente.getvalue())
 
     def test_legacy_fuera_aviso_dentro_rojo_y_alta_sql(self):
         self.cargar([self.fila(1), self.fila(2)])
@@ -242,6 +246,68 @@ class VerificacionPrueba(TestCase):
         self.comprobar()
         fila[5] = '2026-11-04T10:00:00-03:00'
         self.cargar([fila], 'mp_movimientos.csv')
+        self.comprobar()
+
+    def test_renombrar_la_cuenta_no_es_una_diferencia(self):
+        # El nombre del banco se puede editar en la plataforma: no sale del archivo.
+        self.cargar([self.fila()])
+        m.Cuenta.objects.update(entidad='Otro nombre', descubierto=5)
+        self.comprobar()
+
+    def test_fila_metida_por_sql_con_el_archivo_vacio_es_roja(self):
+        self.cargar([self.fila()])
+        self.cargar([], confirmar=True)
+        self.cargar([])
+        self.cargar([], 'mp_movimientos.csv')
+        with connection.cursor() as cursor:
+            cursor.execute("""INSERT INTO datos_movimiento
+                (cliente_id, cuenta_id, fuente, fecha, moneda, clave, id_externo, descripcion,
+                 referencia, monto, tipo, corrida_id, base_identidad)
+                SELECT cliente_id, cuenta_id, 'mp_movimientos.csv', fecha, moneda, 'metida', '',
+                 descripcion, referencia, monto, tipo, corrida_id, '' FROM datos_movimiento""")
+        self.comprobar(False)
+
+    def test_un_original_que_no_se_puede_repetir_dice_cual(self):
+        corrida = self.cargar([self.fila()])
+        contenido = b'fecha,concepto\n2026-11-01,Dato privado inventado\n'
+        import hashlib
+        otro = m.Original.objects.create(cliente=self.cliente, fuente=corrida.fuente, tamano=len(contenido),
+            sha256=hashlib.sha256(contenido).hexdigest(), contenido=gzip.compress(contenido))
+        m.Corrida.objects.filter(pk=corrida.pk).update(original=otro)
+        texto = '\n'.join(self.comprobar(False))
+        self.assertIn(f'No se pudo repetir {corrida.fuente} (corrida {corrida.pk})', texto)
+        self.assertNotIn('privado', texto)
+
+    def test_cada_original_se_lee_de_a_uno(self):
+        # Con miles de archivos guardados, traerlos todos juntos llenaría la memoria.
+        from django.test.utils import CaptureQueriesContext
+        for importe in (1, 2, 3):
+            self.cargar([self.fila(1, importe)])
+        with CaptureQueriesContext(connection) as consultas:
+            self.assertTrue(verificar(self.cliente, True)[0])
+        listados = [q['sql'] for q in consultas if 'FROM "datos_corrida"' in q['sql'] and 'JOIN "datos_original"' in q['sql']]
+        self.assertTrue(listados)
+        self.assertFalse(any('"datos_original"."contenido"' in sql for sql in listados))
+
+    def test_cliente_inexistente_y_sin_cambios_se_dicen(self):
+        for comando in ('historial', 'originales'):
+            with self.assertRaisesMessage(CommandError, 'El cliente no existe'):
+                call_command(comando, cliente='no-existe', stdout=StringIO())
+        out = StringIO()
+        call_command('historial', cliente=self.cliente.codigo, stdout=out)
+        self.assertIn('No hay cambios', out.getvalue())
+
+    def test_historial_de_productos_se_lee_en_criollo(self):
+        archivo = self.carpeta / 'tn_ordenes.csv'
+        contenido = (Path(__file__).parent / 'ejemplos/tn_ordenes.csv').read_text()
+        archivo.write_text(contenido)
+        importar_archivo(self.cliente, archivo)
+        archivo.write_text(contenido.replace('Sobre,3,5', 'Sobre,4,5'))
+        importar_archivo(self.cliente, archivo)
+        out = StringIO()
+        call_command('historial', cliente=self.cliente.codigo, stdout=out)
+        self.assertIn('producto antes: 3 × Sobre (S-1) a 5.00 ARS', out.getvalue())
+        self.assertIn('producto después: 4 × Sobre (S-1) a 5.00 ARS', out.getvalue())
         self.comprobar()
 
 

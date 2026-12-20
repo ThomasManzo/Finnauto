@@ -4,7 +4,7 @@ from pathlib import Path
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 from django.db.models import Count, Func, Sum, BigIntegerField
-from datos.models import Original
+from datos.models import Cliente, Original
 from datos.verificacion import bytes_original
 
 
@@ -21,6 +21,9 @@ class Command(BaseCommand):
     def handle(self, cliente, fuente, limite, extraer, destino, **opciones):
         if limite < 1 or bool(extraer) != bool(destino):
             raise CommandError('Usá un límite positivo y --extraer junto con --destino.')
+        if not Cliente.objects.filter(codigo=cliente).exists():
+            raise CommandError('El cliente no existe.')
+        # El contenido se trae solo al extraer: son muchos archivos y pesan.
         consulta = Original.objects.filter(cliente__codigo=cliente)
         if fuente:
             consulta = consulta.filter(fuente=fuente)
@@ -46,7 +49,7 @@ class Command(BaseCommand):
                 raise CommandError('No se pudo extraer: revisá el original y un destino nuevo fuera de git.') from None
             self.stdout.write('Original comprobado y extraído con permisos 600.')
             return
-        for original in consulta.order_by('-pk')[:limite]:
+        for original in consulta.defer('contenido').order_by('-pk')[:limite]:
             ultima = original.corrida_set.order_by('-inicio', '-pk').first()
             uso = f'{ultima.pk} ({ultima.estado})' if ultima else 'sin corrida'
             self.stdout.write(f'{original.pk} | {original.fuente} | {timezone.localtime(original.primera_vez).isoformat()} | '

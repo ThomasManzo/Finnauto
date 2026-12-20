@@ -2,7 +2,7 @@ from datetime import date, datetime, time, timedelta
 
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
-from datos.models import Cambio
+from datos.models import Cambio, Cliente
 from datos.verificacion import MODELOS
 
 
@@ -22,6 +22,8 @@ class Command(BaseCommand):
     def handle(self, cliente, tipo, registro, buscar, fuente, desde, hasta, limite, **opciones):
         if limite < 1 or (registro is not None and not tipo):
             raise CommandError('--registro exige --tipo; --limite debe ser positivo.')
+        if not Cliente.objects.filter(codigo=cliente).exists():
+            raise CommandError('El cliente no existe.')
         cambios = Cambio.objects.filter(cliente__codigo=cliente).select_related('corrida__original')
         if tipo:
             cambios = cambios.filter(tipo=tipo)
@@ -91,8 +93,11 @@ class Command(BaseCommand):
                 if campo == 'productos':
                     for lado, productos in (('antes', antes), ('después', despues)):
                         for producto in productos or []:
-                            self.stdout.write(f'  producto {lado}: {producto}')
+                            self.stdout.write(f'  producto {lado}: {producto["unidades"]} × {producto["titulo"]} '
+                                              f'({producto["sku"] or "sin SKU"}) a {producto["precio_unitario"]} {producto["moneda"]}')
                 else:
                     self.stdout.write(f'  {campo}: {antes} → {despues}')
+        if not total:
+            self.stdout.write('No hay cambios para mostrar.')
         if total > limite:
             self.stdout.write(f'Hay más cambios ({total}); aumentá --limite para verlos.')
