@@ -1,5 +1,5 @@
 # Tarea 126 — Plataforma: integridad de los datos (originales, cargas completas, bajas e historial)
-Estado: lista para revisión
+Estado: aprobada y mergeada (19/12/2026)
 Rama: tarea/plataforma-integridad-datos
 
 ## Objetivo
@@ -206,7 +206,7 @@ Codex las empezó y se quedó sin cupo; las terminó Claude desde ese punto.
 
 ## Revisión
 
-**Claude y Astra (19/12/2026): aprobada. Falta el OK de Thomas para mergear y subir.**
+**Claude y Astra (19/12/2026): aprobada y mergeada con el OK de Thomas.**
 
 - `check`, `makemigrations --check` y las 64 pruebas, corridas por mí sobre Postgres.
 - Copia nueva de la base: misma cantidad de filas al migrar; 15 unidades `ok` en dos importaciones seguidas, sin bajas ni rechazos, y la segunda sin ningún cambio. Las fuentes de Drive quedaron iguales.
