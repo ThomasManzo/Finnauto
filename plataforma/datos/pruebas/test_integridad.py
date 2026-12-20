@@ -4,6 +4,7 @@ from datetime import date
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -537,3 +538,82 @@ class IntegridadPrueba(TestCase):
         self.assertEqual(cargar('2026-11-01').estado, 'ok')
         corrida = cargar('2026-11-06')
         self.assertEqual((corrida.estado, corrida.actualizadas, corrida.nuevas), ('ok', 1, 0))
+
+    def test_correccion_no_toma_un_posterior_a_cobertura(self):
+        # El archivo llega solo hasta el día 6: no sabe nada del movimiento parecido del día 12.
+        fila = ['pago', 'SETTLEMENT', 12, '2026-11-12', '', '', '']
+        self.cargar([fila], 'mp_movimientos.csv')
+        viejo = Movimiento.objects.get()
+        fila[2:4] = [13, '2026-11-06']
+        corrida = self.cargar([fila], 'mp_movimientos.csv')
+        viejo.refresh_from_db()
+        self.assertEqual((viejo.fecha, viejo.monto, viejo.baja_en), (date(2026, 11, 12), 12, None))
+        self.assertEqual((corrida.nuevas, corrida.actualizadas, corrida.posteriores), (1, 0, 1))
+
+    def test_numero_de_venta_con_espacios_no_pisa_a_otra(self):
+        for nombre, campo in (('tn_ordenes.csv', 'numero_orden'), ('ml_ventas.csv', 'id_venta'), ('ml_ventas.csv', 'id_pack')):
+            with self.subTest(nombre=nombre, campo=campo):
+                cliente = Cliente.objects.create(codigo=f'{nombre[:2]}-{campo}'.replace('_', '-'), nombre='Ejemplo')
+                ejemplo = Path(__file__).parent / 'ejemplos' / nombre
+                filas = list(csv.DictReader(StringIO(ejemplo.read_text())))
+                # Una venta de una sola fila, con producto e importes.
+                plantilla = filas[0]
+                if nombre.startswith('ml'):
+                    producto = {c: filas[1][c] for c in ('sku', 'titulo', 'unidades', 'precio_unitario')}
+                    plantilla = {**plantilla, **producto, 'id_pack': ''}
+                archivo = self.carpeta / nombre
+
+                def cargar(*numeros):
+                    with archivo.open('w', newline='') as salida:
+                        escritor = csv.DictWriter(salida, fieldnames=plantilla.keys())
+                        escritor.writeheader()
+                        escritor.writerows({**plantilla, campo: numero} for numero in numeros)
+                    return importar_archivo(cliente, archivo)
+                self.assertEqual(cargar('001').estado, 'ok')
+                self.assertEqual(cargar(' 001 ').estado, 'ok')
+                self.assertEqual(Venta.objects.get(cliente=cliente).id_externo, '001')
+                corrida = cargar('001', ' 001 ')
+                self.assertEqual((corrida.estado, corrida.nuevas, corrida.actualizadas), ('fallo', 0, 0))
+                self.assertEqual(Venta.objects.filter(cliente=cliente).count(), 1)
+
+    def test_excel_duracion_desbordada_no_revierte_el_libro(self):
+        # Una duración enorme hace fallar a la biblioteca mientras lee la hoja.
+        libro = Workbook()
+        hoja = libro.active
+        hoja.title = 'Logistica_flex'
+        hoja.append(['periodo', 'proveedor', 'importe'])
+        hoja.append(['2026-11', 'Ejemplo', 987654321])
+        otra = libro.create_sheet('Publicidad')
+        otra.append(['periodo', 'plataforma', 'importe'])
+        otra.append(['2026-11', 'Ejemplo', 1])
+        archivo = self.carpeta / 'ejemplo.xlsx'
+        libro.save(archivo)
+        with ZipFile(archivo) as entrada:
+            partes = {nombre: entrada.read(nombre) for nombre in entrada.namelist()}
+        hoja_xml = partes['xl/worksheets/sheet1.xml']
+        rota = hoja_xml.replace(b'<c r="C2" t="n"><v>987654321</v>', b'<c r="C2" t="d"><v>PT99999999999H</v>')
+        self.assertNotEqual(hoja_xml, rota)
+        with ZipFile(archivo, 'w') as salida:
+            for nombre, contenido in {**partes, 'xl/worksheets/sheet1.xml': rota}.items():
+                salida.writestr(nombre, contenido)
+        corridas = importar_cargas(self.cliente, archivo)
+        self.assertEqual([c.estado for c in corridas[1:]], ['fallo', 'ok'])
+        self.assertTrue(all(c.original_id for c in corridas))
+
+    def test_postgres_no_cambia_numero_ni_cliente_de_un_registro_con_historial(self):
+        self.cargar([self.fila(1), self.fila(2)])
+        self.cargar([self.fila(1)], confirmar=True)
+        otro = Cliente.objects.create(codigo='otro', nombre='Otro ejemplo')
+        con_historial = Movimiento.todos.filter(pk=Cambio.objects.get().registro)
+        for cambio in ({'id': 999999}, {'cliente': otro}):
+            with self.subTest(cambio=list(cambio)), self.assertRaisesMessage(IntegrityError, 'tiene historial'), transaction.atomic():
+                con_historial.update(**cambio)
+        # Un cambio legítimo sigue pasando.
+        self.assertEqual(con_historial.update(monto=5, cliente=self.cliente), 1)
+
+    def test_no_se_puede_pasar_historial_a_otra_corrida(self):
+        self.cargar([self.fila()])
+        self.cargar([], confirmar=True)
+        otra = self.cargar([])
+        with self.assertRaises((IntegrityError, ValidationError)), transaction.atomic():
+            otra.cambio_set.add(Cambio.objects.get())

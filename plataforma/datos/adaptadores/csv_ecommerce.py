@@ -146,7 +146,9 @@ def grupos_venta(filas, es_ml):
     grupos = {}
     for numero, fila in filas:
         campo = "id_venta" if es_ml else "numero_orden"
-        clave = (fila.get("id_pack") or fila.get(campo)) if es_ml else fila.get(campo)
+        # Sin los espacios de los costados: "001" y " 001 " son la misma venta.
+        propio, paquete = (fila.get(campo) or "").strip(), (fila.get("id_pack") or "").strip()
+        clave = (paquete or propio) if es_ml else propio
         # Una fila sin ningún identificador recibe su propio rechazo.
         grupos.setdefault(clave or numero, []).append((numero, fila))
     return grupos.values()
@@ -167,7 +169,7 @@ def guardar_venta(cliente, fuente, filas):
     valores["canal"] = canal
     if es_ml:
         id_venta = requerido(primera["id_venta"])
-        clave = primera["id_pack"] or id_venta
+        clave = primera["id_pack"].strip() or id_venta
         valores.update(
             fecha=instante(primera["fecha_venta"]), estado=requerido(primera["estado"]),
             provincia=primera["provincia_comprador"], forma_entrega=primera["forma_entrega"],
@@ -185,7 +187,7 @@ def guardar_venta(cliente, fuente, filas):
     # En ML la cabecera del paquete no es un producto. Validamos los ítems
     # dentro de la misma transacción, incluso si la cabecera ya quedó guardada.
     detalle = filas
-    if es_ml and primera["id_pack"] and not any(primera[c] for c in (sku, titulo, unidades, precio, "id_publicacion")):
+    if es_ml and primera["id_pack"].strip() and not any(primera[c] for c in (sku, titulo, unidades, precio, "id_publicacion")):
         detalle = filas[1:]
     if not detalle:
         raise FilaInvalida("La venta no trae productos.")
@@ -360,7 +362,8 @@ def importar_filas(cliente, archivo, corrida):
             else:
                 estado = guardar_otra_fila(cliente, fuente, registros[0], corrida, cuenta, apariciones, grupo[0][0])
             modelo, clave, *_ = pendientes.get()[-1]
-            if not es_venta and 'clave' not in clave:
+            # Donde la clave la arma la plataforma, dos filas iguales son dos filas. En el resto, es un error.
+            if 'clave' not in clave:
                 identidad = tuple(clave.items())
                 if identidad in claves_vistas:
                     duplicadas.append(str(grupo[0][0]))

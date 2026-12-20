@@ -6,20 +6,21 @@ from datos.integridad import original, pendientes, publicar
 from datetime import date, datetime
 from decimal import InvalidOperation
 from functools import partial
-from xml.etree.ElementTree import ParseError
-from zipfile import BadZipFile
 
 from django.core.exceptions import ValidationError
-from django.db import DataError, IntegrityError, transaction
+from django.db import (DataError, IntegrityError, InterfaceError, InternalError, OperationalError,
+                       ProgrammingError, transaction)
 from django.utils import timezone
 from openpyxl import load_workbook
 from openpyxl.utils.cell import range_boundaries
-from openpyxl.utils.exceptions import InvalidFileException
 
 from datos.adaptadores.csv_ecommerce import (
     FilaInvalida, clave_con_aparicion, entero, guardar_fila, huella, instante, monto, requerido,
 )
 from datos.models import Cliente, Corrida, FlexMensual, Moneda, PublicidadMensual, Venta
+
+# Si falla la base, se corta todo y se reintenta. No es un problema del Excel.
+FALLAS_BASE = (OperationalError, InterfaceError, InternalError, ProgrammingError)
 
 
 def texto(valor):
@@ -209,7 +210,9 @@ def importar_cargas(cliente, archivo, rangos_mostrador=(), confirmar=()):
         contenido = Path(archivo).read_bytes()
         copia = original(cliente, 'cargas.xlsx', contenido)
         libro = load_workbook(BytesIO(contenido), read_only=True, data_only=True)
-    except (OSError, BadZipFile, InvalidFileException, ParseError, ValueError, KeyError, IndexError, TypeError, ValidationError):
+    except FALLAS_BASE:
+        raise
+    except Exception:  # Un Excel roto puede fallar de muchas formas: el original ya quedó guardado.
         libro = None
     cargas = [(nombre, partial(importar_solapa, nombre=nombre, guardar=guardar, formatos=formatos), None)
               for nombre, (guardar, formatos) in SOLAPAS.items()]
@@ -247,8 +250,9 @@ def importar_cargas(cliente, archivo, rangos_mostrador=(), confirmar=()):
                     corrida.parametros['confirmar_bajas'] = (referencia or nombre) in confirmar
                     totales = Counter(leidas=totales['leidas'], **resultado)
                     corrida.estado = 'ok'
-            except (ValueError, OSError, BadZipFile, ParseError, DataError, IntegrityError,
-                    IndexError, KeyError, TypeError, ValidationError) as error:
+            except FALLAS_BASE:
+                raise
+            except Exception as error:  # Una hoja ilegible queda en fallo y no frena a las otras.
                 mensaje = str(error) if isinstance(error, FilaInvalida) or str(error).startswith(('La unidad', 'Las bajas')) else 'No se pudo publicar la unidad completa.'
                 for campo in ('nuevas', 'actualizadas', 'repetidas', 'bajas'):
                     totales[campo] = 0

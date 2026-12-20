@@ -84,9 +84,11 @@ def publicar(corrida, filas, existentes, *, excel=False, confirmar=False, solo_v
     vigentes = [d for d in existentes if d.baja_en is None]
     fechas = [fecha(modelo(**clave, **valores)) for modelo, clave, valores, _, _ in filas]
     desde, hasta = (min(fechas), max(fechas)) if fechas else (None, None)
-    # Una fila anterior a la cobertura no se usa para corregir otra parecida. La excepción es la que
-    # tiene un número único de verdad (una venta, el saldo de un día): si vuelve con otra fecha, es la misma.
-    elegibles = [d for d in existentes if excel or desde is None or not identidad_variable(d) or fecha(d) >= desde]
+    # Una fila de antes o de después de lo que cubre el archivo no se usa para corregir otra parecida.
+    # La excepción es la que tiene un número único de verdad (una venta, el saldo de un día): si vuelve
+    # con otra fecha, es la misma.
+    elegibles = [d for d in existentes
+                 if excel or desde is None or not identidad_variable(d) or desde <= fecha(d) <= hasta]
     productos = defaultdict(list)
     ventas = [d.pk for d in elegibles if isinstance(d, m.Venta)]
     if ventas:

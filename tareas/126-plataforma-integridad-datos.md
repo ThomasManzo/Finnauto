@@ -206,7 +206,7 @@ Codex las empezó y se quedó sin cupo; las terminó Claude desde ese punto.
 
 ## Revisión
 
-**Claude (19/12/2026): aprobada, falta el segundo control de Astra.**
+**Claude (19/12/2026): aprobada, falta el control final de Astra.**
 
 - `check`, `makemigrations --check` y las 64 pruebas, corridas por mí sobre Postgres.
 - Copia nueva de la base: misma cantidad de filas al migrar; 15 unidades `ok` en dos importaciones seguidas, sin bajas ni rechazos, y la segunda sin ningún cambio. Las fuentes de Drive quedaron iguales.
@@ -214,3 +214,17 @@ Codex las empezó y se quedó sin cupo; las terminó Claude desde ese punto.
 - Panel con los datos del piloto: todo verde. Con un archivo roto y confirmación: fuente en rojo, filas intactas y aviso de que se muestra lo último bueno.
 
 **Primer control de Astra (19/12/2026): no mergear.** Siete bloqueantes y tres mejoras, todas corregidas arriba.
+
+**Segundo control de Astra (19/12/2026): no mergear.** Ocho de los diez puntos quedaron bien; dos estaban a medias y aparecieron dos casos nuevos. Corregido por Claude:
+
+- Un archivo que llega hasta el día 6 ya no puede pisar un movimiento parecido del día 12. Ahora la cobertura se respeta para los dos lados.
+- `001` y ` 001 ` son la misma venta. Si vienen las dos en un archivo, se rechaza en vez de pisar una con la otra. El control de claves repetidas ahora incluye las ventas.
+- Cualquier hoja ilegible del Excel (por ejemplo, una duración imposible) frena solo esa unidad. Antes había que nombrar cada tipo de error. Las fallas de la base siguen cortando todo.
+- Postgres tampoco deja cambiar el número ni el cliente de un registro con historial.
+
+Comprobado: 69 pruebas, `check` y `makemigrations --check`. Las cuatro pruebas de estos arreglos fallan con el código anterior. Sobre una copia nueva de los datos del piloto: 15 unidades `ok`, segunda importación sin cambios y noviembre idéntico.
+
+Quedan anotadas, sin frenar el merge:
+
+- `TRUNCATE` por SQL saltea la protección del historial. Se cierra en el servidor, con un usuario de aplicación sin ese permiso.
+- Una celda rota arriba de un rango hace fallar también ese rango. Queda en rojo y se conserva lo anterior.
