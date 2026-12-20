@@ -271,8 +271,8 @@ class VentasTests(unittest.TestCase):
         filas = M.armar_venta([ejemplo()[0]], [ejemplo()[1]], *ejemplo()[2:])[0]
         with tempfile.TemporaryDirectory() as tmp, patch.object(O, 'BASE_REPO', Path(tmp)), patch.object(M, 'bajar', return_value=(filas, 0)), patch.object(M.os, 'replace', wraps=M.os.replace) as reemplazo, contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(CLI.main(['--cliente', 'ejemplo', '--salida', tmp, '--solo', 'mercadolibre']), 0)
-            # También se guarda el estado diario, por temporal y reemplazo.
-            self.assertEqual(len(reemplazo.call_args_list), 4)
+            # CSV, avance, estado diario y control.json dos veces: al terminar la fuente y al final.
+            self.assertEqual(len(reemplazo.call_args_list), 5)
             for llamada in reemplazo.call_args_list:
                 self.assertEqual(Path(llamada.args[0]).parent, Path(llamada.args[1]).parent)
             control = json.loads((Path(tmp) / 'control.json').read_text())['fuentes']['mercadolibre']

@@ -8,8 +8,11 @@ import csv
 import datetime as dt
 import io
 import json
+import math
+import os
 from pathlib import Path
 import sys
+import threading
 import time
 from contextlib import contextmanager
 from ingestas.drive_local import revisar_drive_escritorio
@@ -64,6 +67,47 @@ def candado(cliente, rapida):
             fcntl.flock(archivo, fcntl.LOCK_UN)
 
 
+class Vigilante:
+    """Corta una bajada trabada para que las siguientes puedan tomar el candado."""
+
+    def __init__(self, minutos):
+        self.minutos = minutos
+        self.fuente = 'preparación de la bajada'
+        # Mientras se lee el llavero otra parte tapa stderr: guardar el original para que el aviso llegue al log.
+        self.salida_errores = sys.stderr
+        self.temporizador = threading.Timer(minutos * 60, self.cortar)
+        self.temporizador.daemon = True
+
+    def cortar(self):
+        # Esperar el permiso que se esté renovando y no dejar empezar otro entre
+        # esa espera y el corte. El permiso viejo puede haber dejado de servir.
+        tomado = meli_oauth.CERROJO_TOKEN.acquire(timeout=meli_oauth.ESPERA_TOKEN_AL_CORTAR)
+        try:
+            if not tomado:
+                print('Se agotó la espera para terminar de guardar el permiso; se fuerza el corte.',
+                      file=self.salida_errores, flush=True)
+            print(f'Se cortó la bajada al llegar al tope de {self.minutos:g} minutos. '
+                  f'Fuente o paso en curso: {self.fuente}. Lo que quedó pendiente se volverá a intentar.',
+                  file=self.salida_errores, flush=True)
+        finally:
+            # Salir desde el hilo corta también una fuente que no responde, en Mac y Windows.
+            # El sistema suelta el candado; los CSV completos y el estado ya guardado quedan.
+            try:
+                os._exit(1)
+            finally:
+                if tomado:
+                    meli_oauth.CERROJO_TOKEN.release()
+
+    def __enter__(self):
+        self.temporizador.start()
+        return self
+
+    def __exit__(self, *exc):
+        # Una corrida terminada no debe dejar un corte pendiente para más tarde.
+        self.temporizador.cancel()
+        self.temporizador.join()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Ventas y liquidaciones a CSV')
     parser.add_argument('--cliente', required=True)
@@ -72,7 +116,13 @@ def main(argv=None):
     parser.add_argument('--solo', choices=['mercadolibre', 'mercadopago', 'mercadopago_saldo', 'mercadolibre_publicidad', 'tiendanube', 'galicia', 'dolar', 'dolar_tipos'])
     parser.add_argument('--solo-pendientes', action='store_true')
     parser.add_argument('--rapida', action='store_true', help='Actualizar solo ventas recientes')
+    parser.add_argument('--tope-minutos', type=float,
+                        help='Tiempo máximo de bajada: 30 minutos, o 10 con --rapida (acepta decimales)')
     args = parser.parse_args(argv)
+    if args.tope_minutos is None:
+        args.tope_minutos = 10 if args.rapida else 30
+    if not math.isfinite(args.tope_minutos) or not 0 < args.tope_minutos <= threading.TIMEOUT_MAX / 60:
+        parser.error('--tope-minutos debe ser un número positivo dentro del máximo del temporizador')
     if args.rapida and args.solo and args.solo not in ('mercadolibre', 'tiendanube'):
         parser.error('--rapida solo permite mercadolibre o tiendanube')
     try:
@@ -85,13 +135,15 @@ def main(argv=None):
                     return 0
                 print('Hay otra bajada en curso; se agotó la espera de 20 minutos.', file=sys.stderr)
                 return 1
-            return correr(args)
+            # La espera del candado tiene su propio límite; este tope empieza al tomarlo.
+            with Vigilante(args.tope_minutos) as vigilante:
+                return correr(args, vigilante)
     except (OSError, meli_oauth.ErrorAutorizacion):
         print('No se pudo preparar la corrida: revisar el cliente y el candado.', file=sys.stderr)
         return 1
 
 
-def correr(args):
+def correr(args, vigilante):
     ahora = dt.datetime.now(ml.HORA_BA)
     try:
         sesion = ml.Sesion(args.cliente)
@@ -107,7 +159,20 @@ def correr(args):
         print('No se pudo preparar la corrida: revisar el cliente, control.json y el estado de las bajadas.', file=sys.stderr)
         return 1
     intentadas = 0
+
+    def guardar_control_parcial():
+        # Lo terminado debe verse aunque la fuente siguiente se cuelgue.
+        # Si este guardado falla, seguimos: el del final vuelve a intentar y avisa el error.
+        if intentadas:
+            control['corrida'] = ml.fecha(ahora.isoformat())
+        try:
+            ml.guardar_json(control_ruta, control)
+        except OSError:
+            print('No se pudo guardar control.json después de la fuente; se volverá a intentar al final.',
+                  file=sys.stderr)
+
     # Un problema del sincronizador se avisa, pero nunca frena las ventas.
+    vigilante.fuente = 'revisión de Google Drive para escritorio'
     try:
         aviso = revisar_drive_escritorio(args.salida)
     except Exception:
@@ -131,6 +196,7 @@ def correr(args):
             # en esta corrida, se rehace Mercado Pago para que las ventas nuevas no queden sin vincular.
             if not (fuente == 'mercadopago' and ventas is not None):
                 continue
+        vigilante.fuente = fuente
         carpeta = meli_oauth.BASE_REPO / 'clientes' / args.cliente / '.run' / fuente
         # El avance queda en liquidaciones, junto a los reportes, separado por fuente.
         marca = meli_oauth.BASE_REPO / 'clientes' / args.cliente / '.run/mercadopago/liquidaciones' / ('ultima-' + fuente + '.json')
@@ -142,14 +208,18 @@ def correr(args):
         try:
             if fuente == 'tiendanube' and (not tn.tiene_aplicacion(args.cliente)
                     or not tn.estado(args.cliente)['hay_token']):
-                control_cambio |= fuente in control['fuentes']
-                control['fuentes'].pop(fuente, None)
+                if fuente in control['fuentes']:
+                    control_cambio = True
+                    control['fuentes'].pop(fuente)
+                    guardar_control_parcial()
                 continue
             if fuente == 'galicia':
                 cfg = galicia.configuracion(meli_oauth.BASE_REPO, args.cliente)
                 if cfg is None:
-                    control_cambio |= fuente in control['fuentes']
-                    control['fuentes'].pop(fuente, None)
+                    if fuente in control['fuentes']:
+                        control_cambio = True
+                        control['fuentes'].pop(fuente)
+                        guardar_control_parcial()
                     continue
                 filas, saldos, resumen = galicia.leer(cfg, args.salida, ahora.date())
                 escribir_csv(ruta, galicia.COLUMNAS_MOVIMIENTOS, filas)
@@ -215,7 +285,13 @@ def correr(args):
             resumen['actualizado'] = dt.datetime.now(ml.HORA_BA).strftime('%Y-%m-%d %H:%M')
         if resumen['ok'] and not resumen['motivo'] and not args.rapida:
             # Recién con los CSV escritos damos el día por terminado para esta fuente.
+            # Guardarlo ahora conserva lo terminado aunque el vigilante corte la siguiente.
             estado[fuente] = ahora.date().isoformat()
+            if fuente == 'mercadolibre':
+                # Los pagos quedaron vinculados a ventas viejas. Sacar su marca en
+                # el mismo guardado, aun con --solo mercadolibre: la próxima diaria
+                # tiene que rehacerlos si esta corrida no llega a hacerlo.
+                estado.pop('mercadopago', None)
             try:
                 ml.guardar_json(estado_ruta, estado)
             except OSError:
@@ -224,7 +300,9 @@ def correr(args):
             resumen['ok'] = False
             fallo = True
         control['fuentes'][fuente] = resumen
+        guardar_control_parcial()
         print(f"{fuente}: {resumen['filas']} filas" + (f", {resumen['descuadradas']} descuadradas" if fuente == 'mercadolibre' else '') + (f"; {resumen['motivo']}" if resumen['motivo'] else ''))
+    vigilante.fuente = 'guardado final de control.json'
     if intentadas:
         control['corrida'] = ml.fecha(ahora.isoformat())
     elif not args.rapida and args.solo_pendientes and not control_cambio:

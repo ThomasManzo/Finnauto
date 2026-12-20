@@ -1,6 +1,10 @@
 """Corridas con datos inventados y carpetas temporales, sin red ni llavero."""
 import datetime as dt
 import json
+import os
+import subprocess
+import sys
+import textwrap
 from unittest.mock import Mock, patch
 import unittest
 import tempfile
@@ -29,6 +33,8 @@ def preparar(tmp_path, parches):
     for modulo, resultado in ((C.ml, ([], 0)), (C.mp, ([], '')), (C.mp_saldo, ([], '')), (C.ads, []), (C.dolar, [])):
         parches.setattr(modulo, 'bajar', Mock(return_value=resultado))
     parches.setattr(C.dolar, 'bajar_tipos', Mock(return_value=[]))
+    # La bajada falsa no deja reportes: simular también el CSV que se arma con ellos.
+    parches.setattr(C.mp_saldo, 'armar_liberaciones', Mock())
     estado = tmp_path / 'clientes/ejemplo/.run/mercado_datos_estado.json'
     control = tmp_path / 'control.json'
 
@@ -215,13 +221,171 @@ class CorridaTests(unittest.TestCase):
         correr, _, _ = self.corrida
         with C.candado('ejemplo', False):
             archivos = {p: p.read_bytes() for p in self.tmp_path.rglob('*') if p.is_file()}
-            assert correr('--rapida') == 0
+            with patch.object(C, 'Vigilante') as vigilante:
+                assert correr('--rapida') == 0
+                vigilante.assert_not_called()
             assert archivos == {p: p.read_bytes() for p in self.tmp_path.rglob('*') if p.is_file()}
             with patch.object(C.time, 'monotonic', side_effect=[0, 1200]):
                 assert correr() == 1
         assert 'Hay otra bajada en curso; esta se saltea.' in self.salida.getvalue()
         C.ml.bajar.assert_not_called()
         assert correr('--solo', 'mercadolibre') == 0
+
+    def test_topes_por_defecto_y_personalizados_se_cancelan_al_terminar(self):
+        correr, _, _ = self.corrida
+        for opciones, segundos in (([], 1800), (['--rapida'], 600),
+                                   (['--tope-minutos', '0.5'], 30),
+                                   (['--rapida', '--tope-minutos', '2'], 120)):
+            with self.subTest(opciones=opciones), patch.object(C.threading, 'Timer') as timer:
+                assert correr('--solo', 'mercadolibre', *opciones) == 0
+                assert timer.call_args.args[0] == segundos
+                timer.return_value.start.assert_called_once()
+                timer.return_value.cancel.assert_called_once()
+                timer.return_value.join.assert_called_once()
+
+    def test_tope_invalido_no_toma_candado(self):
+        correr, _, _ = self.corrida
+        for valor in ('0', '-1', 'nan', 'inf', '1e300', 'texto'):
+            with self.subTest(valor=valor), patch.object(C, 'candado') as candado:
+                with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as salida:
+                    correr('--tope-minutos', valor)
+                assert salida.exception.code == 2
+                candado.assert_not_called()
+
+    def test_vigilante_se_cancela_tambien_si_la_corrida_falla(self):
+        with patch.object(C.threading, 'Timer') as timer:
+            with self.assertRaises(RuntimeError):
+                with C.Vigilante(30):
+                    raise RuntimeError('fallo inventado')
+            timer.return_value.cancel.assert_called_once()
+            timer.return_value.join.assert_called_once()
+
+    def test_corte_real_conserva_avance_y_libera_candado(self):
+        # El corte mata el proceso: probarlo aparte para no matar las demás pruebas.
+        programa = textwrap.dedent('''
+            import sys
+            import time
+            from pathlib import Path
+            from unittest.mock import Mock
+            from tests.test_mercado_datos import C, CorridaTests, preparar
+
+            parches = CorridaTests()
+            correr, _, _ = preparar(Path(sys.argv[1]), parches)
+            if sys.argv[2] == 'sin_flock':
+                C.fcntl = None
+            # Los pagos estaban hechos con ventas viejas: no deben conservar esa marca.
+            estado = Path(sys.argv[1]) / 'clientes/ejemplo/.run/mercado_datos_estado.json'
+            C.ml.guardar_json(estado, {'mercadopago': '2026-01-15'})
+            C.ml.guardar_json(Path(sys.argv[1]) / 'control.json', {
+                'corrida': 'anterior', 'fuentes': {'mercadolibre': {'ok': False, 'motivo': 'error viejo'}}})
+            # Mercado Libre termina; Mercado Pago se queda dormido sin escribir su CSV.
+            C.mp.bajar = Mock(side_effect=lambda *args: time.sleep(60))
+            sys.exit(correr('--solo-pendientes', '--tope-minutos', '0.02'))
+        ''')
+        for modo in ('normal', 'sin_flock'):
+            with self.subTest(modo=modo), tempfile.TemporaryDirectory() as temporal:
+                carpeta = Path(temporal)
+                anterior = carpeta / 'mp_movimientos.csv'
+                anterior.write_bytes(b'CSV anterior inventado\n')
+                resultado = subprocess.run(
+                    [sys.executable, '-c', programa, temporal, modo],
+                    cwd=Path(__file__).resolve().parents[1], capture_output=True,
+                    text=True, encoding='utf-8', timeout=15,
+                    env=dict(os.environ, PYTHONIOENCODING='utf-8'))
+                assert resultado.returncode == 1, resultado.stderr
+                assert 'tope de 0.02 minutos' in resultado.stderr
+                assert 'Fuente o paso en curso: mercadopago.' in resultado.stderr
+                estado = carpeta / 'clientes/ejemplo/.run/mercado_datos_estado.json'
+                assert json.loads(estado.read_text()) == {'mercadolibre': '2026-01-15'}
+                control = json.loads((carpeta / 'control.json').read_text())
+                assert control['corrida'] != 'anterior'
+                assert control['fuentes']['mercadolibre']['ok']
+                assert control['fuentes']['mercadolibre']['motivo'] == ''
+                assert control['fuentes']['mercadolibre']['actualizado'] == '2026-01-15 23:30'
+                assert (carpeta / 'ml_ventas.csv').exists()
+                assert anterior.read_bytes() == b'CSV anterior inventado\n'
+                correr, _, _ = preparar(carpeta, self)
+                with C.candado('ejemplo', True) as tomado:
+                    assert tomado
+                # La siguiente diaria retoma lo pendiente sin repetir lo ya terminado.
+                assert correr('--solo-pendientes') == 0
+                C.ml.bajar.assert_not_called()
+                C.mp.bajar.assert_called_once()
+
+    def test_corte_real_conserva_error_de_fuente_terminada(self):
+        programa = textwrap.dedent('''
+            import sys
+            import time
+            from pathlib import Path
+            from unittest.mock import Mock
+            from tests.test_mercado_datos import C, CorridaTests, preparar
+
+            correr, _, control = preparar(Path(sys.argv[1]), CorridaTests())
+            C.ml.guardar_json(control, {'fuentes': {'mercadolibre': {
+                'ok': True, 'actualizado': 'fecha vieja', 'motivo': ''}}})
+            C.ml.bajar.side_effect = C.ml.ErrorDatos('fallo inventado')
+            C.mp.bajar = Mock(side_effect=lambda *args: time.sleep(60))
+            sys.exit(correr('--tope-minutos', '0.02'))
+        ''')
+        resultado = subprocess.run(
+            [sys.executable, '-c', programa, str(self.tmp_path)],
+            cwd=Path(__file__).resolve().parents[1], capture_output=True,
+            text=True, encoding='utf-8', timeout=15,
+            env=dict(os.environ, PYTHONIOENCODING='utf-8'))
+        assert resultado.returncode == 1, resultado.stderr
+        assert 'Fuente o paso en curso: mercadopago.' in resultado.stderr
+        resumen = json.loads(self.corrida[2].read_text())['fuentes']['mercadolibre']
+        assert not resumen['ok']
+        assert resumen['motivo'] == 'fallo inventado'
+        assert 'actualizado' not in resumen
+
+    def test_falla_guardado_parcial_no_frena_y_final_define_salida(self):
+        correr, _, control = self.corrida
+        guardar = C.ml.guardar_json
+        for falla_final in (False, True):
+            with self.subTest(falla_final=falla_final):
+                guardados = []
+
+                def guardar_con_falla(ruta, datos):
+                    if ruta == control:
+                        guardados.append(set(datos['fuentes']))
+                        if falla_final or len(guardados) == 1:
+                            raise OSError('fallo inventado')
+                    guardar(ruta, datos)
+
+                C.mp.bajar.reset_mock()
+                with patch.object(C.ml, 'guardar_json', side_effect=guardar_con_falla), \
+                        contextlib.redirect_stderr(io.StringIO()) as errores:
+                    assert correr() == int(falla_final)
+                C.mp.bajar.assert_called_once()
+                assert len(guardados) == 7  # Seis fuentes habilitadas y el guardado final.
+                assert 'después de la fuente' in errores.getvalue()
+                assert ('revisar la carpeta de salida' in errores.getvalue()) == falla_final
+                if not falla_final:
+                    assert json.loads(control.read_text())['fuentes']['mercadopago']['ok']
+
+    def test_solo_ml_invalida_mp_en_el_mismo_guardado_y_rapida_no(self):
+        correr, estado, _ = self.corrida
+        guardar = C.ml.guardar_json
+        for rapida in (False, True):
+            with self.subTest(rapida=rapida):
+                guardar(estado, {'mercadopago': '2026-01-15'})
+                guardados = []
+
+                def registrar(ruta, datos):
+                    if ruta == estado:
+                        guardados.append(dict(datos))
+                    guardar(ruta, datos)
+
+                with patch.object(C.ml, 'guardar_json', side_effect=registrar):
+                    assert correr('--solo', 'mercadolibre', *(['--rapida'] if rapida else [])) == 0
+                if rapida:
+                    assert guardados == []
+                    assert json.loads(estado.read_text()) == {'mercadopago': '2026-01-15'}
+                else:
+                    assert guardados == [{'mercadolibre': '2026-01-15'}]
+                    assert correr('--solo', 'mercadopago', '--solo-pendientes') == 0
+        C.mp.bajar.assert_called_once()
 
     def test_aviso_drive_se_guarda_y_se_borra_aun_sin_pendientes(self):
         correr, _, control = self.corrida
@@ -292,6 +456,19 @@ class CorridaTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class AvisoCorteTests(unittest.TestCase):
+    def test_el_aviso_llega_al_log_aunque_stderr_este_tapado(self):
+        # El llavero se lee con stderr tapado: si se cuelga ahí, el corte igual tiene que quedar en el log.
+        log = io.StringIO()
+        with contextlib.redirect_stderr(log):
+            vigilante = C.Vigilante(30)
+            vigilante.fuente = 'fuente inventada'
+            with contextlib.redirect_stderr(io.StringIO()), patch.object(C.os, '_exit') as salir:
+                vigilante.cortar()
+        salir.assert_called_once_with(1)
+        assert 'fuente inventada' in log.getvalue()
 
 
 class DriveTests(unittest.TestCase):
