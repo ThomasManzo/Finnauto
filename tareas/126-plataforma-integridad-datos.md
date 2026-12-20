@@ -206,7 +206,7 @@ Codex las empezó y se quedó sin cupo; las terminó Claude desde ese punto.
 
 ## Revisión
 
-**Claude (19/12/2026): aprobada, falta el control final de Astra.**
+**Claude y Astra (19/12/2026): aprobada. Falta el OK de Thomas para mergear y subir.**
 
 - `check`, `makemigrations --check` y las 64 pruebas, corridas por mí sobre Postgres.
 - Copia nueva de la base: misma cantidad de filas al migrar; 15 unidades `ok` en dos importaciones seguidas, sin bajas ni rechazos, y la segunda sin ningún cambio. Las fuentes de Drive quedaron iguales.
@@ -228,3 +228,5 @@ Quedan anotadas, sin frenar el merge:
 
 - `TRUNCATE` por SQL saltea la protección del historial. Se cierra en el servidor, con un usuario de aplicación sin ese permiso.
 - Una celda rota arriba de un rango hace fallar también ese rango. Queda en rojo y se conserva lo anterior.
+
+**Control final de Astra (19/12/2026): se puede mergear.** Los cuatro arreglos están bien y cubiertos por pruebas, sin fallas nuevas. Las dos mejoras anotadas no frenan.
