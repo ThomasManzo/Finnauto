@@ -98,6 +98,11 @@ class Corrida(DatoCliente):
     mensaje = models.TextField(blank=True)
     es_control = models.BooleanField(default=False)
     detalle_control = models.JSONField(default=dict, blank=True)
+    original = models.ForeignKey("Original", null=True, on_delete=models.PROTECT)
+    bajas = models.PositiveIntegerField(default=0)
+    posteriores = models.PositiveIntegerField(default=0)
+    parametros = models.JSONField(default=dict)
+    vinculos_cliente = ("original",)
 
     class Meta:
         constraints = [
@@ -109,7 +114,105 @@ class Corrida(DatoCliente):
         ]
 
 
-class DatoCuenta(DatoCliente):
+class InmutableQuerySet(models.QuerySet):
+    def bulk_create(self, objs, batch_size=None, ignore_conflicts=False, update_conflicts=False,
+                    update_fields=None, unique_fields=None):
+        if update_conflicts:
+            raise ValidationError("Este registro se conserva sin cambios.")
+        return super().bulk_create(objs, batch_size=batch_size, ignore_conflicts=ignore_conflicts,
+                                   update_fields=update_fields, unique_fields=unique_fields)
+
+    def update(self, **kwargs):
+        raise ValidationError("Este registro se conserva sin cambios.")
+
+    def delete(self):
+        raise ValidationError("Este registro se conserva sin cambios.")
+
+    def bulk_update(self, *args, **kwargs):
+        raise ValidationError("Este registro se conserva sin cambios.")
+
+
+class Inmutable(DatoCliente):
+    cliente = models.ForeignKey(Cliente, on_delete=models.PROTECT)
+    objects = InmutableQuerySet.as_manager()
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding or (self.pk is not None and type(self).objects.filter(pk=self.pk).exists()):
+            raise ValidationError("Este registro se conserva sin cambios.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Este registro se conserva sin cambios.")
+
+
+class Original(Inmutable):
+    fuente = models.CharField(max_length=100)
+    sha256 = models.CharField(max_length=64)
+    tamano = models.PositiveBigIntegerField()
+    contenido = models.BinaryField()
+    primera_vez = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("cliente", "fuente", "sha256"), name="original_contenido"),
+            models.UniqueConstraint(fields=("cliente", "id"), name="original_cliente_id"),
+        ]
+
+
+class Cambio(Inmutable):
+    corrida = models.ForeignKey(Corrida, on_delete=models.PROTECT)
+    tipo = models.CharField(max_length=50)
+    registro = models.PositiveBigIntegerField()
+    accion = models.CharField(max_length=20)
+    antes = models.JSONField()
+    despues = models.JSONField()
+    momento = models.DateTimeField(auto_now_add=True)
+    vinculos_cliente = ("corrida",)
+
+    def validar_vinculos(self):
+        super().validar_vinculos()
+        from django.apps import apps
+        permitidos = {'movimiento', 'saldodiario', 'venta', 'publicidaddiaria',
+                      'liberacion', 'flexmensual', 'publicidadmensual', 'cotizacion'}
+        if self.tipo not in permitidos or not apps.get_model('datos', self.tipo).todos.filter(
+                pk=self.registro, cliente_id=self.cliente_id).exists():
+            raise ValidationError("El registro del historial no pertenece a este cliente.")
+
+
+class Vigentes(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(baja_en__isnull=True)
+
+
+class Importado(DatoCliente):
+    baja_en = models.DateTimeField(null=True, blank=True)
+    corrida_alta = models.ForeignKey(Corrida, null=True, on_delete=models.PROTECT, related_name="+")
+    corrida_cambio = models.ForeignKey(Corrida, null=True, on_delete=models.PROTECT, related_name="+")
+    corrida_baja = models.ForeignKey(Corrida, null=True, on_delete=models.PROTECT, related_name="+")
+    base_identidad = models.TextField(blank=True)
+    objects = Vigentes()
+    todos = models.Manager()
+
+    class Meta:
+        abstract = True
+        base_manager_name = "todos"
+
+    def validar_vinculos(self):
+        super().validar_vinculos()
+        for campo in ("corrida_alta", "corrida_cambio", "corrida_baja"):
+            if getattr(self, campo + "_id") and getattr(self, campo).cliente_id != self.cliente_id:
+                raise ValidationError("La corrida pertenece a otro cliente.")
+
+
+class ItemsVigentes(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(venta__baja_en__isnull=True)
+
+
+class DatoCuenta(Importado):
     cuenta = models.ForeignKey(Cuenta, on_delete=models.CASCADE)
     fuente = models.CharField(max_length=100)
     fecha = models.DateField()
@@ -159,7 +262,7 @@ class SaldoDiario(DatoCuenta):
         )]
 
 
-class Venta(DatoCliente):
+class Venta(Importado):
     class Canal(models.TextChoices):
         ML = "mercadolibre", "Mercado Libre"
         TN = "tiendanube", "Tiendanube"
@@ -196,6 +299,8 @@ class Venta(DatoCliente):
 
 
 class VentaItem(DatoCliente):
+    objects = ItemsVigentes()
+    todos = models.Manager()
     venta = models.ForeignKey(Venta, on_delete=models.CASCADE, related_name="items")
     posicion = models.PositiveIntegerField()
     sku = models.TextField(blank=True)
@@ -211,7 +316,7 @@ class VentaItem(DatoCliente):
         )]
 
 
-class PublicidadDiaria(DatoCliente):
+class PublicidadDiaria(Importado):
     fuente = models.CharField(max_length=100)
     tienda = models.SlugField()
     fecha = models.DateField()
@@ -238,7 +343,7 @@ class ParametroCliente(DatoCliente):
         )]
 
 
-class FlexMensual(DatoCliente):
+class FlexMensual(Importado):
     clave = models.CharField(max_length=64)
     periodo = models.DateField()
     proveedor = models.TextField()
@@ -251,7 +356,7 @@ class FlexMensual(DatoCliente):
         constraints = [models.UniqueConstraint(fields=("cliente", "clave"), name="flex_cliente_clave")]
 
 
-class PublicidadMensual(DatoCliente):
+class PublicidadMensual(Importado):
     clave = models.CharField(max_length=64)
     periodo = models.DateField()
     plataforma = models.TextField()
@@ -263,7 +368,7 @@ class PublicidadMensual(DatoCliente):
         constraints = [models.UniqueConstraint(fields=("cliente", "clave"), name="publicidad_mes_cliente_clave")]
 
 
-class Cotizacion(models.Model):
+class Cotizacion(Importado):
     class Tipo(models.TextChoices):
         OFICIAL = "oficial", "Oficial"
         MEP = "mep", "MEP"
@@ -280,7 +385,7 @@ class Cotizacion(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(
-            fields=("origen", "fecha", "tipo", "moneda_base", "moneda"), name="cotizacion_clave",
+            fields=("cliente", "origen", "fecha", "tipo", "moneda_base", "moneda"), name="cotizacion_clave",
         )]
 
 

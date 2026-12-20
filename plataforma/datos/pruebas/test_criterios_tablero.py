@@ -263,14 +263,14 @@ class CriteriosTableroPrueba(TestCase):
             self.assertEqual(archivo.read_bytes(), original)
             self.comando("importar_cargas", cliente=otro, archivo=archivo)
         for modelo in (Venta, FlexMensual, PublicidadMensual):
-            self.assertEqual(modelo.objects.filter(cliente=self.cliente).count(), 1)
-            self.assertEqual(modelo.objects.filter(cliente=otro).count(), 1)
+            self.assertEqual(modelo.objects.filter(cliente=self.cliente).count(), 0 if modelo is Venta else 1)
+            self.assertEqual(modelo.objects.filter(cliente=otro).count(), 0 if modelo is Venta else 1)
         self.assertEqual(Corrida.objects.filter(cliente=self.cliente).count(), 6)
         usuario = get_user_model().objects.create_user(username="operador")
         Membresia.objects.create(cliente=otro, usuario=usuario, rol=Membresia.Rol.OPERATIVO)
         for modelo in (Venta, FlexMensual, PublicidadMensual, Corrida):
             acceso = para_usuario(usuario)
-            self.assertEqual({r["cliente_id"] for r in acceso.consultar(modelo)}, {otro.pk})
+            self.assertEqual({r["cliente_id"] for r in acceso.consultar(modelo)}, set() if modelo is Venta else {otro.pk})
             self.assertEqual(acceso.consultar(modelo, cliente_id=self.cliente.pk), [])
         sin_cargas = Cliente.objects.create(codigo="sin-cargas", nombre="Sin cargas")
         self.assertEqual(self.valores(self.resumen(sin_cargas), "mostrador_neto", "flex", "publicidad_planilla_ml"),
@@ -304,24 +304,18 @@ class CriteriosTableroPrueba(TestCase):
                 call_command(
                     "importar_cargas", *opciones, cliente=self.cliente.codigo, archivo=archivo, stdout=salida,
                 )
-            self.assertIn("Mostrador_historico #1 [parcial] 2 leídas, 1 nuevas", primera.getvalue())
-            self.assertIn("Filas inválidas en el Excel: 6", primera.getvalue())
-            self.assertIn("Mostrador_historico #2 [parcial] 3 leídas, 1 nuevas, 0 actualizadas, 1 repetidas",
-                          primera.getvalue())
-            self.assertIn("Falta la solapa del rango.", primera.getvalue())
-            self.assertIn("Indicá un rango de 24 columnas", primera.getvalue())
-            self.assertIn("Mostrador_historico #1 [parcial] 2 leídas, 0 nuevas, 0 actualizadas, 1 repetidas",
-                          segunda.getvalue())
-            self.assertIn("Mostrador_historico #2 [parcial] 3 leídas, 0 nuevas, 0 actualizadas, 2 repetidas",
-                          segunda.getvalue())
+            for salida in (primera, segunda):
+                self.assertIn("[fallo] 2 leídas, 0 nuevas", salida.getvalue())
+                self.assertIn("[fallo] 3 leídas, 0 nuevas", salida.getvalue())
+                self.assertIn("Filas inválidas en el Excel: 6", salida.getvalue())
+                self.assertIn("Falta la solapa del rango.", salida.getvalue())
+                self.assertIn("Indicá un rango de 24 columnas", salida.getvalue())
 
         ventas = Venta.objects.filter(cliente=self.cliente)
         self.assertEqual(set(ventas.values_list("canal", flat=True)), {Venta.Canal.MOSTRADOR})
-        self.assertEqual(ventas.values("id_externo").distinct().count(), 3)
+        self.assertEqual(ventas.values("id_externo").distinct().count(), 1)
         self.assertEqual(list(ventas.order_by("bruto").values_list("fuente", "bruto", "neto_cobrado")), [
-            ("Mostrador_historico", Decimal(10), Decimal(8)),
-            ("Mostrador_historico", Decimal(20), Decimal(16)),
             ("Ventas_mostrador", Decimal(30), Decimal(25)),
         ])
         self.assertEqual(self.valores(self.resumen(), "venta_bruta", "venta_sin_canceladas_ni_devueltas",
-                                      "neto_cobrado_total"), ["60.00", "60.00", "49.00"])
+                                      "neto_cobrado_total"), ["30.00", "30.00", "25.00"])

@@ -120,10 +120,10 @@ class ImportacionPrueba(TestCase):
         self.assertIn("Falta el archivo", salida)
         self.assertNotIn("texto privado ficticio", salida)
         corrida = Corrida.objects.get(fuente="galicia_movimientos.csv")
-        self.assertEqual((corrida.estado, corrida.leidas, corrida.nuevas, corrida.rechazadas), ("parcial", 5, 4, 1))
+        self.assertEqual((corrida.estado, corrida.leidas, corrida.nuevas, corrida.rechazadas), ("fallo", 5, 0, 1))
         montos = list(Movimiento.objects.filter(corrida=corrida).order_by("monto").values_list("monto", flat=True))
         self.assertTrue(all(isinstance(monto, Decimal) for monto in montos))
-        self.assertEqual(montos, list(map(Decimal, ("-1234.50", "-1234.50", "0.00", "44.50"))))
+        self.assertEqual(montos, [])
         self.assertIsNone(SaldoDiario.objects.get(fecha="2026-11-28").a_liberar)
 
     def test_control_conserva_solo_el_mas_reciente_por_fuente(self):
@@ -144,7 +144,8 @@ class ImportacionPrueba(TestCase):
             lambda filas: filas[1].update(monto_neto="4.25", fecha_liberacion="2026-12-06 13:00"),
         )
         self.importar()
-        posterior = Movimiento.objects.get(pk=anterior.pk)
+        self.assertIsNotNone(Movimiento.todos.get(pk=anterior.pk).baja_en)
+        posterior = Movimiento.objects.get(fuente="mp_movimientos.csv", monto=Decimal("4.25"))
         self.assertEqual(posterior.monto, Decimal("4.25"))
         self.assertNotEqual(posterior.corrida_id, anterior.corrida_id)
         self.assertEqual(Movimiento.objects.filter(fuente="mp_movimientos.csv").count(), 4)
@@ -241,7 +242,7 @@ class SeparacionPrueba(TestCase):
         )
         with self.assertRaises(ValidationError):
             movimiento.save()
-        with self.assertRaises(ValidationError):
+        with self.assertRaises(PermissionDenied):
             para_usuario(self.usuario).guardar(movimiento)
         with self.assertRaises(IntegrityError), transaction.atomic():
             Movimiento.objects.bulk_create([movimiento])

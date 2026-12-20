@@ -1,21 +1,26 @@
 """Copia las cargas del resumen desde una descarga de Excel."""
 from collections import Counter
+from io import BytesIO
+from pathlib import Path
+from datos.integridad import original, pendientes, publicar
 from datetime import date, datetime
 from decimal import InvalidOperation
 from functools import partial
-from xml.etree.ElementTree import ParseError
-from zipfile import BadZipFile
 
-from django.db import DataError, IntegrityError, transaction
+from django.core.exceptions import ValidationError
+from django.db import (DataError, IntegrityError, InterfaceError, InternalError, OperationalError,
+                       ProgrammingError, transaction)
 from django.utils import timezone
 from openpyxl import load_workbook
 from openpyxl.utils.cell import range_boundaries
-from openpyxl.utils.exceptions import InvalidFileException
 
 from datos.adaptadores.csv_ecommerce import (
     FilaInvalida, clave_con_aparicion, entero, guardar_fila, huella, instante, monto, requerido,
 )
 from datos.models import Cliente, Corrida, FlexMensual, Moneda, PublicidadMensual, Venta
+
+# Si falla la base, se corta todo y se reintenta. No es un problema del Excel.
+FALLAS_BASE = (OperationalError, InterfaceError, InternalError, ProgrammingError)
 
 
 def texto(valor):
@@ -67,6 +72,7 @@ def mostrador(cliente, fila, apariciones, numero, *, origen_rango=None):
     return guardar_fila(Venta, dict(
         cliente=cliente, fuente=fuente, tienda="mostrador", id_externo=clave,
     ), dict(
+        base_identidad=huella(origen, texto(fila.get("sku"))) if origen_rango is None else clave,
         fecha=fecha, estado=estado, moneda=Moneda.ARS, canal=Venta.Canal.MOSTRADOR,
         bruto=bruto, total=total, neto_cobrado=total, forma_entrega=forma,
     ))[0]
@@ -118,13 +124,17 @@ def importar_solapa(cliente, libro, nombre, guardar, formatos):
     if nombre not in libro:
         raise FilaInvalida("Falta la solapa.")
     filas = enumerate(libro[nombre].values, 1)
+    hay_contenido = False
     for _ in range(2):
         _, fila = next(filas, (None, ()))
+        hay_contenido |= any(valor not in (None, "") for valor in fila)
         campos = [texto(valor).casefold() for valor in fila]
         nombres = [campo for campo in campos if campo]
         if len(nombres) == len(set(nombres)) and any(formato <= set(nombres) for formato in formatos):
             break
     else:
+        if not hay_contenido and not any(v not in (None, "") for _, fila in filas for v in fila):
+            return Counter(), []
         raise FilaInvalida("Falta un encabezado válido.")
     return importar_filas(cliente, filas, campos, guardar)
 
@@ -161,10 +171,10 @@ def importar_filas(cliente, filas, campos, guardar):
             continue
         totales["leidas"] += 1
         try:
-            with transaction.atomic():
-                datos = {campo: valor for campo, valor in zip(campos, valores) if campo}
-                estado = guardar(cliente, datos, apariciones, numero)
-        except (ValueError, TypeError, KeyError, InvalidOperation, DataError, IntegrityError, OverflowError):
+            # Acá la fila solo se interpreta. La base se toca después, con la unidad completa.
+            datos = {campo: valor for campo, valor in zip(campos, valores) if campo}
+            estado = guardar(cliente, datos, apariciones, numero)
+        except (ValueError, TypeError, KeyError, IndexError, ValidationError, InvalidOperation, DataError, IntegrityError, OverflowError):
             totales["rechazadas"] += 1
             if len(muestras) < 8:
                 muestras.append(str(numero))
@@ -173,51 +183,86 @@ def importar_filas(cliente, filas, campos, guardar):
     return totales, muestras
 
 
+def identidad_rango(referencia):
+    nombre, _, rango = referencia.rpartition('!')
+    if nombre.startswith("'") and nombre.endswith("'"):
+        nombre = nombre[1:-1].replace("''", "'")
+    try:
+        return huella(nombre, *range_boundaries(rango))[:24]
+    except ValueError:
+        return huella(referencia)[:24]
+
+
+def claves_rango(referencia):
+    nombre, _, rango = referencia.rpartition('!')
+    if nombre.startswith("'") and nombre.endswith("'"):
+        nombre = nombre[1:-1].replace("''", "'")
+    izquierda, arriba, derecha, abajo = range_boundaries(rango)
+    return [f"historico-{huella(nombre, izquierda, fila)}" for fila in range(arriba, abajo + 1)]
+
+
 @transaction.atomic
-def importar_cargas(cliente, archivo, rangos_mostrador=()):
-    # Como con los CSV, dos cargas del mismo cliente esperan su turno.
+def importar_cargas(cliente, archivo, rangos_mostrador=(), confirmar=()):
     cliente = Cliente.objects.select_for_update().get(pk=cliente.pk)
     inicio = timezone.now()
+    copia = None
     try:
-        # También se admite una copia con otro nombre. La corrida identifica la solapa, no la ruta.
-        libro = load_workbook(archivo, read_only=True, data_only=True)
-    except (OSError, BadZipFile, InvalidFileException, ParseError, ValueError, KeyError):
+        contenido = Path(archivo).read_bytes()
+        copia = original(cliente, 'cargas.xlsx', contenido)
+        libro = load_workbook(BytesIO(contenido), read_only=True, data_only=True)
+    except FALLAS_BASE:
+        raise
+    except Exception:  # Un Excel roto puede fallar de muchas formas: el original ya quedó guardado.
         libro = None
-
+    cargas = [(nombre, partial(importar_solapa, nombre=nombre, guardar=guardar, formatos=formatos), None)
+              for nombre, (guardar, formatos) in SOLAPAS.items()]
+    cargas.extend((f'Mostrador_historico {identidad_rango(ref)}', partial(importar_rango, referencia=ref), ref)
+                  for ref in rangos_mostrador)
     corridas = []
-    cargas = [
-        (nombre, partial(importar_solapa, nombre=nombre, guardar=guardar, formatos=formatos))
-        for nombre, (guardar, formatos) in SOLAPAS.items()
-    ]
-    cargas.extend(
-        (f"Mostrador_historico #{numero}", partial(importar_rango, referencia=referencia))
-        for numero, referencia in enumerate(rangos_mostrador, 1)
-    )
+    # Todos los frenos miran la misma foto, aun cuando los rangos se pisan.
+    inicial = list(Venta.todos.filter(cliente=cliente, fuente='Mostrador_historico'))
     try:
-        for nombre, cargar in cargas:
-            totales = Counter()
-            estado = Corrida.Estado.FALLO
-            if libro is None:
-                mensaje = "No se pudo abrir el Excel."
-            else:
-                try:
-                    with transaction.atomic():
-                        totales, muestras = cargar(cliente, libro)
-                except FilaInvalida as error:
-                    mensaje = str(error)
-                except (OSError, BadZipFile, ParseError):
-                    mensaje = "No se pudo leer la solapa completa."
-                else:
-                    mensaje = ""
-                    estado = Corrida.Estado.OK
+        for nombre, cargar, referencia in cargas:
+            corrida = Corrida.objects.create(cliente=cliente, fuente=nombre, inicio=inicio, fin=inicio,
+                estado='fallo', original=copia, parametros={'rangos_mostrador': list(rangos_mostrador), 'rango': referencia})
+            totales, mensaje = Counter(), ''
+            filas = []
+            token = pendientes.set(filas)
+            try:
+                with transaction.atomic():
+                    if libro is None:
+                        raise FilaInvalida('No se pudo abrir el Excel.')
+                    totales, muestras = cargar(cliente, libro)
                     if muestras:
-                        mensaje = f"Filas inválidas en el Excel: {', '.join(muestras)} (hasta 8 ejemplos)."
-                        estado = (Corrida.Estado.FALLO if totales["leidas"] == totales["rechazadas"]
-                                  else Corrida.Estado.PARCIAL)
-            corridas.append(Corrida.objects.create(
-                cliente=cliente, fuente=nombre, inicio=inicio, fin=timezone.now(),
-                estado=estado, mensaje=mensaje, **totales,
-            ))
+                        raise FilaInvalida(f"Filas inválidas en el Excel: {', '.join(muestras)} (hasta 8 ejemplos).")
+                    modelo = {'Logistica_flex': FlexMensual, 'Publicidad': PublicidadMensual}.get(nombre, Venta)
+                    existentes = modelo.todos.filter(cliente=cliente)
+                    if modelo is Venta:
+                        existentes = existentes.filter(fuente='Mostrador_historico' if referencia else nombre)
+                    if referencia:
+                        existentes = existentes.filter(id_externo__in=claves_rango(referencia))
+                    if referencia:
+                        claves = set(claves_rango(referencia))
+                        publicar(corrida, filas, [d for d in inicial if d.id_externo in claves],
+                                 excel=True, confirmar=referencia in confirmar, solo_validar=True)
+                    resultado = publicar(corrida, filas, existentes, excel=True,
+                                         confirmar=bool(referencia) or nombre in confirmar)
+                    corrida.parametros['confirmar_bajas'] = (referencia or nombre) in confirmar
+                    totales = Counter(leidas=totales['leidas'], **resultado)
+                    corrida.estado = 'ok'
+            except FALLAS_BASE:
+                raise
+            except Exception as error:  # Una hoja ilegible queda en fallo y no frena a las otras.
+                mensaje = str(error) if isinstance(error, FilaInvalida) or str(error).startswith(('La unidad', 'Las bajas')) else 'No se pudo publicar la unidad completa.'
+                for campo in ('nuevas', 'actualizadas', 'repetidas', 'bajas'):
+                    totales[campo] = 0
+            finally:
+                pendientes.reset(token)
+            for campo, valor in totales.items():
+                setattr(corrida, campo, valor)
+            corrida.fin, corrida.mensaje = timezone.now(), mensaje
+            corrida.save()
+            corridas.append(corrida)
     finally:
         if libro is not None:
             libro.close()

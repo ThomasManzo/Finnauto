@@ -47,7 +47,7 @@ class Command(BaseCommand):
         resumen_ventas(agregar, cliente, inicio, fin, primero)
         resumen_publicidad(agregar, cliente, primero, siguiente)
         resumen_caja(agregar, cliente, primero, siguiente)
-        dolar = Cotizacion.objects.filter(
+        dolar = Cotizacion.objects.filter(cliente=cliente,
             tipo=Cotizacion.Tipo.OFICIAL, moneda_base=Moneda.USD, moneda=Moneda.ARS,
             fecha__gte=primero, fecha__lt=siguiente,
         ).order_by("-fecha", "origen", "pk").first()

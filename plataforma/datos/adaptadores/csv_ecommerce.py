@@ -10,6 +10,8 @@ from django.core.exceptions import ValidationError
 from django.db import DataError, IntegrityError, transaction
 from django.utils import timezone
 
+from datos.integridad import ArchivoMemoria, original, pendientes, publicar
+
 from datos.models import (
     Corrida, Cotizacion, Cuenta, Liberacion, Moneda, Movimiento,
     PublicidadDiaria, SaldoDiario, Venta, VentaItem,
@@ -102,7 +104,10 @@ def huella(*partes):
     return hashlib.sha256(json.dumps(partes, ensure_ascii=False, default=str).encode()).hexdigest()
 
 
-def guardar_fila(modelo, clave, valores):
+def guardar_fila(modelo, clave, valores, items=None):
+    if pendientes.get() is not None and modelo is not Corrida:
+        pendientes.get().append([modelo, clave, valores, items, 1])
+        return "nuevas", modelo(**clave, **valores)
     dato, nuevo = modelo.objects.get_or_create(**clave, defaults=valores)
     if nuevo:
         return "nuevas", dato
@@ -114,10 +119,25 @@ def guardar_fila(modelo, clave, valores):
     return "repetidas", dato
 
 
+COLUMNAS = {
+    'ml_ventas.csv': set(IMPORTE_ML.values()) | set('id_venta id_pack fecha_venta estado provincia_comprador forma_entrega id_pago_mp sku titulo unidades precio_unitario id_publicacion'.split()),
+    'tn_ordenes.csv': set(IMPORTE_TN.values()) | set('numero_orden fecha estado_pago neto_cobrado fecha_acreditacion sku producto cantidad precio'.split()),
+    'ml_publicidad.csv': set('fecha id_publicacion costo clics ventas_por_anuncio'.split()),
+    'mp_movimientos.csv': set('id_origen tipo_transaccion monto_neto fecha_transaccion fecha_liquidacion fecha_liberacion id_venta_ml'.split()),
+    'mp_liberaciones.csv': set('fecha id descripcion credito debito saldo medio unidad'.split()),
+    'mp_saldo.csv': set('fecha disponible a_liberar'.split()),
+    'galicia_movimientos.csv': set('fecha concepto referencia importe saldo tipo'.split()),
+    'galicia_saldo.csv': {'fecha', 'saldo'},
+    'dolar.csv': set('fecha compra venta fuente'.split()),
+    'dolar_tipos.csv': set('fecha tipo compra venta fuente'.split()),
+}
+
+
 def leer_csv(archivo):
     with archivo.open(encoding="utf-8-sig", newline="") as entrada:
         lector = csv.DictReader(entrada, strict=True)
-        if not lector.fieldnames or len(set(lector.fieldnames)) != len(lector.fieldnames):
+        if (not lector.fieldnames or len(set(lector.fieldnames)) != len(lector.fieldnames)
+                or not COLUMNAS[archivo.name] <= set(lector.fieldnames)):
             raise csv.Error("Falta un encabezado válido.")
         return list(enumerate(lector, 2))
 
@@ -126,7 +146,9 @@ def grupos_venta(filas, es_ml):
     grupos = {}
     for numero, fila in filas:
         campo = "id_venta" if es_ml else "numero_orden"
-        clave = (fila.get("id_pack") or fila.get(campo)) if es_ml else fila.get(campo)
+        # Sin los espacios de los costados: "001" y " 001 " son la misma venta.
+        propio, paquete = (fila.get(campo) or "").strip(), (fila.get("id_pack") or "").strip()
+        clave = (paquete or propio) if es_ml else propio
         # Una fila sin ningún identificador recibe su propio rechazo.
         grupos.setdefault(clave or numero, []).append((numero, fila))
     return grupos.values()
@@ -147,7 +169,7 @@ def guardar_venta(cliente, fuente, filas):
     valores["canal"] = canal
     if es_ml:
         id_venta = requerido(primera["id_venta"])
-        clave = primera["id_pack"] or id_venta
+        clave = primera["id_pack"].strip() or id_venta
         valores.update(
             fecha=instante(primera["fecha_venta"]), estado=requerido(primera["estado"]),
             provincia=primera["provincia_comprador"], forma_entrega=primera["forma_entrega"],
@@ -162,14 +184,10 @@ def guardar_venta(cliente, fuente, filas):
             acreditado_en=instante(primera["fecha_acreditacion"]) if primera["fecha_acreditacion"] else None,
         )
         sku, titulo, unidades, precio = "sku", "producto", "cantidad", "precio"
-    estado, venta = guardar_fila(Venta, {
-        "cliente": cliente, "fuente": fuente, "tienda": tienda, "id_externo": clave,
-    }, valores)
-
     # En ML la cabecera del paquete no es un producto. Validamos los ítems
     # dentro de la misma transacción, incluso si la cabecera ya quedó guardada.
     detalle = filas
-    if es_ml and primera["id_pack"] and not any(primera[c] for c in (sku, titulo, unidades, precio, "id_publicacion")):
+    if es_ml and primera["id_pack"].strip() and not any(primera[c] for c in (sku, titulo, unidades, precio, "id_publicacion")):
         detalle = filas[1:]
     if not detalle:
         raise FilaInvalida("La venta no trae productos.")
@@ -184,13 +202,9 @@ def guardar_venta(cliente, fuente, filas):
             posicion=posicion, sku=fila[sku], titulo=fila[titulo], unidades=cantidad,
             precio_unitario=monto(fila[precio]), moneda=ARS,
         ))
-    anteriores = list(venta.items.order_by("posicion").values(*items[0]))
-    if anteriores != items:
-        venta.items.all().delete()
-        VentaItem.objects.bulk_create(VentaItem(cliente=cliente, venta=venta, **item) for item in items)
-        if estado == "repetidas":
-            estado = "actualizadas"
-    return estado
+    return guardar_fila(Venta, {
+        "cliente": cliente, "fuente": fuente, "tienda": tienda, "id_externo": clave,
+    }, valores, items)[0]
 
 
 def cuenta_origen(cliente, fuente):
@@ -224,8 +238,8 @@ def movimiento_galicia(fila, clave, corrida, apariciones, numero):
 
 
 def movimiento_mp(fila, clave, corrida, apariciones):
-    externo, tipo = requerido(fila["id_origen"]), requerido(fila["tipo_transaccion"])
-    momento = instante(fila["fecha_transaccion"])
+    externo, tipo = fila["id_origen"].strip(), fila["tipo_transaccion"].strip()
+    momento = instante(fila["fecha_transaccion"] or fila["fecha_liquidacion"])
     zona = timezone.get_default_timezone()
     liquidacion = instante(fila["fecha_liquidacion"]) if fila["fecha_liquidacion"] else None
     liberacion = instante(fila["fecha_liberacion"]) if fila["fecha_liberacion"] else None
@@ -243,9 +257,6 @@ def movimiento_mp(fila, clave, corrida, apariciones):
 def guardar_movimiento(clave, valores, corrida):
     # La fecha puede corregirse en MP. La corrida cambia solo si cambió el dato.
     valores["fecha"] = clave.pop("fecha")
-    anterior = Movimiento.objects.filter(**clave).first()
-    if anterior and all(getattr(anterior, campo) == valor for campo, valor in valores.items()):
-        return "repetidas"
     return guardar_fila(Movimiento, clave, {**valores, "corrida": corrida})[0]
 
 
@@ -265,7 +276,7 @@ def guardar_otra_fila(cliente, fuente, fila, corrida, cuenta, apariciones, numer
         if tipo not in Cotizacion.Tipo.values:
             raise FilaInvalida("Tipo de dólar desconocido.")
         return guardar_fila(Cotizacion, dict(
-            origen=fuente, fecha=date.fromisoformat(fila["fecha"]), tipo=tipo,
+            cliente=cliente, origen=fuente, fecha=date.fromisoformat(fila["fecha"]), tipo=tipo,
             moneda=ARS, moneda_base=Moneda.USD,
         ), dict(
             compra=monto(fila["compra"], 4), venta=monto(fila["venta"], 4), fuente=requerido(fila["fuente"]),
@@ -276,7 +287,7 @@ def guardar_otra_fila(cliente, fuente, fila, corrida, cuenta, apariciones, numer
         return movimiento_mp(fila, clave, corrida, apariciones)
     if fuente == "mp_liberaciones.csv":
         momento = instante(fila["fecha"])
-        externo, descripcion = requerido(fila["id"]), requerido(fila["descripcion"])
+        externo, descripcion = fila["id"].strip(), requerido(fila["descripcion"])
         valores = dict(
             fecha=timezone.localdate(momento, timezone.get_default_timezone()),
             instante=momento, id_externo=externo,
@@ -298,7 +309,7 @@ def guardar_otra_fila(cliente, fuente, fila, corrida, cuenta, apariciones, numer
     })[0]
 
 
-def importar_control(cliente, archivo):
+def importar_control(cliente, archivo, copia=None):
     with archivo.open(encoding="utf-8-sig") as entrada:
         control = json.load(entrada)
     fecha_archivo = instante(control["corrida"])
@@ -320,7 +331,7 @@ def importar_control(cliente, archivo):
             cambio, _ = guardar_fila(Corrida, clave, dict(
                 inicio=fecha, fin=fecha, estado=estado, leidas=entero(datos["filas"]),
                 mensaje="Estado informado por Conexiones.",
-                detalle_control=datos,
+                detalle_control=datos, original=copia,
             ))
             totales[cambio] += 1
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
@@ -338,50 +349,93 @@ def importar_filas(cliente, archivo, corrida):
     apariciones = Counter()
     totales = Counter(leidas=len(filas))
     muestras = []
+    claves_vistas = set()
+    duplicadas = []
     for grupo in grupos:
+        inicio_grupo = len(pendientes.get())
         try:
-            with transaction.atomic():
-                registros = [fila for _, fila in grupo]
-                if any(None in fila or None in fila.values() for fila in registros):
-                    raise FilaInvalida("Cantidad de columnas incorrecta.")
-                if es_venta:
-                    estado = guardar_venta(cliente, fuente, registros)
-                else:
-                    estado = guardar_otra_fila(cliente, fuente, registros[0], corrida, cuenta, apariciones, grupo[0][0])
+            registros = [fila for _, fila in grupo]
+            if any(None in fila or None in fila.values() for fila in registros):
+                raise FilaInvalida("Cantidad de columnas incorrecta.")
+            if es_venta:
+                estado = guardar_venta(cliente, fuente, registros)
+            else:
+                estado = guardar_otra_fila(cliente, fuente, registros[0], corrida, cuenta, apariciones, grupo[0][0])
+            modelo, clave, *_ = pendientes.get()[-1]
+            # Donde la clave la arma la plataforma, dos filas iguales son dos filas. En el resto, es un error.
+            if 'clave' not in clave:
+                identidad = tuple(clave.items())
+                if identidad in claves_vistas:
+                    duplicadas.append(str(grupo[0][0]))
+                    raise FilaInvalida('Clave única duplicada.')
+                claves_vistas.add(identidad)
         except (ValueError, KeyError, InvalidOperation, ValidationError, DataError, IntegrityError, OverflowError):
+            del pendientes.get()[inicio_grupo:]
             totales["rechazadas"] += len(grupo)
             if len(muestras) < 8:
                 muestras.append(str(grupo[0][0]))
         else:
+            pendientes.get()[-1][-1] = len(grupo)
             totales[estado] += len(grupo)
     mensaje = ""
     if muestras:
         mensaje = f"Filas o grupos inválidos desde el registro {', '.join(muestras)} (hasta 8 ejemplos)."
+    if duplicadas:
+        mensaje = f"Claves únicas duplicadas: {len(duplicadas)}; registros {', '.join(duplicadas[:8])}."
     return totales, mensaje
 
 
 @transaction.atomic
-def importar_archivo(cliente, archivo):
+def importar_archivo(cliente, archivo, confirmar=False):
     # Dos cargas del mismo cliente esperan su turno para no pisarse la venta y sus productos.
     cliente = type(cliente).objects.select_for_update().get(pk=cliente.pk)
     inicio = timezone.now()
     corrida = Corrida.objects.create(cliente=cliente, fuente=archivo.name, inicio=inicio, fin=inicio, estado="fallo")
+    totales, mensaje = Counter(), ""
+    token = None
     try:
+        contenido = archivo.read_bytes()
+        corrida.original = original(cliente, archivo.name, contenido)
+        memoria = ArchivoMemoria(archivo.name, contenido)
         with transaction.atomic():
             if archivo.name == "control.json":
-                totales, mensaje = importar_control(cliente, archivo)
+                totales, mensaje = importar_control(cliente, memoria, corrida.original)
             else:
-                totales, mensaje = importar_filas(cliente, archivo, corrida)
+                filas = []
+                token = pendientes.set(filas)
+                totales, mensaje = importar_filas(cliente, memoria, corrida)
+                if totales['rechazadas']:
+                    raise FilaInvalida(mensaje)
+                modelo = {
+                    'ml_ventas.csv': Venta, 'tn_ordenes.csv': Venta,
+                    'ml_publicidad.csv': PublicidadDiaria,
+                    'mp_movimientos.csv': Movimiento, 'galicia_movimientos.csv': Movimiento,
+                    'mp_liberaciones.csv': Liberacion, 'mp_saldo.csv': SaldoDiario,
+                    'galicia_saldo.csv': SaldoDiario, 'dolar.csv': Cotizacion, 'dolar_tipos.csv': Cotizacion,
+                }[archivo.name]
+                campo = 'origen' if modelo is Cotizacion else 'fuente'
+                resultado = publicar(corrida, filas, modelo.todos.filter(cliente=cliente, **{campo: archivo.name}), confirmar=confirmar)
+                totales = Counter(leidas=totales['leidas'], **resultado)
     except FileNotFoundError:
-        totales, mensaje = Counter(), "Falta el archivo."
+        mensaje = "Falta el archivo."
         estado = Corrida.Estado.FALLO
-    except (OSError, UnicodeError, csv.Error, ValueError, KeyError, TypeError, AttributeError, OverflowError):
-        totales, mensaje = Counter(), "No se pudo leer el archivo completo o su formato no es válido."
+    except (OSError, UnicodeError, csv.Error, ValueError, KeyError, TypeError, AttributeError, OverflowError,
+            ValidationError, DataError, IntegrityError) as error:
+        mensaje = str(error) if isinstance(error, ValueError) and not isinstance(error, (UnicodeError, json.JSONDecodeError)) else "No se pudo leer o publicar la unidad completa."
+        # Los mensajes de los parsers pueden contener valores privados.
+        if not mensaje.startswith(('Claves únicas duplicadas', 'Filas o grupos', 'La unidad', 'El archivo empieza', 'Las bajas')):
+            mensaje = "No se pudo leer o publicar la unidad completa."
         estado = Corrida.Estado.FALLO
     else:
-        estado = Corrida.Estado.OK
-        if totales["rechazadas"]:
-            estado = Corrida.Estado.FALLO if totales["leidas"] == totales["rechazadas"] else Corrida.Estado.PARCIAL
+        estado = Corrida.Estado.FALLO if totales['rechazadas'] else Corrida.Estado.OK
+    finally:
+        if token is not None:
+            pendientes.reset(token)
+    if estado == Corrida.Estado.OK and corrida.posteriores:
+        mensaje = f"Se conservan {corrida.posteriores} filas posteriores: falta el tramo final del archivo."
+    if estado == Corrida.Estado.FALLO and archivo.name != 'control.json':
+        for campo in ('nuevas', 'actualizadas', 'repetidas', 'bajas'):
+            totales[campo] = 0
     for campo, valor in totales.items():
         setattr(corrida, campo, valor)
     corrida.fin = timezone.now()
