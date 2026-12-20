@@ -1,5 +1,6 @@
 # 119 — Tablero HG: arreglos de pantalla de la revisión de punta a punta
-Estado: consigna (16/12/2026)
+Estado: lista para revisión (17/12/2026)
+Rama: tarea/tablero-hg-arreglos-revision
 
 ## Contexto
 Tablero web de Horizon (Apps Script). Claude revisó todo el tablero el 16/12 (informe:
@@ -46,4 +47,63 @@ sin nombre, stock de un producto, diferencia de resultado de noviembre entre Ren
 
 ## Qué hice
 
+Trabajo terminado en la carpeta `correcciones_124/` indicada por Thomas. Consigna completada en
+el worktree `/Users/thomasmanzo/Documents/finauto-tarea-119`, rama `tarea/tablero-hg-arreglos-revision`.
+Sin commits ni push; no se modificó `main`. No se abrió ni modificó Apps Script ni ninguna planilla.
+
+1. **Simulador → Imprimir:** el paginador entra al bloque de resultados y reparte tarjetas completas
+   entre hojas. Prueba A4 desde Inicio, sin abrir Simulador, en escritorio y teléfono, sin desbordes.
+2. **Simulador 0 %:** calcula la diferencia acumulada sobre el cierre base; conserva aportes,
+   gastos futuros y demás movimientos ya incluidos. Cada semana coincide exactamente a 0 %;
+   también se probaron variaciones positivas/negativas y un caso pequeño con aportes.
+3. **Mermas:** motivo del período seleccionado; las notas de acumulación no se toman como causas.
+   Si no hay causas informadas, dice “sin dato” y explica por qué. Texto largo sin desborde.
+4. **Rentabilidad:** tabla dentro de un área desplazable, leyenda fiscal arriba y marcas breves por
+   mes. A4 conserva los datos sin haber visitado la solapa, pagina 24 meses sin resumirlos y muestra
+   el aviso cuando faltan datos fiscales. Verificado también dentro de Imprimir todo.
+5. **Teléfono:** períodos de Ventas envuelven; Borrar de gastos futuros queda dentro de la pantalla.
+   Capturas y comprobaciones geométricas a 390 px, además del barrido de dispositivos existente.
+6. **Proforma:** valida antes del envío los campos obligatorios, unidades enteras positivas, FOB
+   positivo, orden de fechas, importes no negativos y cierre de anticipo + saldo con ítems,
+   con el mismo redondeo y tolerancia que el servidor. Nueve casos inválidos no llaman al envío;
+   el caso válido confirma en la muestra local.
+7. **Stock:** aviso visible para plazo vacío, cero, negativo, fraccionario o fuera de rango;
+   conserva el plazo anterior. Acepta enteros de 1 a 999 y borra el aviso al corregir.
+8. **Cierre:** Total no lleva etiqueta Estado vacía; los contenedores conservan su Estado.
+9. **Textos:** actualizados mostrador y Empresa en `pagina2.html`, `hg_tablero.gs` y
+   `hg_tablero_datos.gs`. Se retiraron afirmaciones vencidas sobre meses/productos específicos.
+10. **Inicio:** la señal de caja usa los aportes del escenario base de Cashflow, con la primera
+    semana de necesidad. Probadas las variantes con aportes y sin aportes.
+11. **Importaciones:** importes detallados con dos decimales; precosteo nuevo con el último dólar
+    disponible de la serie elegida. Abrir un precosteo guardado conserva su cotización.
+
+**Archivos cambiados en Drive:** `pagina2.html`, `hg_tablero.gs`, `hg_tablero_datos.gs`,
+`INSTALAR.md`, `prueba_dispositivos_116.py` (sólo destino de capturas); nuevo
+`prueba_revision_124.py`. Las pruebas regeneran sus resultados y capturas.
+`hg_datos.instalado.gs` quedó idéntico a la copia recibida (huella `b11a1adc9cd76086`);
+`hg_datos.gs` y `proformas_web.gs` también quedaron intactos. Sin permisos nuevos de Google.
+Tabla de huellas de los archivos instalables y pruebas, base 123 → 124, completa en `INSTALAR.md`.
+
+**Comprobaciones ejecutadas:**
+
+- `node prueba_backend.cjs`: 383 comprobaciones de backend + 58 de impuestos, OK.
+- `prueba_pantalla.py`: 70 combinaciones, OK; también ejecuta la prueba fiscal/A4.
+- `prueba_dispositivos_116.py`: cinco dispositivos y todas las secciones; cero desbordes, OK.
+- `prueba_menu_123.py`: menú, persistencia, táctil/mouse, A4 y nativa comparadas con 122, OK.
+- `prueba_rentabilidad_pantalla.py`: cinco anchos, impuestos, Cashflow/Caja/Importaciones A4, OK.
+- `prueba_revision_124.py`: once puntos a 1456/390 px, impresión completa, historia larga y
+  aviso sin datos, OK. Capturas y PDFs locales con datos inventados; revisión visual de las salidas.
+
+Node se usó desde el PATH. Python: `.venv/bin/python` del repo. Sin dependencias nuevas.
+Evidencia: `correcciones_124/capturas/`, con `prueba_*.log`, `resultado_revision_124.json`,
+`124_*.png`, los dos PDF de prueba y la subcarpeta `dispositivos_116/`.
+
+**Límites y pendientes:** no se instaló ni probó en producción. Los cuatro asuntos de datos
+excluidos de la consigna siguen pendientes de Claude. No se tocaron fuentes reales para corregirlos.
+
 ## Revisión
+17/12/2026 (Claude): revisado el diff de `pagina2.html`, `hg_tablero.gs` y `hg_tablero_datos.gs` contra la base y
+las capturas de escritorio y teléfono. Sin permisos nuevos y `@OnlyCurrentDoc` intacto. Instalado por reemplazos
+exactos, con las huellas verificadas después de recargar el editor. Probado en /dev con datos reales: Simulador al 0 %
+da diferencia 0, Inicio usa el criterio de Cashflow, Rentabilidad muestra la leyenda arriba y Mermas no desborda.
+Publicado como versión 57 y /exec verificado. Los cuatro puntos de datos quedan anotados en el LEEME de Drive.
