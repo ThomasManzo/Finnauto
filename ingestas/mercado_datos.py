@@ -73,18 +73,30 @@ class Vigilante:
     def __init__(self, minutos):
         self.minutos = minutos
         self.fuente = 'preparación de la bajada'
+        # Mientras se lee el llavero otra parte tapa stderr: guardar el original para que el aviso llegue al log.
+        self.salida_errores = sys.stderr
         self.temporizador = threading.Timer(minutos * 60, self.cortar)
         self.temporizador.daemon = True
 
     def cortar(self):
+        # Esperar el permiso que se esté renovando y no dejar empezar otro entre
+        # esa espera y el corte. El permiso viejo puede haber dejado de servir.
+        tomado = meli_oauth.CERROJO_TOKEN.acquire(timeout=meli_oauth.ESPERA_TOKEN_AL_CORTAR)
         try:
+            if not tomado:
+                print('Se agotó la espera para terminar de guardar el permiso; se fuerza el corte.',
+                      file=self.salida_errores, flush=True)
             print(f'Se cortó la bajada al llegar al tope de {self.minutos:g} minutos. '
                   f'Fuente o paso en curso: {self.fuente}. Lo que quedó pendiente se volverá a intentar.',
-                  file=sys.stderr, flush=True)
+                  file=self.salida_errores, flush=True)
         finally:
             # Salir desde el hilo corta también una fuente que no responde, en Mac y Windows.
             # El sistema suelta el candado; los CSV completos y el estado ya guardado quedan.
-            os._exit(1)
+            try:
+                os._exit(1)
+            finally:
+                if tomado:
+                    meli_oauth.CERROJO_TOKEN.release()
 
     def __enter__(self):
         self.temporizador.start()
@@ -147,6 +159,18 @@ def correr(args, vigilante):
         print('No se pudo preparar la corrida: revisar el cliente, control.json y el estado de las bajadas.', file=sys.stderr)
         return 1
     intentadas = 0
+
+    def guardar_control_parcial():
+        # Lo terminado debe verse aunque la fuente siguiente se cuelgue.
+        # Si este guardado falla, seguimos: el del final vuelve a intentar y avisa el error.
+        if intentadas:
+            control['corrida'] = ml.fecha(ahora.isoformat())
+        try:
+            ml.guardar_json(control_ruta, control)
+        except OSError:
+            print('No se pudo guardar control.json después de la fuente; se volverá a intentar al final.',
+                  file=sys.stderr)
+
     # Un problema del sincronizador se avisa, pero nunca frena las ventas.
     vigilante.fuente = 'revisión de Google Drive para escritorio'
     try:
@@ -184,14 +208,18 @@ def correr(args, vigilante):
         try:
             if fuente == 'tiendanube' and (not tn.tiene_aplicacion(args.cliente)
                     or not tn.estado(args.cliente)['hay_token']):
-                control_cambio |= fuente in control['fuentes']
-                control['fuentes'].pop(fuente, None)
+                if fuente in control['fuentes']:
+                    control_cambio = True
+                    control['fuentes'].pop(fuente)
+                    guardar_control_parcial()
                 continue
             if fuente == 'galicia':
                 cfg = galicia.configuracion(meli_oauth.BASE_REPO, args.cliente)
                 if cfg is None:
-                    control_cambio |= fuente in control['fuentes']
-                    control['fuentes'].pop(fuente, None)
+                    if fuente in control['fuentes']:
+                        control_cambio = True
+                        control['fuentes'].pop(fuente)
+                        guardar_control_parcial()
                     continue
                 filas, saldos, resumen = galicia.leer(cfg, args.salida, ahora.date())
                 escribir_csv(ruta, galicia.COLUMNAS_MOVIMIENTOS, filas)
@@ -259,6 +287,11 @@ def correr(args, vigilante):
             # Recién con los CSV escritos damos el día por terminado para esta fuente.
             # Guardarlo ahora conserva lo terminado aunque el vigilante corte la siguiente.
             estado[fuente] = ahora.date().isoformat()
+            if fuente == 'mercadolibre':
+                # Los pagos quedaron vinculados a ventas viejas. Sacar su marca en
+                # el mismo guardado, aun con --solo mercadolibre: la próxima diaria
+                # tiene que rehacerlos si esta corrida no llega a hacerlo.
+                estado.pop('mercadopago', None)
             try:
                 ml.guardar_json(estado_ruta, estado)
             except OSError:
@@ -267,6 +300,7 @@ def correr(args, vigilante):
             resumen['ok'] = False
             fallo = True
         control['fuentes'][fuente] = resumen
+        guardar_control_parcial()
         print(f"{fuente}: {resumen['filas']} filas" + (f", {resumen['descuadradas']} descuadradas" if fuente == 'mercadolibre' else '') + (f"; {resumen['motivo']}" if resumen['motivo'] else ''))
     vigilante.fuente = 'guardado final de control.json'
     if intentadas:

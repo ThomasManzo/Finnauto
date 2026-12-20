@@ -5,8 +5,10 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
+import textwrap
 import threading
 import time
 import unittest
@@ -213,6 +215,104 @@ class OAuthTests(unittest.TestCase):
         self.assertFalse(errores)
         self.assertEqual(resultados, ['acceso-inventado'] * 2)
         self.assertEqual(len(self.pedidos), 1)
+
+    def test_corte_real_espera_permiso_guardado_y_limpieza_del_candado(self):
+        # El llavero falso deja una copia en la carpeta temporal para revisar qué
+        # llegó a guardarse antes del corte. Ningún pedido sale a internet.
+        programa = textwrap.dedent('''
+            import json
+            import sys
+            import threading
+            import time
+            from pathlib import Path
+            from ingestas import mercado_datos as C
+            from tests.test_meli_oauth import M, OAuthTests
+
+            prueba = OAuthTests()
+            prueba.setUp()
+            M.BASE_REPO = Path(sys.argv[1])
+            fuente, modo = sys.argv[2:]
+            prueba.guardar(10, fuente)
+            vencio = threading.Event()
+            vigilante = C.Vigilante(0.001)
+            vigilante.fuente = fuente
+            cortar = vigilante.cortar
+            def avisar_y_cortar():
+                vencio.set()
+                cortar()
+            vigilante.temporizador.function = avisar_y_cortar
+
+            guardar = prueba.kr.set_password
+            def guardar_lento(servicio, cuenta, valor):
+                # El vencimiento ocurre mientras seguimos dentro del permiso.
+                time.sleep(0.15)
+                guardar(servicio, cuenta, valor)
+                (M.BASE_REPO / 'permiso-inventado.json').write_text(valor)
+            prueba.kr.set_password = guardar_lento
+
+            def responder(pedido):
+                vigilante.temporizador.start()
+                assert vencio.wait(3), 'no arrancó el vigilante'
+                time.sleep(0.15)
+                if modo == 'error':
+                    raise OSError('fallo inventado')
+                return prueba.responder(pedido)
+            prueba.http.side_effect = responder
+            try:
+                M.access_token('ejemplo', fuente)
+            except M.ErrorAutorizacion:
+                pass
+            time.sleep(60)
+        ''')
+        for fuente in M.FUENTES:
+            for modo in ('bien', 'error'):
+                with self.subTest(fuente=fuente, modo=modo), tempfile.TemporaryDirectory() as temporal:
+                    resultado = subprocess.run(
+                        [sys.executable, '-c', programa, temporal, fuente, modo],
+                        cwd=Path(__file__).resolve().parents[1], capture_output=True,
+                        text=True, encoding='utf-8', timeout=10,
+                        env=dict(os.environ, PYTHONIOENCODING='utf-8'))
+                    assert resultado.returncode == 1, resultado.stderr
+                    assert f'Fuente o paso en curso: {fuente}.' in resultado.stderr
+                    assert 'Se agotó la espera' not in resultado.stderr
+                    carpeta = Path(temporal)
+                    assert not (carpeta / 'clientes/ejemplo/.run' / fuente / 'token.lock').exists()
+                    permiso = carpeta / 'permiso-inventado.json'
+                    if modo == 'bien':
+                        assert json.loads(permiso.read_text())['refresh_token'] == 'refresh-nuevo'
+                    else:
+                        assert not permiso.exists()
+
+    def test_corte_real_no_espera_para_siempre_un_cerrojo_trabado(self):
+        programa = textwrap.dedent('''
+            import time
+            from ingestas import mercado_datos as C
+
+            # Acortar solo la espera de la prueba para simular un llavero colgado.
+            C.meli_oauth.ESPERA_TOKEN_AL_CORTAR = 0.15
+            C.meli_oauth.CERROJO_TOKEN.acquire()
+            with C.Vigilante(0.001):
+                time.sleep(60)
+        ''')
+        resultado = subprocess.run(
+            [sys.executable, '-c', programa],
+            cwd=Path(__file__).resolve().parents[1], capture_output=True,
+            text=True, encoding='utf-8', timeout=10,
+            env=dict(os.environ, PYTHONIOENCODING='utf-8'))
+        assert resultado.returncode == 1, resultado.stderr
+        assert 'Se agotó la espera para terminar de guardar el permiso' in resultado.stderr
+
+    def test_error_al_crear_candado_no_retiene_cerrojo_de_hilos(self):
+        with patch.object(M.os, 'open', side_effect=OSError('fallo inventado')):
+            with self.assertRaisesRegex(M.ErrorAutorizacion, 'no se pudo crear el candado'):
+                with M._candado('ejemplo', 'mercadolibre'):
+                    self.fail('no debía entrar')
+        tomado = M.CERROJO_TOKEN.acquire(blocking=False)
+        try:
+            self.assertTrue(tomado)
+        finally:
+            if tomado:
+                M.CERROJO_TOKEN.release()
 
 
 if __name__ == '__main__':

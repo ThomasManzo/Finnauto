@@ -22,6 +22,7 @@ from pathlib import Path
 import re
 import secrets
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -53,6 +54,13 @@ MOTIVOS = {
 }
 # UTC-3 no necesita instalar tzdata en Windows para mostrar la hora argentina.
 HORA_BA = datetime.timezone(datetime.timedelta(hours=-3), "Buenos Aires")
+
+# El vigilante espera acá antes de cortar: el permiso nuevo tiene que llegar al
+# llavero y token.lock tiene que borrarse antes de que termine el proceso.
+CERROJO_TOKEN = threading.Lock()
+# Da margen para los 30 segundos de espera del archivo, los 20 de red y el llavero.
+# Si incluso eso se traba, la bajada igual debe poder terminar.
+ESPERA_TOKEN_AL_CORTAR = 90
 
 
 class ErrorAutorizacion(Exception):
@@ -210,39 +218,40 @@ def _token(cliente, fuente, parametros):
 
 @contextlib.contextmanager
 def _candado(cliente, fuente):
-    _validar(cliente, fuente)
-    ruta = BASE_REPO / "clientes" / cliente / ".run" / fuente / "token.lock"
-    limite = time.monotonic() + 30
-    try:
-        ruta.parent.mkdir(parents=True, exist_ok=True)
-        while True:
-            try:
-                fd = os.open(ruta, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-                identidad = os.fstat(fd)
-                os.close(fd)
-                break
-            except FileExistsError:
-                try:
-                    if time.time() - ruta.stat().st_mtime > 120:
-                        ruta.unlink()
-                        continue
-                except FileNotFoundError:
-                    continue
-                if time.monotonic() >= limite:
-                    raise ErrorAutorizacion("otro programa está renovando el permiso: volver a intentar")
-                time.sleep(0.1)
-    except OSError:
-        raise ErrorAutorizacion("no se pudo crear el candado del permiso: revisar la carpeta del cliente") from None
-    try:
-        yield
-    finally:
-        # Si alguien recuperó un candado abandonado, no borrar el suyo al salir.
+    with CERROJO_TOKEN:
+        _validar(cliente, fuente)
+        ruta = BASE_REPO / "clientes" / cliente / ".run" / fuente / "token.lock"
+        limite = time.monotonic() + 30
         try:
-            actual = ruta.stat()
-            if (actual.st_ino, actual.st_mtime_ns) == (identidad.st_ino, identidad.st_mtime_ns):
-                ruta.unlink()
-        except FileNotFoundError:
-            pass
+            ruta.parent.mkdir(parents=True, exist_ok=True)
+            while True:
+                try:
+                    fd = os.open(ruta, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                    identidad = os.fstat(fd)
+                    os.close(fd)
+                    break
+                except FileExistsError:
+                    try:
+                        if time.time() - ruta.stat().st_mtime > 120:
+                            ruta.unlink()
+                            continue
+                    except FileNotFoundError:
+                        continue
+                    if time.monotonic() >= limite:
+                        raise ErrorAutorizacion("otro programa está renovando el permiso: volver a intentar")
+                    time.sleep(0.1)
+        except OSError:
+            raise ErrorAutorizacion("no se pudo crear el candado del permiso: revisar la carpeta del cliente") from None
+        try:
+            yield
+        finally:
+            # Si alguien recuperó un candado abandonado, no borrar el suyo al salir.
+            try:
+                actual = ruta.stat()
+                if (actual.st_ino, actual.st_mtime_ns) == (identidad.st_ino, identidad.st_mtime_ns):
+                    ruta.unlink()
+            except FileNotFoundError:
+                pass
 
 
 def _resumen(dato):
