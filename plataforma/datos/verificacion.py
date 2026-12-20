@@ -249,7 +249,8 @@ def verificar(cliente, completo=False, anunciar=None):
         try:
             # Incluso ante una excepción, no quedan clientes, originales ni datos de prueba.
             with transaction.atomic(), warnings.catch_warnings():
-                warnings.simplefilter('ignore')  # La biblioteca de Excel escribe el valor de la celda en sus avisos.
+                # La biblioteca de Excel escribe el valor de la celda en sus avisos.
+                warnings.filterwarnings('ignore', module='openpyxl')
                 provisorio = m.Cliente.objects.create(codigo='verificacion-' + uuid4().hex, nombre='Verificación')
                 for corrida in corridas:
                     repetir(provisorio, corrida, bytes_original(m.Original.objects.get(pk=corrida.original_id)))

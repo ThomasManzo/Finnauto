@@ -145,7 +145,7 @@ Con `FINAUTO_DEBUG=1`, desde `plataforma/`.
 
 ## Revisión
 
-**Claude (20/12/2026): aprobada con correcciones mías, falta el control final de Astra.**
+**Claude y Astra (20/12/2026): aprobada. Falta el OK de Thomas para mergear y subir.**
 
 Corregido en la revisión, cada cosa con una prueba que antes fallaba:
 - Cambiar el nombre del banco en la cuenta daba un rojo falso.
@@ -161,7 +161,10 @@ Corregido en la revisión, cada cosa con una prueba que antes fallaba:
 - Una baja anotada sin fecha es rojo; buscar dentro de un rango histórico ya no falla; la prueba de la venta que cambia de fecha comprueba que la
   carga entró de verdad.
 
-Límite anotado en el LEEME: no se ve el borrado por SQL de una fila vieja sin original, anterior al comienzo de los archivos.
+Límite anotado en el LEEME: no se ve el borrado por SQL de una fila vieja sin original, anterior al comienzo de los archivos, o posterior al
+final si después hubo otra importación.
+
+**Segundo control de Astra (20/12/2026): se puede mergear.** Sin bloqueantes nuevos. Sus dos observaciones menores también quedaron tomadas.
 
 Comprobado con una copia de los datos del piloto: los dos modos coinciden en todo y no dejan rastro. Cuatro alteraciones por SQL (un importe, un
 movimiento borrado, las unidades de un producto y una cotización) dan rojo. Un original extraído es igual al archivo.
