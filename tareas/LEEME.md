@@ -14,6 +14,9 @@ las tareas aisladas lo escribe Codex. Los dos se hablan **por archivos en este r
 4. **Claude revisa el diff** (`git diff main..tarea/<nombre>`), anota en **"Revisión"** y, con el OK
    de Thomas, se mergea a `main`. Si hay que corregir, `Estado:` vuelve a `en curso` con las notas; al mergear pasa a `aprobada`.
 
+5. **Si Codex se queda sin cupo**, Claude sigue la tarea en el mismo worktree y rama. Siempre la revisa Astra 6.3 antes del OK de
+   Thomas (Astra comparte el cupo de Codex: si no hay, se espera). Detalle en `CLAUDE.md`, "Cómo trabajamos".
+
 ## Reglas para el ejecutor
 
 - Leer `AGENTS.md` → `CLAUDE.md` antes de arrancar. Si la tarea es de NAVAR, el `clientes/navar/LEEME.md` NO está en git (tiene datos reales): lo que haga falta saber, la consigna lo explica con ejemplos inventados.

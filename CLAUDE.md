@@ -83,6 +83,10 @@ la sección "Dónde estamos" más nueva. Ahí está el estado real; esta secció
   consignas en `tareas/<nn>-<nombre>.md`, en un worktree y rama propios. Claude escribe la consigna,
   revisa el diff y, **con el OK de Thomas**, mergea a `main` y sube a GitHub. Circuito completo en
   `tareas/LEEME.md`. Lo que necesita la Sheet, Drive o la pantalla de Thomas lo hace Claude.
+- **Si Codex se queda sin cupo, Claude sigue la tarea** (Thomas, 21/12/2026) en el mismo worktree y rama, desde donde quedó, y lo
+  anota en "Qué hice". Al terminar, la haya programado quien la haya programado, **Astra 6.3 la revisa y cruzan ideas** (qué
+  corregiría, qué haría distinto) antes de pedirle a Thomas el OK de merge. Astra usa el mismo cupo que Codex: si tampoco responde,
+  la tarea espera en su rama hasta que vuelva el cupo. Sin la revisión de Astra no se mergea.
 - Hay chats en paralelo (bancos, cruce banco ↔ Tango): antes de crear una consigna, mirar
   `tareas/` y tomar el número libre siguiente. Al terminar, borrar el worktree y la rama mergeada.
 - Nada sale a NAVAR sin validar los números antes (ver memoria del proyecto).
