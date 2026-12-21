@@ -222,3 +222,7 @@ limpieza de pruebas mira también la base conectada de verdad; una consulta sin 
 mostrar la contraseña de la base en la pantalla de error. Corregido: el filtro tapa cualquier variable cuyo contenido incluya la
 contraseña de la base, una clave de cifrado o la clave de Django. Probado renderizando la pantalla de error completa (la prueba falla
 sin el arreglo).
+
+**Astra, tercer control:** dos detalles más, corregidos: las contraseñas de menos de 4 caracteres quedaban visibles (ahora se tapa
+cualquier valor no vacío) y el control usaba `repr()`, que podía disparar consultas o romper la pantalla; ahora usa el mismo `pprint`
+de Django que la pantalla ya usa, que no falla. Prueba con contraseña corta y una variable que falla al mostrarse (falla sin el arreglo).

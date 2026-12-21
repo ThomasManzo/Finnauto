@@ -312,6 +312,21 @@ class SeguridadPrueba(TransactionTestCase):
         self.assertIn('no se pudo conectar', pagina)
         self.assertNotIn(base, pagina)
         self.assertNotIn(cifrado, pagina)
+        # Una contraseña corta también se tapa, y una variable que falla al mostrarse no rompe la pantalla.
+        corta = ''.join(['x', 'q', '9'])
+        class Rota:
+            def __repr__(self):
+                raise RuntimeError('la base está caída')
+        with patch.dict(connection.settings_dict, PASSWORD=corta), override_settings(DEBUG=True):
+            try:
+                datos, rota = {'password': corta}, Rota()
+                conectar(datos)
+            except ConnectionError:
+                pagina = technical_500_response(RequestFactory().get('/'), *sys.exc_info()).content.decode()
+        self.assertIn('no se pudo conectar', pagina)
+        from django.utils.html import escape
+        self.assertIn(escape("'password'"), pagina.replace(escape("'password': '" + corta), ''))
+        self.assertNotIn(escape("'password': '" + corta), pagina)
         # Una consulta sin ningún cliente habilitado queda registrada como rechazada.
         antes = m.RegistroAcceso.objects.filter(accion='consulta_rechazada').count()
         self.assertEqual(para_usuario(self.operativo).consultar(m.Membresia), [])

@@ -125,14 +125,18 @@ class FiltroErrores(SafeExceptionReporterFilter):
         from django.db import connection
         valores = [connection.settings_dict.get('PASSWORD'), settings.SECRET_KEY,
                    *os.environ.get('FINAUTO_CLAVES_CIFRADO', '').split(',')]
-        return [v.strip() for v in valores if v and len(v.strip()) >= 4]
+        # Sin largo mínimo: una contraseña corta también se tapa (en la pantalla de error, tapar de más no hace daño).
+        return [v.strip() for v in valores if v and v.strip()]
 
     def get_traceback_frame_variables(self, request, tb_frame):
         # Django sólo tapa las variables marcadas a mano. Además tapamos cualquier variable
         # cuyo contenido incluya un valor secreto, esté donde esté (por ejemplo, los datos de conexión).
+        from django.template.defaultfilters import pprint
         variables = super().get_traceback_frame_variables(request, tb_frame)
         secretos = self.secretos_conocidos()
-        return [(nombre, self.cleansed_substitute if any(s in repr(valor) for s in secretos) else valor)
+        # Miramos el mismo texto que va a mostrar la pantalla (el `pprint` de Django, que no falla
+        # si una variable no se puede mostrar), así no agregamos consultas ni errores nuevos.
+        return [(nombre, self.cleansed_substitute if any(s in pprint(valor) for s in secretos) else valor)
                 for nombre, valor in variables]
 
 
