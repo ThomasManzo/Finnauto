@@ -1,5 +1,5 @@
 # Tarea 127 — Plataforma: ver el historial, sacar un original y comprobar la base contra los originales
-Estado: lista para revisión
+Estado: aprobada y mergeada (21/12/2026)
 Rama: tarea/plataforma-verificar-integridad
 
 ## Objetivo
@@ -145,7 +145,7 @@ Con `FINAUTO_DEBUG=1`, desde `plataforma/`.
 
 ## Revisión
 
-**Claude y Astra (20/12/2026): aprobada. Falta el OK de Thomas para mergear y subir.**
+**Claude y Astra (20/12/2026): aprobada. Thomas dio el OK; mergeada a main y subida a GitHub el 21/12/2026.**
 
 Corregido en la revisión, cada cosa con una prueba que antes fallaba:
 - Cambiar el nombre del banco en la cuenta daba un rojo falso.
