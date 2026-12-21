@@ -230,3 +230,6 @@ de Django que la pantalla ya usa, que no falla. Prueba con contraseña corta y u
 **Astra, cuarto control:** el `pprint` se corría una vez por cada clave y Django lo volvía a correr: una consulta pendiente en una
 variable se ejecutaba de más. Corregido: se formatea una sola vez y la pantalla recibe ese texto ya armado. Prueba que cuenta consultas
 contra el filtro normal de Django: iguales (sin el arreglo, el doble).
+
+**Claude y Astra (21/12/2026): aprobada** (quinto control de Astra: "Sí, se puede mergear"). 120 pruebas OK. Falta el OK de Thomas
+para mergear y subir.
