@@ -23,7 +23,7 @@ from datos import models as m
 from datos.acceso import REGLAS, SOLO_CONSOLA, para_usuario
 from datos.auditoria import registrar
 from datos.secretos import ErrorSecreto, guardar_secreto, leer_secreto, rotar_secretos
-from datos.seguridad import ip_del_pedido
+from datos.seguridad import FALLOS_USUARIO, ip_del_pedido
 
 CLAVE_INGRESO = 'Clave-inventada-para-pruebas-128'
 
@@ -187,11 +187,11 @@ class SeguridadPrueba(TransactionTestCase):
     def test_bloqueo_no_se_estira_y_fallos_sobreviven_rollback(self):
         inicio = timezone.now()
         with patch('datos.seguridad.timezone.now', return_value=inicio):
-            for _ in range(5):
+            for _ in range(FALLOS_USUARIO):
                 with transaction.atomic():
                     self.intento()
                     transaction.set_rollback(True)
-            self.assertEqual(m.RegistroAcceso.objects.filter(accion='ingreso_fallido').count(), 5)
+            self.assertEqual(m.RegistroAcceso.objects.filter(accion='ingreso_fallido').count(), FALLOS_USUARIO)
         with patch('datos.seguridad.timezone.now', return_value=inicio + timedelta(minutes=14)):
             self.assertEqual(self.intento(clave=CLAVE_INGRESO).status_code, 200)
         self.assertEqual(m.RegistroAcceso.objects.filter(accion='ingreso_bloqueado').count(), 1)
@@ -226,8 +226,8 @@ class SeguridadPrueba(TransactionTestCase):
                 connections.close_all()
         with ThreadPoolExecutor(max_workers=8) as pool:
             self.assertEqual(list(pool.map(intentar, range(8))), [None] * 8)
-        self.assertEqual(m.RegistroAcceso.objects.filter(accion='ingreso_fallido').count(), 5)
-        self.assertEqual(m.RegistroAcceso.objects.filter(accion='ingreso_bloqueado').count(), 3)
+        self.assertEqual(m.RegistroAcceso.objects.filter(accion='ingreso_fallido').count(), FALLOS_USUARIO)
+        self.assertEqual(m.RegistroAcceso.objects.filter(accion='ingreso_bloqueado').count(), 8 - FALLOS_USUARIO)
 
     def test_intentos_simultaneos_por_ip(self):
         for numero in range(19):
@@ -246,14 +246,15 @@ class SeguridadPrueba(TransactionTestCase):
         self.assertEqual(m.RegistroAcceso.objects.filter(accion='ingreso_bloqueado').count(), 3)
 
     def test_ingreso_sin_request_no_cuenta_dos_veces(self):
-        for _ in range(6):
+        for _ in range(FALLOS_USUARIO + 1):
             self.assertIsNone(authenticate(username='inexistente', password='inventada'))
-        self.assertEqual(m.RegistroAcceso.objects.filter(accion='ingreso_fallido').count(), 5)
+        self.assertEqual(m.RegistroAcceso.objects.filter(accion='ingreso_fallido').count(), FALLOS_USUARIO)
         self.assertEqual(m.RegistroAcceso.objects.filter(accion='ingreso_bloqueado').count(), 1)
 
     def test_bloqueo_dura_desde_el_ultimo_fallo(self):
         inicio = timezone.now()
-        for minuto in (0, 1, 2, 3, 14):
+        # Los primeros fallos al principio y el último en el minuto 14: el bloqueo corre desde ese último.
+        for minuto in (*range(FALLOS_USUARIO - 1), 14):
             with patch('datos.seguridad.timezone.now', return_value=inicio + timedelta(minutes=minuto)):
                 self.intento()
         with patch('datos.seguridad.timezone.now', return_value=inicio + timedelta(minutes=20)):
@@ -285,7 +286,7 @@ class SeguridadPrueba(TransactionTestCase):
         # El ingreso asincrónico respeta el mismo bloqueo.
         from asgiref.sync import async_to_sync
         from django.contrib.auth import aauthenticate
-        for _ in range(5):
+        for _ in range(FALLOS_USUARIO):
             self.intento(nombre='operativo-a')
         self.assertIsNone(async_to_sync(aauthenticate)(username='operativo-a', password=CLAVE_INGRESO))
         # Las pantallas de error tapan las claves de cifrado y la URL de la base.

@@ -16,7 +16,8 @@ from django.views.debug import SafeExceptionReporterFilter
 
 from .auditoria import conexion_independiente, registrar
 
-FALLOS_USUARIO = 5
+# Thomas (21/12/2026): a la tercera clave equivocada, se bloquea.
+FALLOS_USUARIO = 3
 FALLOS_IP = 20
 VENTANA = timedelta(minutes=15)
 DURACION_SESION = timedelta(hours=8)

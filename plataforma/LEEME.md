@@ -193,7 +193,7 @@ conservan el usuario del sistema operativo. Consultar la auditoría también dej
 Las fechas incluyen el día completo en Buenos Aires. Por defecto muestra los 50 más recientes
 y avisa si hay más. El registro es privado: no subir su salida a git.
 
-Después de 5 fallos por nombre de usuario o 20 por IP en 15 minutos, el ingreso queda bloqueado
+Después de 3 fallos por nombre de usuario o 20 por IP en 15 minutos, el ingreso queda bloqueado
 hasta 15 minutos después del último fallo. Los intentos bloqueados no estiran ese plazo.
 Los pedidos simultáneos esperan por usuario e IP antes de comprobar el límite. La sesión rota
 al entrar y vence a las 8 horas desde ese ingreso, aunque haya actividad; también se cierra al

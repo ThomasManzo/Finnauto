@@ -1,5 +1,5 @@
 # Tarea 128 — Plataforma: permisos por rol, registro de accesos, secretos cifrados y pruebas de aislamiento
-Estado: lista para revisión
+Estado: aprobada y mergeada (21/12/2026)
 Rama: tarea/plataforma-seguridad-base
 
 ## Objetivo
@@ -71,7 +71,7 @@ Solo dentro de `plataforma/` (código, migraciones nuevas, comandos, pruebas exi
   incluidas) y `--limite` (50 por defecto; si hay más, lo dice). Del más nuevo al más viejo, en criollo.
 
 ### 3. Frenos al ingreso y sesiones
-- Bloqueo: después de 5 ingresos fallidos en 15 minutos para el mismo nombre de usuario, **o** 20 desde la misma IP, se rechaza todo intento
+- Bloqueo: después de 3 ingresos fallidos (Thomas, 21/12; antes decía 5) en 15 minutos para el mismo nombre de usuario, **o** 20 desde la misma IP, se rechaza todo intento
   (aunque la contraseña sea correcta) hasta que pasen 15 minutos desde el último fallo. Se cuenta con `RegistroAcceso`. El mensaje es
   el mismo exista o no el usuario y no dice cuánto falta. Los números van como constantes con nombre, fáciles de cambiar.
 - El bloqueo se comprueba **antes** de autenticar (en un backend de autenticación o en el formulario de ingreso, no solo en las señales).
@@ -122,7 +122,7 @@ Solo dentro de `plataforma/` (código, migraciones nuevas, comandos, pruebas exi
 - **Prueba guardiana**: recorre **todos** los modelos de la app `datos` (con datos de cliente o generales, como `RegistroAcceso`) y falla
   si alguno no está en la tabla de reglas ni en la lista explícita de "solo consola". Así una tabla nueva no puede quedar sin clasificar.
 - El panel `/estado/`: sin sesión redirige al ingreso; cada usuario ve solo sus clientes; después de 8 horas la sesión venció.
-- Bloqueo: 5 fallos bloquean, el sexto intento con la contraseña correcta también falla, a los 15 minutos vuelve a entrar; los intentos
+- Bloqueo: 3 fallos bloquean, el cuarto intento con la contraseña correcta también falla, a los 15 minutos vuelve a entrar; los intentos
   durante el bloqueo no lo estiran; un encabezado de IP falso sin `FINAUTO_DETRAS_DE_PROXY` no esquiva el límite por IP.
 - Con el proxy habilitado, un encabezado de IP que llega desde una dirección fuera de `FINAUTO_PROXIES_CONFIABLES` se ignora.
 - Superusuario sin membresía ni permisos: no ve ni guarda. Finauto no ve clientes inactivos.
@@ -231,5 +231,6 @@ de Django que la pantalla ya usa, que no falla. Prueba con contraseña corta y u
 variable se ejecutaba de más. Corregido: se formatea una sola vez y la pantalla recibe ese texto ya armado. Prueba que cuenta consultas
 contra el filtro normal de Django: iguales (sin el arreglo, el doble).
 
-**Claude y Astra (21/12/2026): aprobada** (quinto control de Astra: "Sí, se puede mergear"). 120 pruebas OK. Falta el OK de Thomas
-para mergear y subir.
+**Claude y Astra (21/12/2026): aprobada** (quinto control de Astra: "Sí, se puede mergear"). 120 pruebas OK. Thomas dio el OK y pidió
+bloquear a la tercera clave equivocada (no a la quinta): cambiado en `FALLOS_USUARIO`, con las pruebas atadas a esa constante (120
+OK). Mergeada a main y subida a GitHub el 21/12/2026.
