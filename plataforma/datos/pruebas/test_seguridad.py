@@ -1,0 +1,367 @@
+import json
+import os
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
+
+from cryptography.fernet import Fernet
+from django.apps import apps
+from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth.models import Group, Permission
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.db import IntegrityError, connection, connections, transaction
+from django.db.migrations.executor import MigrationExecutor
+from django.db.models.deletion import ProtectedError
+from django.test import RequestFactory, TransactionTestCase, override_settings
+from django.utils import timezone
+
+from datos import models as m
+from datos.acceso import REGLAS, SOLO_CONSOLA, para_usuario
+from datos.auditoria import registrar
+from datos.secretos import ErrorSecreto, guardar_secreto, leer_secreto, rotar_secretos
+from datos.seguridad import ip_del_pedido
+
+CLAVE_INGRESO = 'Clave-inventada-para-pruebas-128'
+
+
+class SeguridadPrueba(TransactionTestCase):
+    def setUp(self):
+        self.a = m.Cliente.objects.create(codigo='ejemplo-a', nombre='Ejemplo A')
+        self.b = m.Cliente.objects.create(codigo='ejemplo-b', nombre='Ejemplo B')
+        self.inactivo = m.Cliente.objects.create(codigo='inactivo', nombre='Ejemplo inactivo', activo=False)
+        self.dueno = self.persona('dueno-a', self.a, 'dueno')
+        self.operativo = self.persona('operativo-a', self.a, 'operativo')
+        self.dueno_b = self.persona('dueno-b', self.b, 'dueno')
+        self.operativo_b = self.persona('operativo-b', self.b, 'operativo')
+        self.finauto = self.persona('administracion')
+        self.lector = self.persona('lector')
+        self.superusuario = self.persona('superusuario', is_superuser=True)
+        self.desactivado = self.persona('desactivado', self.a, 'dueno', is_active=False)
+        for persona, nombres in [(self.finauto, ['ver_todos_los_clientes', 'administrar_todos_los_clientes']),
+                                 (self.lector, ['ver_todos_los_clientes'])]:
+            permisos = Permission.objects.filter(codename__in=nombres, content_type__app_label='datos')
+            if persona == self.finauto:
+                grupo, _ = Group.objects.get_or_create(name='Finauto')
+                grupo.permissions.set(permisos)
+                persona.groups.add(grupo)
+            else:
+                persona.user_permissions.add(*permisos)
+
+    def persona(self, nombre, cliente=None, rol=None, **opciones):
+        persona = get_user_model().objects.create_user(username=nombre, password=CLAVE_INGRESO, **opciones)
+        if cliente:
+            m.Membresia.objects.create(cliente=cliente, usuario=persona, rol=rol)
+        return persona
+
+    def cuenta(self, cliente, nombre='caja'):
+        return m.Cuenta.objects.create(cliente=cliente, identificador=nombre, clase='caja', entidad='Ejemplo', moneda='ARS')
+
+    def poblar(self, cliente):
+        call_command('importar_csv', cliente=cliente.codigo, carpeta=Path(__file__).parent / 'ejemplos', stdout=StringIO())
+        m.ParametroCliente.objects.create(cliente=cliente, nombre='comision', valor='0.05')
+        m.FlexMensual.objects.create(cliente=cliente, clave='ejemplo', periodo='2026-11-01', proveedor='Ejemplo', importe=1)
+        m.PublicidadMensual.objects.create(cliente=cliente, clave='ejemplo', periodo='2026-11-01', plataforma='Ejemplo', importe=1)
+        movimiento = m.Movimiento.objects.filter(cliente=cliente).first()
+        m.Cambio.objects.create(cliente=cliente, corrida=movimiento.corrida, tipo='movimiento',
+                                registro=movimiento.pk, accion='cambio', antes={}, despues={})
+
+    def test_guardiana(self):
+        self.assertEqual(set(apps.get_app_config('datos').get_models()), set(REGLAS) | SOLO_CONSOLA)
+        self.assertFalse(set(REGLAS) & SOLO_CONSOLA)
+
+    def test_todos_los_modelos_aislados_en_ambas_direcciones(self):
+        self.poblar(self.a)
+        self.poblar(self.b)
+        for propio, ajeno, dueno, operativo in [(self.a, self.b, self.dueno, self.operativo),
+                                               (self.b, self.a, self.dueno_b, self.operativo_b)]:
+            for modelo in REGLAS:
+                campo = 'pk' if modelo is m.Cliente else 'cliente_id'
+                fila = modelo.objects.filter(**{campo: ajeno.pk}).first()
+                self.assertIsNotNone(fila, modelo.__name__)
+                for persona in (dueno, operativo):
+                    acceso = para_usuario(persona)
+                    with self.subTest(modelo=modelo.__name__, usuario=persona.username):
+                        self.assertEqual(acceso.consultar(modelo, cliente_id=ajeno.pk), [])
+                        self.assertEqual(acceso.consultar(modelo, pk=fila.pk), [])
+                        self.assertEqual(acceso.consultar(modelo, pk=999999999), [])
+                        with self.assertRaises(PermissionDenied):
+                            acceso.guardar(fila)
+                        if modelo is not m.Cliente:
+                            fila.cliente_id = propio.pk
+                            with self.assertRaises(PermissionDenied):
+                                acceso.guardar(fila)
+                            fila.cliente_id = ajeno.pk
+                propias = para_usuario(dueno).consultar(modelo, cliente_id=propio.pk)
+                self.assertTrue(propias)
+                if modelo is m.Membresia:
+                    self.assertEqual(para_usuario(operativo).consultar(modelo), [])
+                else:
+                    self.assertTrue(para_usuario(operativo).consultar(modelo))
+                propia = modelo.objects.filter(**{campo: propio.pk}).first()
+                with self.assertRaises(PermissionDenied):
+                    para_usuario(operativo).guardar(propia)
+        self.assertTrue(m.RegistroAcceso.objects.filter(accion='consulta_rechazada').exists())
+        self.assertTrue(m.RegistroAcceso.objects.filter(accion='guardado_rechazado').exists())
+        for modelo in SOLO_CONSOLA:
+            self.assertEqual(para_usuario(self.finauto).consultar(modelo), [])
+
+    def test_roles_por_cliente_y_permisos_explicitos(self):
+        a, b = self.cuenta(self.a), self.cuenta(self.b)
+        self.cuenta(self.inactivo)
+        m.Membresia.objects.create(cliente=self.b, usuario=self.dueno, rol='operativo')
+        para_usuario(self.dueno).guardar(a)
+        para_usuario(self.dueno).guardar(m.ParametroCliente(cliente=self.a, nombre='prueba', valor=1))
+        with self.assertRaises(PermissionDenied):
+            para_usuario(self.dueno).guardar(b)
+        for persona in (self.superusuario, self.desactivado):
+            self.assertEqual(para_usuario(persona).consultar(m.Cuenta), [])
+            with self.assertRaises(PermissionDenied):
+                para_usuario(persona).guardar(a)
+        self.assertEqual(len(para_usuario(self.lector).consultar(m.Cuenta)), 2)
+        with self.assertRaises(PermissionDenied):
+            para_usuario(self.lector).guardar(b)
+        self.assertEqual(len(para_usuario(self.finauto).consultar(m.Cliente)), 2)
+        para_usuario(self.finauto).guardar(b)
+        with self.assertRaises(PermissionDenied):
+            para_usuario(self.finauto).guardar(m.Cuenta.objects.get(cliente=self.inactivo))
+
+    def test_rechazos_sobreviven_y_guardados_se_deshacen(self):
+        cuenta = self.cuenta(self.a)
+        with self.assertRaises(PermissionDenied), transaction.atomic():
+            para_usuario(self.operativo).guardar(cuenta)
+        self.assertEqual(m.RegistroAcceso.objects.filter(accion='guardado_rechazado').count(), 1)
+        with transaction.atomic():
+            para_usuario(self.dueno).consultar(m.Cuenta, cliente_id=self.b.pk)
+            transaction.set_rollback(True)
+        self.assertEqual(m.RegistroAcceso.objects.filter(accion='consulta_rechazada').count(), 1)
+        with transaction.atomic():
+            cuenta.entidad = 'Otra entidad inventada'
+            para_usuario(self.dueno).guardar(cuenta)
+            registro = m.RegistroAcceso.objects.get(accion='guardado')
+            self.assertEqual(registro.detalle['entidad'], {'anterior': 'Ejemplo', 'nuevo': 'Otra entidad inventada'})
+            transaction.set_rollback(True)
+        cuenta.refresh_from_db()
+        self.assertEqual(cuenta.entidad, 'Ejemplo')
+        self.assertFalse(m.RegistroAcceso.objects.filter(accion='guardado').exists())
+
+    def test_registro_inmutable_en_aplicacion_y_sql(self):
+        registro = registrar('consulta', usuario=self.dueno, cliente_id=self.a.pk)
+        for operacion in (lambda: registro.save(), lambda: registro.delete(),
+                          lambda: m.RegistroAcceso.objects.update(accion='otra'),
+                          lambda: m.RegistroAcceso.objects.all().delete()):
+            with self.assertRaises(ValidationError):
+                operacion()
+        for sql in ("UPDATE datos_registroacceso SET accion='otra'", 'DELETE FROM datos_registroacceso',
+                    'TRUNCATE datos_registroacceso'):
+            with self.assertRaises(IntegrityError), transaction.atomic(), connection.cursor() as cursor:
+                cursor.execute(sql)
+        with self.assertRaises(ProtectedError):
+            self.dueno.delete()
+
+    def test_panel_sesion_rotacion_y_ocho_horas(self):
+        self.assertEqual(self.client.get('/estado/').status_code, 302)
+        sesion = self.client.session
+        sesion['ejemplo'] = True
+        sesion.save()
+        anterior = sesion.session_key
+        respuesta = self.client.post('/cuentas/entrar/', {'username': self.dueno.username, 'password': CLAVE_INGRESO})
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertNotEqual(self.client.session.session_key, anterior)
+        self.assertEqual(respuesta.cookies['sessionid']['max-age'], '')
+        limite = self.client.session['vence_ingreso']
+        respuesta = self.client.get('/estado/')
+        self.assertEqual([p['cliente']['id'] for p in respuesta.context['panel']], [self.a.pk])
+        self.assertTrue(m.RegistroAcceso.objects.filter(accion='consulta', cliente=self.a).exists())
+        self.assertFalse(m.RegistroAcceso.objects.filter(accion='consulta', cliente=self.b).exists())
+        self.assertEqual(self.client.session['vence_ingreso'], limite)
+        with patch('datos.seguridad.timezone.now', return_value=timezone.now() + timedelta(hours=8, seconds=1)):
+            self.assertEqual(self.client.get('/estado/').status_code, 302)
+
+    def intento(self, nombre='dueno-a', clave='incorrecta', ip='192.0.2.5', **meta):
+        return self.client.post('/cuentas/entrar/', {'username': nombre, 'password': clave}, REMOTE_ADDR=ip, **meta)
+
+    def test_bloqueo_no_se_estira_y_fallos_sobreviven_rollback(self):
+        inicio = timezone.now()
+        with patch('datos.seguridad.timezone.now', return_value=inicio):
+            for _ in range(5):
+                with transaction.atomic():
+                    self.intento()
+                    transaction.set_rollback(True)
+            self.assertEqual(m.RegistroAcceso.objects.filter(accion='ingreso_fallido').count(), 5)
+        with patch('datos.seguridad.timezone.now', return_value=inicio + timedelta(minutes=14)):
+            self.assertEqual(self.intento(clave=CLAVE_INGRESO).status_code, 200)
+        self.assertEqual(m.RegistroAcceso.objects.filter(accion='ingreso_bloqueado').count(), 1)
+        with patch('datos.seguridad.timezone.now', return_value=inicio + timedelta(minutes=15, seconds=1)):
+            self.assertEqual(self.intento(clave=CLAVE_INGRESO).status_code, 302)
+
+    def test_ip_falsa_no_evade_limite_y_usuario_inexistente_mismo_mensaje(self):
+        for numero in range(20):
+            self.intento(nombre=f'inexistente-{numero}', HTTP_X_FORWARDED_FOR=f'198.51.100.{numero + 1}')
+        bloqueada = self.intento(clave=CLAVE_INGRESO)
+        inexistente = self.intento(nombre='nadie')
+        self.assertEqual(bloqueada.status_code, 200)
+        self.assertEqual(list(bloqueada.context['form'].non_field_errors()), list(inexistente.context['form'].non_field_errors()))
+        self.assertEqual(set(m.RegistroAcceso.objects.values_list('ip', flat=True)), {'192.0.2.5'})
+
+    @override_settings(FINAUTO_DETRAS_DE_PROXY=True, FINAUTO_PROXIES_CONFIABLES=['192.0.2.0/24'],
+                       SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO', 'https'))
+    def test_proxy_solo_confia_en_su_red_y_ultimo_valor(self):
+        for remoto, esperado in [('192.0.2.3', '203.0.113.7'), ('198.51.100.2', '198.51.100.2')]:
+            request = RequestFactory().get('/', REMOTE_ADDR=remoto, HTTP_X_FORWARDED_FOR='203.0.113.1, 203.0.113.7')
+            self.assertEqual(ip_del_pedido(request), esperado)
+        from datos.seguridad import ProxySeguro
+        request = RequestFactory().get('/', REMOTE_ADDR='198.51.100.2', HTTP_X_FORWARDED_PROTO='https')
+        self.assertFalse(ProxySeguro(lambda r: r.is_secure())(request))
+
+    def test_intentos_simultaneos_respetan_limites(self):
+        def intentar(numero):
+            try:
+                request = RequestFactory().post('/', REMOTE_ADDR=f'192.0.2.{numero + 1}')
+                return authenticate(request, username='dueno-a', password='incorrecta')
+            finally:
+                connections.close_all()
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            self.assertEqual(list(pool.map(intentar, range(8))), [None] * 8)
+        self.assertEqual(m.RegistroAcceso.objects.filter(accion='ingreso_fallido').count(), 5)
+        self.assertEqual(m.RegistroAcceso.objects.filter(accion='ingreso_bloqueado').count(), 3)
+
+    def test_intentos_simultaneos_por_ip(self):
+        for numero in range(19):
+            self.intento(nombre=f'inventado-{numero}')
+
+        def intentar(numero):
+            try:
+                request = RequestFactory().post('/', REMOTE_ADDR='192.0.2.5')
+                return authenticate(request, username=f'otro-{numero}', password='inventada')
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(intentar, range(4)))
+        self.assertEqual(m.RegistroAcceso.objects.filter(accion='ingreso_fallido').count(), 20)
+        self.assertEqual(m.RegistroAcceso.objects.filter(accion='ingreso_bloqueado').count(), 3)
+
+    def test_ingreso_sin_request_no_cuenta_dos_veces(self):
+        for _ in range(6):
+            self.assertIsNone(authenticate(username='inexistente', password='inventada'))
+        self.assertEqual(m.RegistroAcceso.objects.filter(accion='ingreso_fallido').count(), 5)
+        self.assertEqual(m.RegistroAcceso.objects.filter(accion='ingreso_bloqueado').count(), 1)
+
+    def test_bloqueo_dura_desde_el_ultimo_fallo(self):
+        inicio = timezone.now()
+        for minuto in (0, 1, 2, 3, 14):
+            with patch('datos.seguridad.timezone.now', return_value=inicio + timedelta(minutes=minuto)):
+                self.intento()
+        with patch('datos.seguridad.timezone.now', return_value=inicio + timedelta(minutes=20)):
+            self.assertEqual(self.intento(clave=CLAVE_INGRESO).status_code, 200)
+        with patch('datos.seguridad.timezone.now', return_value=inicio + timedelta(minutes=29, seconds=1)):
+            self.assertEqual(self.intento(clave=CLAVE_INGRESO).status_code, 302)
+
+    def test_auditoria_filtros_fechas_y_limite(self):
+        momento = timezone.now().replace(hour=2, minute=30)
+        with patch('django.utils.timezone.now', return_value=momento):
+            registrar('consulta', usuario=self.dueno, cliente_id=self.a.pk)
+            registrar('consulta', usuario=self.dueno, cliente_id=self.a.pk)
+        salida = StringIO()
+        dia_local = timezone.localtime(momento).date().isoformat()
+        call_command('auditoria', cliente=self.a.codigo, usuario=self.dueno.username, accion='consulta',
+                     desde=dia_local, hasta=dia_local, limite=1, stdout=salida)
+        self.assertIn('Hay más registros', salida.getvalue())
+        self.assertIn(self.dueno.username, salida.getvalue())
+
+
+class SecretosPrueba(TransactionTestCase):
+    def setUp(self):
+        self.a = m.Cliente.objects.create(codigo='ejemplo', nombre='Ejemplo')
+        self.vieja, self.nueva = Fernet.generate_key().decode(), Fernet.generate_key().decode()
+        self.entorno = patch.dict(os.environ, FINAUTO_CLAVES_CIFRADO=self.vieja)
+        self.entorno.start()
+        self.addCleanup(self.entorno.stop)
+        self.valor = 'valor-inventado-del-conector-128'
+
+    def test_ida_vuelta_rotacion_y_nueva_sola(self):
+        secreto = guardar_secreto(self.a, 'conector', self.valor)
+        guardar_secreto(None, 'general', self.valor)
+        self.assertEqual(leer_secreto(self.a, 'conector'), self.valor)
+        self.assertNotIn(self.valor, str(secreto))
+        self.assertNotIn(self.valor, repr(secreto))
+        self.assertNotIn(self.valor.encode(), bytes(secreto.valor_cifrado))
+        os.environ['FINAUTO_CLAVES_CIFRADO'] = self.nueva + ',' + self.vieja
+        self.assertEqual(rotar_secretos(), 2)
+        antes = list(m.Secreto.objects.values_list('valor_cifrado', flat=True))
+        self.assertEqual(rotar_secretos(), 0)
+        self.assertEqual(antes, list(m.Secreto.objects.values_list('valor_cifrado', flat=True)))
+        os.environ['FINAUTO_CLAVES_CIFRADO'] = self.nueva
+        self.assertEqual(leer_secreto(None, 'general'), self.valor)
+        self.assertEqual(leer_secreto(self.a, 'conector'), self.valor)
+
+    def test_rotacion_se_deshace_entera_si_una_clave_falla(self):
+        guardar_secreto(self.a, 'primero', self.valor)
+        with patch.dict(os.environ, FINAUTO_CLAVES_CIFRADO=Fernet.generate_key().decode()):
+            guardar_secreto(self.a, 'segundo', self.valor)
+        antes = list(m.Secreto.objects.values())
+        os.environ['FINAUTO_CLAVES_CIFRADO'] = self.nueva + ',' + self.vieja
+        with self.assertRaisesMessage(ErrorSecreto, 'segundo'):
+            rotar_secretos()
+        self.assertEqual(list(m.Secreto.objects.values()), antes)
+        self.assertFalse(m.RegistroAcceso.objects.filter(accion='secreto_rotado').exists())
+
+    def test_sin_clave_equivocada_unicidad_y_comandos(self):
+        guardar_secreto(None, 'general', self.valor)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            m.Secreto.objects.create(cliente=None, nombre='general', valor_cifrado=b'ejemplo', version_clave='ejemplo')
+        with patch.dict(os.environ, FINAUTO_CLAVES_CIFRADO=self.nueva):
+            with self.assertRaises(ErrorSecreto) as error:
+                leer_secreto(None, 'general')
+            self.assertNotIn(self.valor, str(error.exception))
+        with patch.dict(os.environ, FINAUTO_CLAVES_CIFRADO=''):
+            for operacion in (lambda: leer_secreto(None, 'general'), lambda: guardar_secreto(None, 'otro', self.valor), rotar_secretos):
+                with self.assertRaisesMessage(ErrorSecreto, 'FINAUTO_CLAVES_CIFRADO'):
+                    operacion()
+        with self.assertRaises(CommandError) as error:
+            call_command('secreto', 'guardar', '--general', '--nombre', 'general', '--valor', self.valor)
+        self.assertNotIn(self.valor, str(error.exception))
+        salida = StringIO()
+        with patch('sys.stdin', StringIO(self.valor + '\n')):
+            call_command('secreto', 'guardar', '--cliente', self.a.codigo, '--nombre', 'conector', stdout=salida)
+        call_command('secreto', 'listar', stdout=salida)
+        self.assertNotIn(self.valor, salida.getvalue())
+        call_command('secreto', 'borrar', '--general', '--nombre', 'general', stdout=salida)
+        self.assertTrue(m.Secreto.objects.filter(cliente=None).exists())
+        call_command('secreto', 'borrar', '--general', '--nombre', 'general', '--confirmar', stdout=salida)
+        self.assertFalse(m.Secreto.objects.filter(cliente=None).exists())
+        self.assertTrue(m.RegistroAcceso.objects.filter(accion='secreto_borrado').exists())
+
+    def test_registro_e_historial_nunca_contienen_valores_ni_password(self):
+        call_command('importar_csv', cliente=self.a.codigo,
+                     carpeta=Path(__file__).parent / 'ejemplos', stdout=StringIO())
+        movimiento = m.Movimiento.objects.first()
+        m.Cambio.objects.create(cliente=self.a, corrida=movimiento.corrida, tipo='movimiento',
+                                registro=movimiento.pk, accion='cambio', antes={'monto': '1'}, despues={'monto': '2'})
+        guardar_secreto(self.a, 'conector', self.valor)
+        self.client.post('/cuentas/entrar/', {'username': 'inventado', 'password': CLAVE_INGRESO})
+        for modelo in (m.RegistroAcceso, m.Cambio):
+            for fila in modelo.objects.values():
+                texto = json.dumps(fila, default=str)
+                self.assertNotIn(self.valor, texto)
+                self.assertNotIn(CLAVE_INGRESO, texto)
+
+
+class MigracionSeguridadPrueba(TransactionTestCase):
+    def test_reversa_y_grupo_desde_base_sin_permisos(self):
+        ejecutor = MigrationExecutor(connection)
+        ultima = ejecutor.loader.graph.leaf_nodes()
+        try:
+            ejecutor.migrate([('datos', '0009_inmutabilidad_postgres')])
+            Group.objects.filter(name='Finauto').delete()
+            Permission.objects.filter(content_type__app_label='datos', codename__in=[
+                'ver_todos_los_clientes', 'administrar_todos_los_clientes']).delete()
+            MigrationExecutor(connection).migrate(ultima)
+            self.assertEqual(set(Group.objects.get(name='Finauto').permissions.values_list('codename', flat=True)),
+                             {'ver_todos_los_clientes', 'administrar_todos_los_clientes'})
+        finally:
+            MigrationExecutor(connection).migrate(ultima)

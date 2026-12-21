@@ -207,6 +207,9 @@ class SeparacionPrueba(TestCase):
         acceso = para_usuario(self.usuario)
         self.assertEqual([fila["id"] for fila in acceso.consultar(Cliente)], [self.a.pk])
         self.assertEqual(acceso.consultar(Cuenta, cliente_id=self.b.pk), [])
+        with self.assertRaises(PermissionDenied):
+            acceso.guardar(Cuenta(cliente=self.a, identificador="rechazada", clase="caja", moneda="ARS"))
+        Membresia.objects.filter(cliente=self.a, usuario=self.usuario).update(rol="dueno")
         cuenta_a = acceso.guardar(Cuenta(
             cliente=self.a, identificador="cuenta-a", clase="caja", entidad="Caja de prueba", moneda="ARS",
         ))
@@ -228,6 +231,9 @@ class SeparacionPrueba(TestCase):
         with self.assertRaises(PermissionDenied):
             acceso.guardar(self.cuenta_b)
         Membresia.objects.create(cliente=self.b, usuario=self.usuario, rol="operativo")
+        with self.assertRaises(PermissionDenied):
+            acceso.guardar(self.cuenta_b)
+        Membresia.objects.filter(cliente=self.b, usuario=self.usuario).update(rol="dueno")
         acceso.guardar(self.cuenta_b)
 
     def test_movimiento_cruzado_falla_en_modelo_y_en_base(self):

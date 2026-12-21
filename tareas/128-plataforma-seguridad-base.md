@@ -1,5 +1,5 @@
 # Tarea 128 — Plataforma: permisos por rol, registro de accesos, secretos cifrados y pruebas de aislamiento
-Estado: en Codex
+Estado: lista para revisión
 Rama: tarea/plataforma-seguridad-base
 
 ## Objetivo
@@ -146,7 +146,60 @@ Solo dentro de `plataforma/` (código, migraciones nuevas, comandos, pruebas exi
   copia de los datos del piloto la hace Claude en la revisión.
 
 ## Qué hice
-(Codex completa esta sección: qué cambió, en qué archivos, decisiones que tomó y por qué, y el resultado de cada comprobación.)
+Implementación terminada, sólo dentro de `plataforma/` y esta consigna.
+
+- `datos/acceso.py`: tabla central por modelo y rol, lista de tablas de consola, permisos explícitos
+  de lectura y administración, clientes activos y guardados limitados a cuentas/parámetros. Se
+  conserva el aislamiento por cliente, por ID y al intentar cambiar el cliente de una fila.
+- `models.py` y migraciones 0010/0011: registro de accesos inmutable en aplicación y Postgres
+  (UPDATE, DELETE y TRUNCATE), secretos únicos también sin cliente, permiso de administración
+  y grupo Finauto. La migración crea explícitamente los permisos antes de asignarlos.
+- `auditoria.py`, `seguridad.py`, `apps.py` y la vista: señales de ingreso/salida, consultas por
+  cliente, antes/después de guardados, rechazos persistentes, bloqueo por usuario/IP con candados
+  de Postgres y vencimiento fijo de sesión. Los rechazos usan conexión independiente en UTC;
+  sus referencias se guardan en el detalle, sin FK a filas que podrían estar sin confirmar o
+  bloqueadas por la operación rechazada. Los guardados correctos comparten transacción con el dato.
+- `settings.py`: cookies seguras, HTTPS, HSTS, validadores de contraseña, entorno obligatorio y
+  confianza explícita en el proxy. Se valida el entorno antes de iniciar una base local.
+- `secretos.py` y comandos `secreto`/`auditoria`: Fernet/MultiFernet, rotación completa e idempotente,
+  valores sólo por teclado oculto o stdin, listado sin valores, borrado confirmado y filtros de
+  auditoría con fechas de Buenos Aires. La versión es la huella de la clave, estable aunque se
+  retire otra clave de la lista. Los errores de argumentos del comando tampoco repiten valores.
+- Instalé en `plataforma/.venv` y fijé en `requirements.txt`: `cryptography==51.0.1`, más sus
+  dependencias `cffi==2.1.1` y `pycparser==3.12`. No se cargaron claves ni tokens reales.
+- Adapté la prueba existente del operativo, conservando los controles anteriores. Sumé pruebas
+  de todos los modelos en ambas direcciones, roles distintos por cliente, grupo Finauto,
+  superusuario sin permisos, clientes/usuarios inactivos, registro, sesiones, proxy, bloqueos
+  simultáneos por usuario y por IP, secretos, comandos y migraciones.
+- El runner permite limpiar con TRUNCATE únicamente durante la limpieza de bases `test_`, en
+  una transacción; la protección normal sigue activa. La prueba de migración anterior restaura
+  la última migración. `LEEME.md` y `MAPEO.md` explican el funcionamiento en criollo.
+
+Comprobaciones realizadas con datos inventados y un Postgres temporal aislado, indicando
+siempre `FINAUTO_DB_URL`. No se abrió la base del piloto ni archivos de clientes:
+
+- `manage.py test --noinput`: **119 pruebas en verde**, incluidas las 100 anteriores.
+- `manage.py check`: sin problemas.
+- `manage.py makemigrations --check`: sin cambios pendientes.
+- `manage.py check --deploy` con entorno ficticio: sólo **security.W005 y security.W021**,
+  visibles y documentadas, sin silenciar advertencias.
+- Arranque sin hosts, sin orígenes CSRF y con proxy habilitado sin lista confiable: los tres
+  casos se rechazan antes de abrir la base.
+- Migraciones desde base vacía y reversa/avance 0011 → 0009 → 0011 comprobados por las pruebas;
+  se verifica el grupo incluso borrando previamente sus permisos. También pasan las pruebas
+  anteriores que retroceden a 0004.
+- `pip check`: sin dependencias rotas. `git diff --check`: limpio.
+- Postgres temporal apagado y carpeta temporal eliminada; no se apagó ningún otro servidor.
+- Revisión del diff: ejemplos inventados, sin datos de clientes, claves, valores de secretos
+  ni correos reales. Los archivos temporales de prueba no forman parte del commit.
+
+## Dudas
+
+No quedan dudas que impidan revisar la tarea. Las referencias de los rechazos están en JSON
+para que el registro sobreviva incluso si las filas referenciadas todavía no fueron confirmadas;
+la identidad textual queda conservada. La prueba con copia del piloto corresponde a la revisión.
+Lo de B5 sigue fuera de alcance: código por mail, segundo factor, copias, dos ambientes y usuario
+de base sin TRUNCATE.
 
 ## Revisión
 (La completan Claude y Astra.)

@@ -1,73 +1,100 @@
 from django.contrib.auth.models import Permission
-from django.core.exceptions import PermissionDenied
-from django.db import transaction
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 
-from .models import (
-    Cambio, Cliente, Corrida, Cotizacion, Cuenta, FlexMensual, Liberacion, Membresia, Movimiento,
-    ParametroCliente, PublicidadDiaria, PublicidadMensual, SaldoDiario, Venta, VentaItem,
-)
+from . import models as m
+from .auditoria import registrar
 
-EDITABLES = (Cuenta, ParametroCliente)
-CONSULTABLES = (*EDITABLES, Membresia, Corrida, Cliente, Cotizacion, Cambio,
-               FlexMensual, Liberacion, Movimiento, PublicidadDiaria, PublicidadMensual,
-               SaldoDiario, Venta, VentaItem)
+# Cada tabla nueva debe elegir sus roles; la prueba guardiana evita olvidos.
+REGLAS = {
+    modelo: {'ver': {'dueno', 'operativo'}, 'guardar': set()}
+    for modelo in (m.Cliente, m.Corrida, m.Cotizacion, m.Cambio, m.FlexMensual,
+                   m.Liberacion, m.Movimiento, m.PublicidadDiaria, m.PublicidadMensual,
+                   m.SaldoDiario, m.Venta, m.VentaItem)
+}
+REGLAS.update({m.Membresia: {'ver': {'dueno'}, 'guardar': set()},
+               m.Cuenta: {'ver': {'dueno', 'operativo'}, 'guardar': {'dueno'}},
+               m.ParametroCliente: {'ver': {'dueno', 'operativo'}, 'guardar': {'dueno'}}})
+SOLO_CONSOLA = {m.Original, m.Secreto, m.RegistroAcceso}
+EDITABLES = tuple(modelo for modelo, reglas in REGLAS.items() if reglas['guardar'])
+CONSULTABLES = tuple(REGLAS)
 
 
-def para_usuario(usuario):
-    """Entrada para las futuras pantallas con sesión iniciada."""
-    return DatosDelUsuario(usuario)
+def para_usuario(usuario, request=None):
+    return DatosDelUsuario(usuario, request)
 
 
 class DatosDelUsuario:
-    def __init__(self, usuario):
-        self.usuario = usuario
+    def __init__(self, usuario, request=None):
+        self.usuario, self.request = usuario, request
 
     def _habilitado(self):
         return self.usuario.is_authenticated and self.usuario.is_active
 
-    def _membresias(self):
-        return Membresia.objects.filter(usuario=self.usuario, cliente__activo=True)
-
-    def _ve_todos(self):
-        # El permiso tiene que estar asignado a la persona o a uno de sus grupos.
+    def _permiso(self, nombre):
+        # Ser superusuario no reemplaza una asignación explícita.
         return Permission.objects.filter(
             Q(user=self.usuario) | Q(group__user=self.usuario),
-            content_type__app_label="datos",
-            content_type__model="cliente",
-            codename="ver_todos_los_clientes",
+            content_type__app_label='datos', content_type__model='cliente', codename=nombre,
         ).exists()
 
+    def _clientes(self, modelo, accion):
+        if modelo not in REGLAS or not self._habilitado():
+            return m.Cliente.objects.none()
+        roles = REGLAS[modelo][accion]
+        clientes = m.Cliente.objects.filter(activo=True)
+        permiso = 'ver_todos_los_clientes' if accion == 'ver' else 'administrar_todos_los_clientes'
+        if roles and self._permiso(permiso):
+            return clientes
+        return clientes.filter(membresia__usuario=self.usuario, membresia__rol__in=roles)
+
+    def _registrar(self, accion, modelo, **datos):
+        return registrar(accion, usuario=self.usuario, request=self.request,
+                         modelo=modelo._meta.model_name, **datos)
+
     def consultar(self, modelo, *, cliente_id=None, pk=None):
-        if modelo not in CONSULTABLES or not self._habilitado():
+        clientes = self._clientes(modelo, 'ver')
+        campo = 'pk' if modelo is m.Cliente else 'cliente_id'
+        if modelo not in REGLAS or (cliente_id is not None and not clientes.filter(pk=cliente_id).exists()):
+            self._registrar('consulta_rechazada', modelo, independiente=True,
+                            detalle={'cliente_solicitado': cliente_id, 'pk': pk})
             return []
-        datos = modelo.objects.all()
-        campo = "pk" if modelo is Cliente else "cliente_id"
-        if not self._ve_todos():
-            datos = datos.filter(**{f"{campo}__in": self._membresias().values("cliente_id")})
+        datos = modelo.objects.filter(**{f'{campo}__in': clientes.values('pk')})
         if cliente_id is not None:
             datos = datos.filter(**{campo: cliente_id})
         if pk is not None:
             datos = datos.filter(pk=pk)
-        # Devolvemos los datos, sin objetos con métodos para cambiarlos o recorrer relaciones.
-        return list(datos.values())
-
-    @transaction.atomic
-    def guardar(self, dato):
-        if (
-            type(dato) not in EDITABLES
-            or not self._habilitado()
-            or not self._membresias().select_for_update().filter(cliente_id=dato.cliente_id).exists()
-        ):
-            raise PermissionDenied("No tenés acceso de escritura a este cliente.")
-        if dato.pk is None:
-            dato.save(force_insert=True)
+        filas = list(datos.values())
+        if pk is not None and not filas:
+            self._registrar('consulta_rechazada', modelo, independiente=True, detalle={'pk': pk})
         else:
-            # Un ID escrito a mano tampoco permite cambiar de dueño una fila existente.
-            existe = type(dato).objects.select_for_update().filter(
-                pk=dato.pk, cliente_id=dato.cliente_id,
-            ).exists()
-            if not existe:
-                raise PermissionDenied("El dato no pertenece a este cliente.")
-            dato.save(force_update=True)
+            # Una consulta conjunta deja una entrada por cliente, incluso sin filas.
+            ids = [cliente_id] if cliente_id is not None else list(clientes.values_list('pk', flat=True))
+            for cid in ids:
+                cantidad = sum((fila['id'] if modelo is m.Cliente else fila['cliente_id']) == cid for fila in filas)
+                self._registrar('consulta', modelo, cliente_id=cid, filas=cantidad)
+        return filas
+
+    def guardar(self, dato):
+        modelo = type(dato)
+        try:
+            with transaction.atomic():
+                cid = getattr(dato, 'cliente_id', None)
+                if not self._clientes(modelo, 'guardar').select_for_update().filter(pk=cid).exists():
+                    raise PermissionDenied('No tenés acceso de escritura a este cliente.')
+                antes = None
+                if dato.pk is not None:
+                    antes = modelo.objects.select_for_update().filter(pk=dato.pk, cliente_id=cid).values().first()
+                    if antes is None:
+                        raise PermissionDenied('No tenés acceso de escritura a este cliente.')
+                dato.save(force_insert=dato.pk is None, force_update=dato.pk is not None)
+                despues = modelo.objects.filter(pk=dato.pk).values().get()
+                cambios = {campo: {'anterior': (antes or {}).get(campo), 'nuevo': valor}
+                           for campo, valor in despues.items() if (antes or {}).get(campo) != valor}
+                self._registrar('guardado', modelo, cliente_id=cid, filas=1, detalle=cambios)
+        except (PermissionDenied, ValidationError, IntegrityError):
+            self._registrar('guardado_rechazado', modelo, independiente=True,
+                            detalle={'cliente_solicitado': getattr(dato, 'cliente_id', None), 'pk': dato.pk})
+            raise
         return dato

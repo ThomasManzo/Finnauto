@@ -102,7 +102,7 @@ export FINAUTO_DEBUG=1
 .venv/bin/python manage.py test
 ```
 
-Django crea una base de prueba aparte y la borra al terminar. Los comandos de consola los opera quien administra la base. Para futuras pantallas con sesión, `datos.acceso.para_usuario(usuario)` comprueba la membresía al consultar y guardar. Solo permite editar cuentas y parámetros; los datos importados se corrigen desde sus fuentes. El historial se consulta por cliente y los originales no se exponen por esta entrada. El permiso explícito `datos.ver_todos_los_clientes` amplía la lectura. Para guardar, sigue haciendo falta una membresía en el cliente. El alta de clientes, la asignación de membresías quedan a cargo de quien administra la base. Las cotizaciones se importan por cliente.
+Django crea una base de prueba aparte y la borra al terminar. Los comandos de consola los opera quien administra la base. Para futuras pantallas con sesión, `datos.acceso.para_usuario(usuario)` comprueba la membresía al consultar y guardar. Solo permite editar cuentas y parámetros; los datos importados se corrigen desde sus fuentes. El historial se consulta por cliente y los originales no se exponen por esta entrada. El permiso explícito `datos.ver_todos_los_clientes` amplía la lectura. Para guardar hace falta membresía de dueño o el permiso explícito `datos.administrar_todos_los_clientes`. El alta de clientes, la asignación de membresías quedan a cargo de quien administra la base. Las cotizaciones se importan por cliente.
 
 ## Revisar originales e integridad
 
@@ -150,3 +150,111 @@ cobertura puede ser antigua y queda como aviso. Una fila agregada por SQL con es
 condiciones es indistinguible de una vieja: es un límite conocido del control. Tampoco se ve si
 alguien borra por SQL una fila vieja sin original, anterior al comienzo de los archivos, o posterior
 al final si después hubo otra importación.
+
+## Seguridad
+
+El acceso de las pantallas pasa por `datos.acceso.para_usuario`. Cada modelo está clasificado
+allí; una prueba falla si se agrega una tabla sin decidir sus permisos.
+
+| Acceso | Puede ver | Puede guardar |
+| --- | --- | --- |
+| Dueño | Todo lo de sus clientes, incluidas las membresías | Cuentas y parámetros |
+| Operativo | Los datos de sus clientes, sin membresías | Nada por ahora |
+| Grupo Finauto | Todos los clientes activos, incluidas las membresías | Cuentas y parámetros de clientes activos |
+| Permiso de ver todos solamente | Todos los clientes activos | Sólo donde además tenga membresía de dueño |
+
+Los originales, los secretos y el registro de accesos se usan sólo por consola. El historial de
+cambios se puede consultar por cliente. Un cliente inactivo queda afuera para todos. Un usuario
+inactivo no accede. Ser superusuario no da acceso por sí solo: hacen falta membresías o permisos
+asignados explícitamente. Ser dueño en un cliente no amplía el acceso a otro.
+
+Quien administra la base crea la persona con los mecanismos de Django y le asigna una
+`Membresia` con cliente y rol `dueno` u `operativo`. Para el equipo interno puede agregarla al
+grupo `Finauto`, creado por la migración. El grupo tiene `datos.ver_todos_los_clientes` y
+`datos.administrar_todos_los_clientes`; son permisos separados para no confundir lectura con
+escritura. Las contraseñas nuevas se validan con un mínimo de 12 caracteres, sin claves comunes,
+sólo numéricas o parecidas al usuario. Quien da el alta por código debe usar los validadores de
+Django: `create_user` por sí solo no los ejecuta.
+
+El registro conserva ingresos, fallos, bloqueos, salidas, consultas por cliente, cambios y
+operaciones con secretos. Los cambios de cuentas y parámetros incluyen el antes y el después.
+No incluye contraseñas ni valores de secretos. La aplicación y Postgres rechazan editarlo,
+borrarlo o vaciarlo con TRUNCATE. Las personas se desactivan: no se borran si están referenciadas.
+Los rechazos se confirman en una conexión aparte para sobrevivir a un rollback; conservan el
+nombre del usuario y los números solicitados en `detalle`, sin depender de filas que podrían
+estar bloqueadas o todavía sin confirmar. Las acciones de consola sin persona identificada
+conservan el usuario del sistema operativo. Consultar la auditoría también deja una entrada.
+
+```sh
+.venv/bin/python manage.py auditoria --cliente comercio-ejemplo
+.venv/bin/python manage.py auditoria --usuario operador-ejemplo --accion guardado --desde 2026-11-01 --hasta 2026-11-30 --limite 100
+```
+
+Las fechas incluyen el día completo en Buenos Aires. Por defecto muestra los 50 más recientes
+y avisa si hay más. El registro es privado: no subir su salida a git.
+
+Después de 5 fallos por nombre de usuario o 20 por IP en 15 minutos, el ingreso queda bloqueado
+hasta 15 minutos después del último fallo. Los intentos bloqueados no estiran ese plazo.
+Los pedidos simultáneos esperan por usuario e IP antes de comprobar el límite. La sesión rota
+al entrar y vence a las 8 horas desde ese ingreso, aunque haya actividad; también se cierra al
+cerrar el navegador. Las constantes del bloqueo están en `datos/seguridad.py`.
+
+### Secretos de los conectores
+
+`FINAUTO_CLAVES_CIFRADO` contiene claves Fernet separadas por comas: la primera cifra y todas
+sirven para leer. Se cargan por un canal privado del entorno, nunca como argumento ni dentro del
+repo. No hay clave de respaldo ni de desarrollo. Sin esa variable la plataforma funciona, pero
+ninguna operación de secretos está disponible. La versión guardada es una huella de la clave,
+no su posición en la lista: no cambia al retirar una clave vieja.
+
+```sh
+.venv/bin/python manage.py secreto guardar --cliente comercio-ejemplo --nombre conector-ejemplo
+.venv/bin/python manage.py secreto guardar --general --nombre servicio-ejemplo
+.venv/bin/python manage.py secreto listar
+.venv/bin/python manage.py secreto rotar
+.venv/bin/python manage.py secreto borrar --cliente comercio-ejemplo --nombre conector-ejemplo
+.venv/bin/python manage.py secreto borrar --cliente comercio-ejemplo --nombre conector-ejemplo --confirmar
+```
+
+Guardar pide el valor sin mostrarlo; si recibe una entrada estándar que no es una terminal,
+la lee completa y quita los saltos de línea finales. No acepta el valor como argumento.
+Listar muestra nombres, cliente, versión y fechas. No hay comando para revelar un secreto.
+Los conectores usan `guardar_secreto(cliente, nombre, valor)` y `leer_secreto(cliente, nombre)`;
+para uno general, `cliente=None`.
+
+Para rotar, agregá una clave nueva **primera** y conservá las anteriores en el entorno. Corré
+`secreto rotar`: si falla cualquiera, se deshace todo. Después de terminar se pueden retirar
+las claves viejas del entorno activo. Repetir la rotación no cambia lo que ya quedó con la nueva.
+Conservá las claves necesarias para recuperar copias antiguas en el respaldo privado que se
+configure en el servidor. El cifrado usa [Fernet y MultiFernet de cryptography](https://cryptography.io/en/stable/fernet/).
+
+### Entorno de producción
+
+Con `FINAUTO_DEBUG` distinto de `1` hacen falta:
+
+- `FINAUTO_SECRET_KEY`: clave privada de Django, larga y aleatoria.
+- `FINAUTO_ALLOWED_HOSTS`: hosts separados por comas, por ejemplo `plataforma.example.test`.
+- `FINAUTO_CSRF_TRUSTED_ORIGINS`: orígenes HTTPS separados por comas, por ejemplo `https://plataforma.example.test`.
+- `FINAUTO_DB_URL`: conexión privada de Postgres del servidor. Sin ella se usa el Postgres local.
+- `FINAUTO_CLAVES_CIFRADO`: sólo cuando se operen secretos.
+
+Si hay proxy, configurar `FINAUTO_DETRAS_DE_PROXY=1` y `FINAUTO_PROXIES_CONFIABLES` con sus IP o
+redes separadas por comas. La lista vacía impide arrancar. Sólo desde esas direcciones se acepta
+el último valor de `X-Forwarded-For` y `X-Forwarded-Proto`, que debe agregar o reemplazar el proxy.
+Desde otras direcciones los encabezados no cambian la IP ni el reconocimiento de HTTPS.
+En desarrollo sólo se aceptan `localhost` y `127.0.0.1`.
+
+En producción se fuerza HTTPS, las cookies de sesión y CSRF sólo viajan por HTTPS y HSTS dura
+un año. Se evita interpretar contenido como otro tipo y se limita la referencia que se envía a
+otros sitios. `manage.py check --deploy` deja visibles **security.W005 y security.W021** porque
+HSTS se eligió sin subdominios ni preload, para no afectar otros subdominios. No se silencia
+ninguna advertencia.
+
+Quedan para B5 del servidor: ingreso con código por mail, segundo factor de administradores,
+copias de seguridad, dos ambientes y usuario de base sin permiso de TRUNCATE. Estas protecciones
+no reemplazan la administración del acceso directo a Postgres.
+
+Las pruebas usan otra base. Su runner habilita TRUNCATE únicamente durante la limpieza, dentro
+de una transacción y sólo sobre bases cuyo nombre empieza con `test_`; no cambia los triggers
+que protegen la ejecución normal. Para probar sin iniciar el Postgres habitual, definir siempre
+`FINAUTO_DB_URL` apuntando a un servidor de pruebas aislado.

@@ -1,0 +1,133 @@
+from contextvars import ContextVar
+from datetime import timedelta
+from ipaddress import ip_address, ip_network
+
+from django.conf import settings
+from django.contrib.auth import logout
+from django.contrib.auth.backends import ModelBackend
+from django.contrib.auth.signals import user_logged_in, user_logged_out, user_login_failed
+from django.core.exceptions import PermissionDenied
+from django.dispatch import receiver
+from django.utils import timezone
+
+from .auditoria import conexion_independiente, registrar
+
+FALLOS_USUARIO = 5
+FALLOS_IP = 20
+VENTANA = timedelta(minutes=15)
+DURACION_SESION = timedelta(hours=8)
+_fallo_sin_pedido = ContextVar('fallo_sin_pedido', default=False)
+
+
+def proxy_confiable(request):
+    try:
+        return settings.FINAUTO_DETRAS_DE_PROXY and any(
+            ip_address(request.META.get('REMOTE_ADDR', '')) in ip_network(red)
+            for red in settings.FINAUTO_PROXIES_CONFIABLES)
+    except ValueError:
+        return False
+
+
+def ip_del_pedido(request):
+    if request is None:
+        return None
+    valor = request.META.get('REMOTE_ADDR', '')
+    if proxy_confiable(request):
+        valor = request.META.get('HTTP_X_FORWARDED_FOR', valor).split(',')[-1].strip()
+    try:
+        return str(ip_address(valor))
+    except ValueError:
+        return None
+
+
+class ProxySeguro:
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        # SecurityMiddleware sólo recibe el encabezado agregado por nuestro proxy.
+        if not proxy_confiable(request):
+            request.META.pop('HTTP_X_FORWARDED_PROTO', None)
+        elif 'HTTP_X_FORWARDED_PROTO' in request.META:
+            request.META['HTTP_X_FORWARDED_PROTO'] = request.META['HTTP_X_FORWARDED_PROTO'].split(',')[-1].strip()
+        return self.get_response(request)
+
+
+class SesionLimitada:
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.user.is_authenticated:
+            limite = request.session.get('vence_ingreso')
+            if limite is None or timezone.now().timestamp() >= limite:
+                logout(request)
+        return self.get_response(request)
+
+
+class IngresoProtegido(ModelBackend):
+    def authenticate(self, request, username=None, password=None, **kwargs):
+        nombre = username if username is not None else kwargs.get('username', '')
+        nombre = nombre or ''
+        ip = ip_del_pedido(request)
+        if request is not None:
+            request._fallo_registrado = False
+        else:
+            _fallo_sin_pedido.set(False)
+        # Los candados cubren el conteo, la contraseña y el registro del fallo.
+        # Pedidos simultáneos del mismo usuario o IP esperan su turno.
+        with conexion_independiente() as c, c.transaction():
+            for clave in sorted({f'usuario:{nombre}', f'ip:{ip}'} if ip else {f'usuario:{nombre}'}):
+                c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', [clave])
+            ahora = timezone.now()
+            bloqueado = False
+            for campo, valor, limite in [('nombre_usuario', nombre, FALLOS_USUARIO), ('ip', ip, FALLOS_IP)]:
+                if valor is None:
+                    continue
+                ultimo = c.execute(
+                    f"SELECT max(momento) FROM datos_registroacceso WHERE accion='ingreso_fallido' "
+                    f"AND {campo}=%s AND momento>%s", [valor, ahora - VENTANA]).fetchone()[0]
+                # Una vez alcanzado el umbral, se espera desde el último fallo.
+                if ultimo:
+                    anteriores = c.execute(
+                        f"SELECT count(*) FROM datos_registroacceso WHERE accion='ingreso_fallido' "
+                        f"AND {campo}=%s AND momento>%s AND momento<=%s",
+                        [valor, ultimo - VENTANA, ultimo]).fetchone()[0]
+                    bloqueado |= anteriores >= limite
+            usuario = None if bloqueado else super().authenticate(request, username=nombre, password=password, **kwargs)
+            if usuario is None:
+                # Emitimos la señal antes de soltar los candados. Django volverá a emitirla;
+                # la marca evita contar dos veces el mismo intento.
+                user_login_failed.send(sender=type(self), credentials={'username': nombre},
+                                       request=request, conexion=c, bloqueado=bloqueado)
+        if bloqueado:
+            raise PermissionDenied('No se pudo iniciar sesión.')
+        return usuario
+
+
+@receiver(user_login_failed)
+def ingreso_fallido(sender, credentials, request=None, conexion=None, bloqueado=False, **kwargs):
+    if request is None and conexion is None and _fallo_sin_pedido.get():
+        _fallo_sin_pedido.set(False)
+        return
+    if request is not None and getattr(request, '_fallo_registrado', False):
+        return
+    registrar('ingreso_bloqueado' if bloqueado else 'ingreso_fallido',
+              nombre_usuario=credentials.get('username', ''), request=request,
+              independiente=True, conexion=conexion)
+    if request is not None:
+        request._fallo_registrado = True
+    elif conexion is not None:
+        _fallo_sin_pedido.set(True)
+
+
+@receiver(user_logged_in)
+def ingreso_correcto(sender, user, request, **kwargs):
+    request.session['vence_ingreso'] = (timezone.now() + DURACION_SESION).timestamp()
+    request.session.set_expiry(0)
+    registrar('ingreso_correcto', usuario=user, request=request)
+
+
+@receiver(user_logged_out)
+def salida(sender, user, request, **kwargs):
+    registrar('salida', usuario=user, request=request)

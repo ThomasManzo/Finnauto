@@ -20,7 +20,8 @@ class Cliente(models.Model):
     activo = models.BooleanField(default=True)
 
     class Meta:
-        permissions = [("ver_todos_los_clientes", "Puede ver los datos de todos los clientes")]
+        permissions = [("ver_todos_los_clientes", "Puede ver los datos de todos los clientes"),
+                       ("administrar_todos_los_clientes", "Puede guardar en todos los clientes")]
 
 
 class DatoCliente(models.Model):
@@ -404,3 +405,41 @@ class Liberacion(DatoCuenta):
         constraints = [models.UniqueConstraint(
             fields=("cliente", "fuente", "cuenta", "clave"), name="liberacion_clave",
         )]
+
+
+class RegistroAcceso(models.Model):
+    momento = models.DateTimeField(auto_now_add=True, db_index=True)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
+    nombre_usuario = models.TextField()
+    origen = models.CharField(max_length=8, choices=[('web', 'Web'), ('consola', 'Consola')])
+    accion = models.CharField(max_length=40, db_index=True)
+    cliente = models.ForeignKey(Cliente, null=True, on_delete=models.PROTECT)
+    modelo = models.CharField(max_length=100, blank=True)
+    filas = models.PositiveIntegerField(default=0)
+    ip = models.GenericIPAddressField(null=True)
+    detalle = models.JSONField(default=dict)
+    objects = InmutableQuerySet.as_manager()
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding or (self.pk is not None and type(self).objects.filter(pk=self.pk).exists()):
+            raise ValidationError('El registro de accesos se conserva sin cambios.')
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError('El registro de accesos se conserva sin cambios.')
+
+
+class Secreto(models.Model):
+    cliente = models.ForeignKey(Cliente, null=True, on_delete=models.PROTECT)
+    nombre = models.SlugField()
+    valor_cifrado = models.BinaryField()
+    version_clave = models.CharField(max_length=64)
+    creado = models.DateTimeField(auto_now_add=True)
+    actualizado = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('cliente', 'nombre'),
+                       nulls_distinct=False, name='secreto_cliente_nombre')]
+
+    def __str__(self):
+        return f'Secreto {self.nombre} (valor oculto)'

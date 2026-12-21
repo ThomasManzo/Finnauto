@@ -133,3 +133,23 @@ El historial usa todos los registros, incluso bajas y sus productos. Compara val
 `serializar()`; en campos de fecha y hora normaliza el huso a UTC para reconocer el mismo instante
 cuando el original traía hora local. Verifica el encadenamiento por campo, su último valor y las
 referencias de baja. Un original se comprueba por descompresión, tamaño y SHA-256.
+
+
+## Acceso y secretos
+
+`acceso.REGLAS` clasifica todas las tablas visibles y los roles que pueden consultar o guardar.
+Sólo cuentas y parámetros admiten escritura por dueño o administración explícita; membresías
+sólo se leen como dueño o con permiso de lectura global. Ningún rol accede a clientes inactivos.
+`Original`, `Secreto` y `RegistroAcceso` están clasificados como sólo consola.
+
+`RegistroAcceso` es general: cliente y usuario son opcionales y están protegidos contra borrado.
+Guarda momento, nombre de usuario, origen, acción, modelo, cantidad, IP y detalle. Un guardado
+comparte transacción con su registro. Los rechazos van por conexión independiente y guardan
+los números de referencia en el detalle para no depender de filas sin confirmar. UPDATE,
+DELETE y TRUNCATE se rechazan también en Postgres. El panel registra cada cliente consultado.
+
+`Secreto` guarda sólo el token Fernet, su versión de clave (huella SHA-256), nombre y fechas.
+La unicidad cliente/nombre incluye cliente nulo para secretos generales. El valor no pasa por
+`Cambio` ni por `RegistroAcceso`: allí sólo queda el nombre de la operación y del secreto.
+La rotación y las escrituras se coordinan con un candado y una transacción; una rotación fallida
+no cambia ningún token. No se usaron tokens ni datos reales para estas comprobaciones.
