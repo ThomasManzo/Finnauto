@@ -79,7 +79,7 @@ def fecha(dato):
     return timezone.localdate(valor) if isinstance(valor, datetime) else valor
 
 
-def publicar(corrida, filas, existentes, *, excel=False, confirmar=False, solo_validar=False):
+def publicar(corrida, filas, existentes, *, excel=False, confirmar=False, solo_validar=False, omitir_freno=False):
     existentes = list(existentes)
     vigentes = [d for d in existentes if d.baja_en is None]
     fechas = [fecha(modelo(**clave, **valores)) for modelo, clave, valores, _, _ in filas]
@@ -171,7 +171,7 @@ def publicar(corrida, filas, existentes, *, excel=False, confirmar=False, solo_v
             motivo = 'El archivo empieza después del último dato vigente'
         elif len(bajas) > limite:
             motivo = 'Las bajas superan el límite'
-    if motivo:
+    if motivo and not omitir_freno:
         raise ValueError(f'{motivo}: {len(bajas) or len(vigentes)} filas; confirmar solo si corresponde.')
     if solo_validar:
         return

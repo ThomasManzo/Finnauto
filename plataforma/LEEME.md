@@ -43,7 +43,7 @@ Las filas que desaparecen dentro del período del CSV quedan de baja, con histor
   --confirmar-bajas Logistica_flex
 ```
 
-Los originales y el historial son privados: contienen lo que llegó de cada cliente. Quedan dentro de las mismas copias de seguridad de Postgres. No se editan ni se borran desde la aplicación. Los comandos para extraerlos y reconstruir la base corresponden a la tarea siguiente.
+Los originales y el historial son privados: contienen lo que llegó de cada cliente. Quedan dentro de las mismas copias de seguridad de Postgres. No se editan ni se borran desde la aplicación. Los comandos para consultarlos y comprobar la base están en «Revisar originales e integridad».
 
 
 ## Consultar el resumen
@@ -103,3 +103,50 @@ export FINAUTO_DEBUG=1
 ```
 
 Django crea una base de prueba aparte y la borra al terminar. Los comandos de consola los opera quien administra la base. Para futuras pantallas con sesión, `datos.acceso.para_usuario(usuario)` comprueba la membresía al consultar y guardar. Solo permite editar cuentas y parámetros; los datos importados se corrigen desde sus fuentes. El historial se consulta por cliente y los originales no se exponen por esta entrada. El permiso explícito `datos.ver_todos_los_clientes` amplía la lectura. Para guardar, sigue haciendo falta una membresía en el cliente. El alta de clientes, la asignación de membresías quedan a cargo de quien administra la base. Las cotizaciones se importan por cliente.
+
+## Revisar originales e integridad
+
+Estos comandos son para quien administra la base. El historial y los originales contienen
+información privada; no pegues su detalle en chats ni lo guardes dentro del repo.
+
+```sh
+.venv/bin/python manage.py historial --cliente comercio-ejemplo
+.venv/bin/python manage.py historial --cliente comercio-ejemplo --tipo venta --registro 123
+.venv/bin/python manage.py historial --cliente comercio-ejemplo --buscar ORDEN-EJEMPLO --desde 2026-11-01 --hasta 2026-11-30
+.venv/bin/python manage.py originales --cliente comercio-ejemplo --fuente tn_ordenes.csv --limite 20
+.venv/bin/python manage.py originales --cliente comercio-ejemplo --extraer 456 --destino /ruta/privada/original.csv
+.venv/bin/python manage.py verificar_integridad --cliente comercio-ejemplo
+.venv/bin/python manage.py verificar_integridad --cliente comercio-ejemplo --completo
+```
+
+`historial` muestra lo más reciente primero, con 50 cambios por defecto (`--limite` lo cambia).
+Los filtros se combinan: cliente, tipo, registro, número exacto del origen, fuente y fechas incluidas
+en horario argentino. `--registro` necesita `--tipo`, porque cada tabla numera por su cuenta.
+Con registro o búsqueda muestra además si sigue vigente, la corrida de alta y la del último cambio.
+Mostrador conserva una identidad derivada, pero no el comprobante para buscar por número.
+
+`originales` informa tamaño sin comprimir y el total comprimido. Para extraer comprueba tamaño
+y SHA-256, crea el archivo con permisos 600 y rechaza destinos existentes o dentro de git,
+incluidos caminos que llegan al repo por un enlace.
+
+`verificar_integridad` toma el bloqueo del cliente antes del primer control y lo mantiene hasta
+el final: las importaciones de ese cliente esperan. Comprueba originales e historial, reconstruye
+con los mismos lectores y compara contenido y cantidad. En modo común repite la última unidad
+aprobada de cada archivo, solapa o rango. `--completo` repite todas las unidades aprobadas con
+original, en orden cronológico, y revisa también los originales de cargas fallidas. El control de
+bajadas se comprueba como archivo, pero no se repite como dato de negocio.
+
+La reconstrucción usa un cliente provisorio dentro de una transacción que siempre se deshace,
+también ante errores. No quedan filas ni se corrigen datos; las secuencias internas pueden avanzar.
+El comando anuncia cuántas unidades va a repetir. Devuelve código 1 si hay diferencias o no pudo
+comprobar una fuente. Los ejemplos de diferencias llevan tipo y número interno, sin nombres ni
+valores. Los campos se nombran solo cuando el número del origen identifica una pareja única.
+
+Si da **Hay diferencias**, no importes nada más: revisá el registro con `historial` y el original
+correspondiente. No vuelvas a cargar un archivo viejo con confirmación: puede dar de baja datos
+posteriores válidos. Si dice **Coincide, con avisos**, el modo común puede tener datos fuera de su
+cobertura; revisalos con `--completo`. En completo, una fila sin corrida de alta y fuera de toda
+cobertura puede ser antigua y queda como aviso. Una fila agregada por SQL con esas mismas
+condiciones es indistinguible de una vieja: es un límite conocido del control. Tampoco se ve si
+alguien borra por SQL una fila vieja sin original, anterior al comienzo de los archivos, o posterior
+al final si después hubo otra importación.
