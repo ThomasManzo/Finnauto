@@ -16,7 +16,8 @@ from django.db import connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, SimpleTestCase, TransactionTestCase
 from django.utils import timezone
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
+from zipfile import BadZipFile
 
 from datos import bajadas as b, models as m
 from datos.conectores.preparar import preparar, preparar_galicia, Fallo
@@ -70,7 +71,7 @@ class BajadasPrueba(TestCase):
             self.assertTrue(resultado[0], resultado)
 
     def test_escalones_sin_filtrar_excepcion(self):
-        with patch.object(b, 'preparar', side_effect=OSError('texto privado /ruta')):
+        with patch.object(b, 'preparar', side_effect=OSError('texto privado /ruta')), patch.object(b.timezone, 'now', return_value=AHORA):
             for minutos in (5, 15, 45, 120, 120):
                 ok, mensaje = b.correr(self.bajada, ahora=AHORA, forzar=True)
                 self.assertFalse(ok)
@@ -217,7 +218,7 @@ class BajadasPrueba(TestCase):
         self.bajada.fuente = 'galicia'
         self.bajada.save()
         self.correr({'galicia_movimientos.csv': MOV, 'galicia_saldo.csv': SALDO})
-        archivos = {'galicia_movimientos.csv': MOV.splitlines(keepends=True)[0], 'galicia_saldo.csv': SALDO}
+        archivos = {'galicia_movimientos.csv': MOV.splitlines(keepends=True)[0], 'galicia_saldo.csv': SALDO.replace(b',20', b',35')}
         self.assertFalse(self.correr(archivos, forzar=True)[0])
         c = m.Corrida.objects.filter(fuente='galicia_movimientos.csv', estado='fallo').latest('pk')
         self.bajada.activa = False
@@ -226,6 +227,7 @@ class BajadasPrueba(TestCase):
             self.assertTrue(b.confirmar_bajas(self.bajada, c.pk))
         self.assertEqual(m.Movimiento.objects.count(), 0)
         self.assertEqual(m.SaldoDiario.objects.count(), 1)
+        self.assertEqual(m.SaldoDiario.objects.get().saldo, 35)
         self.assertTrue(m.Corrida.objects.get(es_control=True, fuente='galicia').detalle_control['pausada'])
 
     def test_historia_cambiada_durante_espera_no_se_pisa(self):
@@ -266,6 +268,84 @@ class BajadasPrueba(TestCase):
                 call_command('comparar_bajadas', cliente='ejemplo', carpeta=carpeta, stdout=io.StringIO())
             self.assertEqual(antes, {modelo: modelo.objects.count() for modelo in antes})
 
+    def test_historia_y_comparacion_distinguen_cuenta_y_moneda(self):
+        self.importar('galicia_movimientos.csv', MOV)
+        for identificador, moneda in (('otra', 'ARS'), ('galicia-principal', 'USD')):
+            with self.subTest(identificador=identificador, moneda=moneda):
+                cuenta, _ = m.Cuenta.objects.get_or_create(cliente=self.cliente, identificador=identificador, defaults={'moneda': moneda})
+                m.Cuenta.objects.filter(pk=cuenta.pk).update(moneda=moneda)
+                m.Movimiento.objects.update(cuenta=cuenta)
+                with self.assertRaisesMessage(b.Fallo, 'CSV completo'):
+                    b.historia(self.cliente, 'galicia')
+                r = b.comparar(self.cliente, 'galicia_movimientos.csv', MOV)['fechas'][0]
+                self.assertEqual((r['coinciden'], r['difieren']), (0, 1))
+
+    def test_no_confirmar_companero_ni_rechazo_ajeno_a_bajas(self):
+        self.bajada.fuente = 'galicia'
+        self.bajada.save()
+        self.correr({'galicia_movimientos.csv': MOV, 'galicia_saldo.csv': SALDO})
+        self.correr({'galicia_movimientos.csv': MOV.splitlines(keepends=True)[0],
+                     'galicia_saldo.csv': SALDO}, forzar=True)
+        companera = m.Corrida.objects.filter(fuente='galicia_saldo.csv', estado='fallo').latest('pk')
+        with self.assertRaisesMessage(b.Fallo, 'no originó'):
+            b.confirmar_bajas(self.bajada, companera.pk)
+        self.correr({'galicia_movimientos.csv': MOV, 'galicia_saldo.csv': b'fecha,saldo\n2026-12-19,invalido\n'}, forzar=True)
+        invalida = m.Corrida.objects.filter(fuente='galicia_saldo.csv', estado='fallo').latest('pk')
+        with self.assertRaisesMessage(b.Fallo, 'no originó'):
+            b.confirmar_bajas(self.bajada, invalida.pk)
+
+    def test_motivo_del_segundo_archivo_llega_a_salida_y_panel(self):
+        self.bajada.fuente = 'galicia'
+        self.bajada.save()
+        self.correr({'galicia_movimientos.csv': MOV, 'galicia_saldo.csv': SALDO})
+        ok, motivo = self.correr({'galicia_movimientos.csv': MOV,
+                                 'galicia_saldo.csv': SALDO.splitlines(keepends=True)[0]}, forzar=True)
+        self.assertFalse(ok)
+        self.assertIn('La unidad vino vacía', motivo)
+        self.assertNotIn('otro archivo', motivo)
+        self.bajada.refresh_from_db()
+        self.assertEqual(self.bajada.motivo, motivo)
+        self.assertEqual(m.Corrida.objects.get(es_control=True, fuente='galicia').detalle_control['motivo'], motivo)
+        self.assertEqual(m.SaldoDiario.objects.get().saldo, 20)
+
+    def test_espera_desde_el_fin_del_fallo(self):
+        fin = AHORA + timedelta(minutes=5)
+        with patch.object(b.timezone, 'now', return_value=fin):
+            self.correr(ok=False)
+        self.bajada.refresh_from_db()
+        self.assertEqual(self.bajada.ultimo_intento, AHORA)
+        self.assertEqual(self.bajada.proximo_intento, fin + timedelta(minutes=5))
+        self.assertEqual(m.Corrida.objects.get(es_control=True).fin, fin)
+
+    def test_reactivar_quita_pausa_y_espera_primera_corrida(self):
+        for accion in ('pausar', 'activar'):
+            call_command('bajada', cliente='ejemplo', fuente='dolar', **{accion: True}, stdout=io.StringIO())
+        control = m.Corrida.objects.get(es_control=True)
+        self.assertNotIn('pausada', control.detalle_control)
+        color, motivo = semaforo('dolar', control, None, [], AHORA)
+        self.assertEqual(color, 'amarillo')
+        self.assertIn('primera corrida', motivo)
+        self.correr()
+        control.refresh_from_db()
+        self.assertNotIn('esperando', control.detalle_control)
+
+    def test_comparar_resume_limita_y_continua_tras_csv_invalido(self):
+        filas = [dict(fecha=f'2026-11-{i:02}', coinciden=1, faltan=1, sobran=0, difieren=0) for i in range(1, 26)]
+        resultado = dict(fechas=filas + [dict(fecha='2026-11-30', coinciden=2, faltan=0, sobran=0, difieren=0)], solo_base=[], solo_archivo=[])
+        with TemporaryDirectory() as carpeta:
+            for nombre in ('dolar.csv', 'dolar_tipos.csv', 'galicia_movimientos.csv', 'galicia_saldo.csv'):
+                Path(carpeta, nombre).write_bytes(b'')
+            salida = io.StringIO()
+            with patch('datos.management.commands.comparar_bajadas.comparar', side_effect=[csv.Error(), resultado, resultado, resultado]) as comparar:
+                with self.assertRaises(CommandError):
+                    call_command('comparar_bajadas', cliente='ejemplo', carpeta=carpeta, stdout=salida)
+            self.assertEqual(comparar.call_count, 4)
+            texto = salida.getvalue()
+            self.assertIn('26 fechas comparadas; 27 coinciden, 25 faltan', texto)
+            self.assertEqual(texto.count('y 5 más'), 3)
+            self.assertNotIn('2026-11-21', texto)
+            self.assertNotIn('2026-11-30', texto)
+
 
 class ConectoresPrueba(SimpleTestCase):
     def test_dolar_sin_nuevos_y_respuesta_invalida(self):
@@ -280,7 +360,7 @@ class ConectoresPrueba(SimpleTestCase):
                 self.assertTrue(resumen['ok'])
                 self.assertEqual(archivos['dolar.csv'], DOLAR)
             with patch.object(dolar, '_consultar', return_value=b'{}'):
-                with self.assertRaises(Exception):
+                with self.assertRaises(dolar.ml.ErrorDatos):
                     preparar('dolar', ruta, date(2026,12,19), date(2026,12,19), None)
 
     def test_dolar_tipos_primera_vez(self):
@@ -311,12 +391,52 @@ class ConectoresPrueba(SimpleTestCase):
         return trabajo, dict(carpeta_drive_destino=str(banco), prefijo_archivo='Ejemplo', cuenta='123-4')
 
     def test_galicia_duplicados_superpuestos_y_historia(self):
+        for historia, primero, segundo in ((1, 3, 2), (4, 1, 2), (1, 2, 4)):
+            with self.subTest(cantidades=(historia, primero, segundo)), TemporaryDirectory() as carpeta:
+                trabajo, cfg = self.galicia(carpeta)
+                (trabajo/'galicia_movimientos.csv').write_bytes(MOV.splitlines(keepends=True)[0] + MOV.splitlines(keepends=True)[1]*historia)
+                for dia, cantidad in (('19', primero), ('20', segundo)):
+                    ruta = Path(cfg['carpeta_drive_destino'], f'Ejemplo 2026-12-{dia}.xlsx')
+                    libro = load_workbook(ruta)
+                    hoja = libro.active
+                    fila = [c.value for c in hoja[2]]
+                    hoja.delete_rows(2, hoja.max_row)
+                    for _ in range(cantidad):
+                        hoja.append(fila)
+                    libro.save(ruta)
+                archivos, resumen = preparar_galicia(trabajo, cfg, date(2026,12,20))
+                self.assertEqual(resumen['filas'], max(historia, primero, segundo))
+                self.assertEqual(len(list(csv.DictReader(io.StringIO(archivos['galicia_movimientos.csv'].decode())))), max(historia, primero, segundo))
+
+    def test_saldo_sin_su_excel_no_se_publica(self):
         with TemporaryDirectory() as carpeta:
             trabajo, cfg = self.galicia(carpeta)
-            (trabajo/'galicia_movimientos.csv').write_bytes(MOV + MOV.splitlines(keepends=True)[1])
-            archivos, resumen = preparar_galicia(trabajo, cfg, date(2026,12,20))
-            self.assertEqual(resumen['filas'], 2)
-            self.assertEqual(len(list(csv.DictReader(io.StringIO(archivos['galicia_movimientos.csv'].decode())))), 2)
+            Path(cfg['carpeta_drive_destino'], 'Ejemplo 2026-12-20.xlsx').unlink()
+            with self.assertRaisesMessage(Fallo, 'Falta el extracto'):
+                preparar_galicia(trabajo, cfg, date(2026,12,20))
+
+    def test_cuenta_enmascarada_o_ambigua_se_rechaza(self):
+        for cuenta in ('***123-4', 'XX123-4', '123-4 o 123-4'):
+            with self.subTest(cuenta=cuenta), TemporaryDirectory() as carpeta:
+                trabajo, cfg = self.galicia(carpeta, cuenta)
+                with self.assertRaisesMessage(Fallo, 'cuenta'):
+                    preparar_galicia(trabajo, cfg, date(2026,12,20))
+
+    def test_cambio_de_anio_exige_historia_para_excel_sin_json(self):
+        for respaldado in (True, False):
+            with self.subTest(respaldado=respaldado), TemporaryDirectory() as carpeta:
+                trabajo, cfg = self.galicia(carpeta)
+                banco = Path(cfg['carpeta_drive_destino'])
+                libro = load_workbook(banco/'Ejemplo 2026-12-20.xlsx')
+                for fila in libro.active.iter_rows(min_row=2):
+                    fila[0].value = datetime(2025, 12, 19)
+                libro.save(banco/'Ejemplo 2025-12-20.xlsx')
+                if respaldado:
+                    (trabajo/'galicia_movimientos.csv').write_bytes((MOV + MOV.splitlines(keepends=True)[1]).replace(b'2026', b'2025'))
+                    self.assertTrue(preparar_galicia(trabajo, cfg, date(2026,12,20))[1]['ok'])
+                else:
+                    with self.assertRaisesMessage(Fallo, 'historia completa'):
+                        preparar_galicia(trabajo, cfg, date(2026,12,20))
 
     def test_galicia_cuenta_equivocada_y_desconocida(self):
         for cuenta in ('999-0', ''):
@@ -343,7 +463,7 @@ class ConectoresPrueba(SimpleTestCase):
         with TemporaryDirectory() as carpeta:
             trabajo, cfg = self.galicia(carpeta)
             Path(cfg['carpeta_drive_destino'], 'Ejemplo 2026-12-20.xlsx').write_bytes(b'roto')
-            with self.assertRaises(Exception):
+            with self.assertRaises(BadZipFile):
                 preparar_galicia(trabajo, cfg, date(2026,12,20))
         with TemporaryDirectory() as carpeta:
             trabajo, cfg = self.galicia(carpeta)

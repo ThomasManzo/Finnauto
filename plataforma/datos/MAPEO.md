@@ -164,7 +164,7 @@ un control con fecha posterior. Las demás fuentes de ese mismo control se impor
 - Dólar: desde 2025-10-01 hasta ayer, hora de Buenos Aires. Una respuesta válida sin días nuevos
   sólo es exitosa si el período ya estaba completo; en tipos se controla cada una de las tres series.
 - Éxito: próxima corrida al día siguiente desde las 07:30, con fallos consecutivos en cero.
-- Fallo: esperas de 5, 15 y 45 minutos; después, 120 minutos por intento. Constantes en `bajadas.py`.
+- Fallo: esperas de 5, 15 y 45 minutos desde que termina el fallo; después, 120 minutos por intento. Constantes en `bajadas.py`.
 - Límite de una fuente: 300 segundos. El proceso de preparación se mata y su temporal privado
   se borra también ante errores. No importa Django ni recibe credenciales de base.
 - Candado de sesión de Postgres por cliente y fuente. No se espera por una corrida simultánea.
@@ -178,7 +178,8 @@ un control con fecha posterior. Las demás fuentes de ese mismo control se impor
   `importar_archivo`; originales idénticos se reutilizan.
 
 `comparar_bajadas` valida con los mismos lectores sin crear cuentas ni corridas. Compara contenido
-con multiplicidad en la intersección de fechas; omite posición e identificadores internos. En una
+con multiplicidad en la intersección de fechas; incluye identificador de cuenta y moneda,
+y omite posición e identificadores internos. En una
 fecha, empareja primero filas idénticas; los sobrantes de ambos lados cuentan como diferencias,
 y el resto como faltantes o sobrantes en base. No intenta adjudicar una corrección a un movimiento
 sin identificador. Las fechas exclusivas se informan por separado.

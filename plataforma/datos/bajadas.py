@@ -46,7 +46,8 @@ def candado(cliente, fuente):
 
 def vigentes(cliente, nombre):
     modelo = CSV_MODELOS[nombre]
-    return modelo.objects.filter(cliente=cliente, **{'origen' if modelo is m.Cotizacion else 'fuente': nombre})
+    consulta = modelo.objects.filter(cliente=cliente, **{'origen' if modelo is m.Cotizacion else 'fuente': nombre})
+    return consulta if modelo is m.Cotizacion else consulta.select_related('cuenta')
 
 
 def firma(dato):
@@ -54,6 +55,8 @@ def firma(dato):
     omitir = {'id', 'cliente', 'cuenta', 'clave', 'corrida', 'corrida_alta', 'corrida_cambio',
               'corrida_baja', 'baja_en', 'base_identidad', 'orden_origen'}
     valores = {f.name: getattr(dato, f.attname) for f in dato._meta.concrete_fields if f.name not in omitir}
+    if hasattr(dato, 'cuenta'):
+        valores['cuenta'] = [dato.cuenta.identificador, dato.cuenta.moneda]
     return json.dumps(serializar(valores), sort_keys=True)
 
 
@@ -124,7 +127,8 @@ def publicar(cliente, fuente, archivos, confirmar=()):
         with transaction.atomic():
             for nombre in ARCHIVOS[fuente]:
                 c = importar_archivo(cliente, ArchivoMemoria(nombre, archivos[nombre]), confirmar=nombre in confirmar)
-                c.parametros.update(intento_bajada=intento, fuente_bajada=fuente)
+                c.parametros.update(intento_bajada=intento, fuente_bajada=fuente,
+                                    origino_rechazo=c.estado != 'ok')
                 c.save(update_fields=['parametros'])
                 corridas.append(c)
             if any(c.estado != 'ok' for c in corridas):
@@ -142,6 +146,7 @@ def publicar(cliente, fuente, archivos, confirmar=()):
 
 
 def registrar_resultado(bajada, ahora, ok, motivo='', resumen=None):
+    fin = timezone.now()
     bajada.ultimo_intento = ahora
     bajada.motivo = motivo
     if ok:
@@ -152,13 +157,13 @@ def registrar_resultado(bajada, ahora, ok, motivo='', resumen=None):
         bajada.fallos_seguidos += 1
         n = bajada.fallos_seguidos
         minutos = MINUTOS_REINTENTO[n - 1] if n <= len(MINUTOS_REINTENTO) else MINUTOS_REINTENTO_SOSTENIDO
-        bajada.proximo_intento = ahora + timedelta(minutes=minutos)
+        bajada.proximo_intento = fin + timedelta(minutes=minutos)
     bajada.save()
     detalle = dict(resumen or {}, ok=ok, motivo=motivo, origen='plataforma')
     if not bajada.activa:
         detalle['pausada'] = True
     m.Corrida.objects.update_or_create(cliente=bajada.cliente, fuente=bajada.fuente, es_control=True,
-        defaults=dict(inicio=ahora, fin=ahora, estado='ok' if ok else 'fallo', mensaje=motivo,
+        defaults=dict(inicio=ahora, fin=fin, estado='ok' if ok else 'fallo', mensaje=motivo,
                       leidas=detalle.get('filas', 0), detalle_control=detalle, original=None))
 
 
@@ -182,7 +187,7 @@ def correr(bajada, *, ahora=None, forzar=False):
                     raise Fallo('La historia cambió durante la bajada; se volverá a intentar.')
                 corridas = publicar(bajada.cliente, bajada.fuente, archivos)
                 fallidas = [c for c in corridas if c.estado != 'ok']
-                motivo = fallidas[0].mensaje if fallidas else ''
+                motivo = '; '.join(c.mensaje for c in fallidas if c.parametros.get('origino_rechazo'))
                 registrar_resultado(bajada, ahora, not fallidas, motivo, resumen)
             repetida = all(not (c.nuevas or c.actualizadas or c.bajas) for c in corridas)
             return not fallidas, motivo or ('Repetida, sin cambios.' if repetida else 'Bajada publicada.')
@@ -197,6 +202,8 @@ def confirmar_bajas(bajada, numero):
     elegida = m.Corrida.objects.filter(pk=numero, cliente=bajada.cliente, estado='fallo', es_control=False).first()
     if not elegida or elegida.parametros.get('fuente_bajada') != bajada.fuente:
         raise Fallo('La corrida no corresponde a un intento rechazado de esta fuente.')
+    if not (elegida.parametros.get('origino_rechazo') and elegida.parametros.get('rechazo_por_bajas')):
+        raise Fallo('Esta corrida no originó un rechazo por bajas.')
     intento = elegida.parametros.get('intento_bajada')
     grupo = list(m.Corrida.objects.filter(cliente=bajada.cliente, parametros__intento_bajada=intento).order_by('pk'))
     if {c.fuente for c in grupo} != set(ARCHIVOS[bajada.fuente]) or any(not c.original_id for c in grupo):

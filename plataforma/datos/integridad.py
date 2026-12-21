@@ -175,6 +175,8 @@ def publicar(corrida, filas, existentes, *, excel=False, confirmar=False, solo_v
         elif len(bajas) > limite:
             motivo = 'Las bajas superan el límite'
     if motivo and not omitir_freno:
+        # La confirmación debe apuntar al freno real, no a un archivo compañero.
+        corrida.parametros['rechazo_por_bajas'] = True
         raise ValueError(f'{motivo}: {len(bajas) or len(vigentes)} filas; confirmar solo si corresponde.')
     if solo_validar:
         return

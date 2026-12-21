@@ -39,6 +39,11 @@ class Command(BaseCommand):
                     else:
                         ok = True
                         if accion == 'activar':
+                            if not b.activa:
+                                ahora = timezone.now()
+                                Corrida.objects.update_or_create(cliente=destino, fuente=fuente, es_control=True,
+                                    defaults=dict(inicio=ahora, fin=ahora, estado='ok', original=None,
+                                                  mensaje='', detalle_control={'origen': 'plataforma', 'esperando': True}))
                             b.activa = True
                         elif accion == 'pausar':
                             b.activa = False

@@ -1,3 +1,4 @@
+import csv
 from pathlib import Path
 from django.core.management.base import BaseCommand, CommandError
 from datos.bajadas import comparar
@@ -21,15 +22,23 @@ class Command(BaseCommand):
             for nombre in nombres:
                 try:
                     resultado = comparar(destino, nombre, (Path(carpeta).expanduser() / nombre).read_bytes())
-                except (OSError, ValueError, KeyError, UnicodeError):
+                except (OSError, ValueError, KeyError, UnicodeError, csv.Error):
                     self.stdout.write(f'{nombre}: no se pudo comparar el archivo completo.')
                     fallo = True
                     continue
-                for fila in resultado['fechas']:
+                fechas = resultado['fechas']
+                totales = {campo: sum(f[campo] for f in fechas) for campo in ('coinciden', 'faltan', 'sobran', 'difieren')}
+                self.stdout.write(f'{nombre}: {len(fechas)} fechas comparadas; ' + ', '.join(f'{n} {campo}' for campo, n in totales.items()) + '.')
+                diferencias = [f for f in fechas if f['faltan'] or f['sobran'] or f['difieren']]
+                fallo |= bool(diferencias)
+                for fila in diferencias[:20]:
                     self.stdout.write(f'{nombre} {fila["fecha"]}: {fila["coinciden"]} coinciden, '
                         f'{fila["faltan"]} faltan en base, {fila["sobran"]} sobran en base, {fila["difieren"]} difieren.')
                     fallo |= bool(fila['faltan'] or fila['sobran'] or fila['difieren'])
-                self.stdout.write(f'{nombre}: fechas sólo en base: {", ".join(resultado["solo_base"]) or "ninguna"}; '
-                                  f'sólo en archivo: {", ".join(resultado["solo_archivo"]) or "ninguna"}.')
+                if len(diferencias) > 20:
+                    self.stdout.write(f'{nombre}: y {len(diferencias) - 20} más.')
+                # Las fechas exclusivas no dan error, pero tampoco llenan la consola.
+                self.stdout.write(f'{nombre}: {len(resultado["solo_base"])} fechas sólo en base; '
+                                  f'{len(resultado["solo_archivo"])} sólo en archivo (fuera de la comparación).')
         if fallo:
             raise CommandError('Hay diferencias o archivos que no se pudieron comparar.')

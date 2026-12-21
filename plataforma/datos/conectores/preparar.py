@@ -26,7 +26,10 @@ def csv_bytes(columnas, filas):
 
 
 def cuenta(valor):
-    return re.sub(r'[^0-9]', '', str(valor or '')).lstrip('0')
+    texto = str(valor or '').strip()
+    if not re.fullmatch(r'[0-9]+(?:[ ./-][0-9]+)*', texto):
+        raise Fallo('La cuenta está enmascarada o es ambigua.')
+    return re.sub(r'[^0-9]', '', texto).lstrip('0')
 
 
 def preparar_galicia(trabajo, cfg, hoy):
@@ -51,8 +54,21 @@ def preparar_galicia(trabajo, cfg, hoy):
         if len(empresas) != 1 or cuenta(empresas[0].get('cuenta')) != cuenta(cfg['cuenta']):
             raise Fallo('La cuenta de Galicia no coincide o no se puede comprobar.')
         extractos_comprobados.add(empresas[0].get('archivo_extracto'))
-    if any(ruta.name not in extractos_comprobados for ruta in foto.glob('*.xlsx')):
-        raise Fallo('No se puede vincular cada extracto de Galicia con su cuenta.')
+    extractos = {ruta.name for ruta in foto.glob('*.xlsx')}
+    if extractos_comprobados - extractos:
+        raise Fallo('Falta el extracto correspondiente a un saldo de Galicia.')
+    # El bot pisa los JSON por día/mes. Un Excel viejo sin comprobante sólo se omite
+    # si todas sus filas ya están en la historia confiable recibida del principal.
+    def cantidades(filas):
+        return Counter(tuple(galicia._movimiento(f)[c] for c in galicia.COLUMNAS_MOVIMIENTOS[:-1]) for f in filas)
+    respaldo = cantidades(galicia._leer_csv(trabajo / 'galicia_movimientos.csv'))
+    for nombre in extractos - extractos_comprobados:
+        ruta = foto / nombre
+        fecha = date.fromisoformat(nombre[-15:-5])
+        if fecha.year >= hoy.year or cantidades(galicia.leer_planilla_galicia(ruta, cuenta=cfg['cuenta'])['movimientos']) - respaldo:
+            raise Fallo('No se puede vincular cada extracto de Galicia con su cuenta; importar historia completa.')
+        ruta.unlink()
+
     cfg = dict(cfg, carpeta_drive_destino=str(foto))
     filas, saldos, resumen = galicia.leer(cfg, trabajo, hoy)
     if not resumen['ok']:

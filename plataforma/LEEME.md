@@ -284,14 +284,18 @@ Para ejecutar sólo las pruebas en una base descartable, sin abrir la habitual:
 Mientras una fuente está activa, `importar_csv` omite sus CSV y su parte del control de la Mac.
 Para volver a una carga manual, pausala. El panel queda amarillo hasta que llegue un control de
 la Mac posterior a la pausa. Si una bajada se frena porque el original anterior no respalda toda
-la historia, pausá, importá un CSV completo y después volvé a activar.
+la historia, pausá, importá un CSV completo y después volvé a activar. Al reactivar, el panel
+quita la pausa y muestra en amarillo que espera su primera corrida.
 
 El dólar consulta desde octubre de 2025 hasta ayer en Buenos Aires. Galicia sólo lee la carpeta,
 cuenta y prefijo que devuelve `ingestas.galicia_datos.configuracion`; no entra al banco. Cada
 archivo `_SALDOS_Galicia_*.json` debe tener una sola empresa y la cuenta configurada; su campo
 `archivo_extracto` debe identificar el Excel correspondiente por su nombre exacto. Se toleran
-separadores y ceros iniciales en el número de cuenta. Si no se puede vincular **cada Excel** con
-su cuenta, se frena. Un JSON que nombre un CSV anterior a una conversión no alcanza para probar
+separadores y ceros iniciales en el número de cuenta, pero no máscaras ni texto ambiguo.
+Cada JSON debe tener su Excel disponible y cada Excel debe tener comprobante de cuenta.
+Al cambiar de año, el bot puede reemplazar un JSON por otro del mismo día y mes: el Excel
+del año anterior sólo se omite si todas sus filas (incluidas las repeticiones) ya están en
+el historial confiable; sin ese respaldo, se pide importar historia completa. Un JSON que nombre un CSV anterior a una conversión no alcanza para probar
 la procedencia del Excel. Ese caso necesita revisión de la fuente antes de habilitar Galicia.
 
 Ante un freno por bajas, consultá las corridas y originales. La confirmación usa el original
@@ -302,7 +306,9 @@ rechazado, aunque la carpeta haya cambiado:
 .venv/bin/python manage.py bajada --cliente comercio-ejemplo --fuente dolar --confirmar-bajas 123
 ```
 
-El número es el de la **corrida**, no el del original. No se admite si hubo una publicación
+El número es el de la **corrida**, no el del original. Debe ser la corrida que originó el freno
+por bajas: no sirve la del compañero fallido por arrastre ni un rechazo por archivo inválido.
+Los rechazos antiguos sin esa marca requieren un nuevo intento. No se admite si hubo una publicación
 posterior de esa fuente. En Galicia se recuperan ambos originales juntos, pero sólo se autorizan
 las bajas del archivo elegido. Si el compañero también requiere autorización, el conjunto sigue
 frenado; no se amplía el permiso automáticamente. Nunca confirma bajas por sí sola.
@@ -313,6 +319,8 @@ Para comparar contra una carpeta de CSV, sin guardar nada ni mostrar importes:
 .venv/bin/python manage.py comparar_bajadas --cliente comercio-ejemplo --carpeta /ruta/a/copia
 ```
 
-Informa coincidencias y diferencias por fecha, contando movimientos repetidos. Las fechas que
-sólo tiene un lado se muestran aparte y no causan error; diferencias en fechas comunes o un
+Informa un resumen por archivo: fechas comparadas y filas que coinciden, faltan, sobran o
+difieren, contando movimientos repetidos y distinguiendo cuenta y moneda. Lista sólo fechas
+con diferencias (hasta 20 por archivo y “y N más”). La cantidad de fechas que sólo tiene un
+lado se muestra aparte y no causa error; diferencias en fechas comunes o un
 archivo ilegible devuelven código 1.
