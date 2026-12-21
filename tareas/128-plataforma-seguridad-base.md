@@ -217,3 +217,8 @@ sesión abierta renovaba las 8 horas sin cambiar el identificador (ahora siempre
 `FINAUTO_CLAVES_CIFRADO` ni `FINAUTO_DB_URL` (filtro propio). Mejoras tomadas: el ingreso asincrónico pasa por el mismo freno; la
 limpieza de pruebas mira también la base conectada de verdad; una consulta sin ningún cliente habilitado queda como rechazada;
 `auditoria` escapa saltos de línea. Queda para B5: exigir `FINAUTO_DB_URL` fuera del modo de desarrollo (hoy cambiaría el uso local).
+
+**Astra, segundo control:** los tres primeros resueltos; el cuarto a medias: una variable local con los datos de conexión todavía podía
+mostrar la contraseña de la base en la pantalla de error. Corregido: el filtro tapa cualquier variable cuyo contenido incluya la
+contraseña de la base, una clave de cifrado o la clave de Django. Probado renderizando la pantalla de error completa (la prueba falla
+sin el arreglo).

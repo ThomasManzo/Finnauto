@@ -294,6 +294,24 @@ class SeguridadPrueba(TransactionTestCase):
         meta = FiltroErrores().get_safe_request_meta(pedido)
         self.assertNotIn('clave-inventada', str(meta))
         self.assertNotIn('postgres://', str(meta))
+        # Aunque una variable local tenga la contraseña de la base o una clave, la pantalla de error completa no la muestra.
+        import sys
+        from django.views.debug import technical_500_response
+        def conectar(opciones):
+            raise ConnectionError('no se pudo conectar')
+        # Los valores se arman al correr: la pantalla también muestra estas líneas de código.
+        base, cifrado = '-'.join(['clave', 'base', 'inventada']), '-'.join(['clave', 'cifrado', 'inventada'])
+        with patch.dict(connection.settings_dict, PASSWORD=base), \
+                patch.dict(os.environ, FINAUTO_CLAVES_CIFRADO=cifrado), override_settings(DEBUG=True):
+            try:
+                datos = {'password': base, 'host': 'ejemplo'}
+                clave = cifrado
+                conectar(datos)
+            except ConnectionError:
+                pagina = technical_500_response(RequestFactory().get('/'), *sys.exc_info()).content.decode()
+        self.assertIn('no se pudo conectar', pagina)
+        self.assertNotIn(base, pagina)
+        self.assertNotIn(cifrado, pagina)
         # Una consulta sin ningún cliente habilitado queda registrada como rechazada.
         antes = m.RegistroAcceso.objects.filter(accion='consulta_rechazada').count()
         self.assertEqual(para_usuario(self.operativo).consultar(m.Membresia), [])

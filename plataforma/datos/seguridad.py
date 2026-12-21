@@ -1,3 +1,4 @@
+import os
 import re
 from contextvars import ContextVar
 from datetime import timedelta
@@ -117,6 +118,22 @@ class FiltroErrores(SafeExceptionReporterFilter):
     # claves de cifrado y la URL de la base, que puede traer la contraseña.
     hidden_settings = re.compile('API|AUTH|TOKEN|KEY|SECRET|PASS|SIGNATURE|HTTP_COOKIE|CLAVE|CIFRADO|DB_URL|DATABASE',
                                  flags=re.I)
+
+    @staticmethod
+    def secretos_conocidos():
+        # Valores que nunca pueden verse: contraseña de la base, claves de cifrado y la de Django.
+        from django.db import connection
+        valores = [connection.settings_dict.get('PASSWORD'), settings.SECRET_KEY,
+                   *os.environ.get('FINAUTO_CLAVES_CIFRADO', '').split(',')]
+        return [v.strip() for v in valores if v and len(v.strip()) >= 4]
+
+    def get_traceback_frame_variables(self, request, tb_frame):
+        # Django sólo tapa las variables marcadas a mano. Además tapamos cualquier variable
+        # cuyo contenido incluya un valor secreto, esté donde esté (por ejemplo, los datos de conexión).
+        variables = super().get_traceback_frame_variables(request, tb_frame)
+        secretos = self.secretos_conocidos()
+        return [(nombre, self.cleansed_substitute if any(s in repr(valor) for s in secretos) else valor)
+                for nombre, valor in variables]
 
 
 @receiver(user_login_failed)
