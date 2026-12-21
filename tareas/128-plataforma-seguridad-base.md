@@ -202,4 +202,11 @@ Lo de B5 sigue fuera de alcance: código por mail, segundo factor, copias, dos a
 de base sin TRUNCATE.
 
 ## Revisión
-(La completan Claude y Astra.)
+**Claude (21/12/2026):** revisé el diff completo. 119 pruebas, `check`, `makemigrations --check` y `check --deploy` (solo W005 y
+W021) OK. Con una copia de los datos del piloto: las dos importaciones y los dos modos de verificación dan igual que antes; el grupo
+Finauto tiene los dos permisos; un dueño de prueba ve solo su cliente y Finauto ve los dos; tras 5 fallos no entra ni con la clave
+buena; el secreto no queda en claro en la base. Copia borrada y base original apagada.
+Corregí dos detalles, con pruebas: un secreto vacío (stdin vacío o un Enter de más) pisaba el anterior; una consulta sin sesión quedaba
+registrada con el usuario de la computadora en vez de "sin sesión".
+Para B5: `nulls_distinct` del único de secretos necesita Postgres 15 o más. Bloquear por usuario permite que alguien deje a otro afuera
+15 minutos a propósito: es lo normal en este tipo de freno y se revisa con el código por mail.

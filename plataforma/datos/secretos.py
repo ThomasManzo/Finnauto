@@ -44,6 +44,9 @@ def guardar_secreto(cliente, nombre, valor):
             raise ValidationError('Nombre inválido')
     except ValidationError:
         raise ErrorSecreto('El nombre del secreto debe ser un slug de hasta 50 caracteres.') from None
+    if not valor or not valor.strip():
+        # Un stdin vacío o un Enter de más no deben pisar un token bueno con nada.
+        raise ErrorSecreto('El valor del secreto está vacío: no se guardó nada.')
     bloquear_secretos()
     secreto, _ = Secreto.objects.update_or_create(cliente=cliente, nombre=nombre,
         defaults={'valor_cifrado': cifrador.encrypt(valor.encode()), 'version_clave': version})

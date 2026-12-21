@@ -24,8 +24,15 @@ def conexion_independiente():
 def registrar(accion, *, usuario=None, nombre_usuario=None, cliente_id=None,
               modelo='', filas=0, detalle=None, request=None, independiente=False, conexion=None):
     from .seguridad import ip_del_pedido
-    nombre = nombre_usuario if nombre_usuario is not None else (
-        usuario.get_username() if usuario and usuario.is_authenticated else getpass.getuser())
+    if nombre_usuario is not None:
+        nombre = nombre_usuario
+    elif usuario is not None and usuario.is_authenticated:
+        nombre = usuario.get_username()
+    elif usuario is not None or request is not None:
+        # Alguien sin sesión en la web: no lo confundimos con el usuario de la computadora.
+        nombre = 'sin sesión'
+    else:
+        nombre = getpass.getuser()
     datos = dict(momento=timezone.now(), usuario_id=(usuario.pk if usuario and usuario.is_authenticated else None),
                  nombre_usuario=nombre, origen='web' if request is not None or usuario is not None else 'consola',
                  accion=accion, cliente_id=cliente_id, modelo=modelo, filas=filas,

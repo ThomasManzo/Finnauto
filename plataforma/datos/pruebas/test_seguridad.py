@@ -322,6 +322,14 @@ class SecretosPrueba(TransactionTestCase):
             for operacion in (lambda: leer_secreto(None, 'general'), lambda: guardar_secreto(None, 'otro', self.valor), rotar_secretos):
                 with self.assertRaisesMessage(ErrorSecreto, 'FINAUTO_CLAVES_CIFRADO'):
                     operacion()
+        for vacio in ('', '\n', '   \n'):
+            with patch('sys.stdin', StringIO(vacio)), self.assertRaisesMessage(CommandError, 'vacío'):
+                call_command('secreto', 'guardar', '--general', '--nombre', 'general')
+        self.assertEqual(leer_secreto(None, 'general'), self.valor)
+        from django.contrib.auth.models import AnonymousUser
+        para_usuario(AnonymousUser()).consultar(m.Cuenta, cliente_id=self.a.pk)
+        self.assertEqual(m.RegistroAcceso.objects.filter(accion='consulta_rechazada').latest('pk').nombre_usuario,
+                         'sin sesión')
         with self.assertRaises(CommandError) as error:
             call_command('secreto', 'guardar', '--general', '--nombre', 'general', '--valor', self.valor)
         self.assertNotIn(self.valor, str(error.exception))
