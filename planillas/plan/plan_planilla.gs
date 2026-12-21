@@ -106,12 +106,13 @@ function recalcularPlan() {
     var proyeccion = { cols: vp[0], filas: vp.slice(1) };
 
     // 2) Calcular todo antes de escribir (si algo falla, las pantallas quedan como estaban).
-    var res = calcularPlan({ hoy: planDia(new Date()), tablas: tablas, config: config, proyeccion: proyeccion });
+    var ahora = new Date();   // un solo instante para el día y la hora de la copia (aunque la corrida cruce la medianoche)
+    var res = calcularPlan({ hoy: planDia(ahora), tablas: tablas, config: config, proyeccion: proyeccion });
 
     // 3) Escribir.
     _armarConfig_(ss, res);
     _escribirProyeccion_(hp, proyeccion, res);
-    _guardarProyeccion_(ss, res, planDia(new Date()));
+    _guardarProyeccion_(ss, res, planDia(ahora), ahora);
     _escribirCaja_(ss, res);
     _escribirStock_(ss, res);
     _escribirContenedores_(ss, res);
@@ -248,9 +249,9 @@ function _escribirProyeccion_(h, proyeccion, res) {
 // Encabezados en la fila 1 (la lee el tablero). Solo se agregan filas abajo: nunca se borra ni se pisa una copia.
 var COLS_COPIAS = ["copia", "motivo", "mes", "sku", "producto", "unidades", "precio_unitario", "unidades_cargadas", "precio_cargado"];
 
-// Si toca (planMotivoCopia), agrega una copia. "copia" = fecha y hora: identifica a todas las filas de la misma copia.
+// Si toca (planMotivoCopia), agrega una copia. "copia" = fecha y hora con segundos: identifica a todas las filas de la misma copia.
 // Si algo falla queda en Registro y el resto del Plan se calcula igual.
-function _guardarProyeccion_(ss, res, hoy) {
+function _guardarProyeccion_(ss, res, hoy, ahora) {
   try {
     var nombre = "Proyecciones guardadas", h = ss.getSheetByName(nombre) || ss.insertSheet(nombre, ss.getNumSheets());
     if (!h.getLastRow()) {
@@ -263,7 +264,8 @@ function _guardarProyeccion_(ss, res, hoy) {
     var vigente = res.proyeccion && res.proyeccion.vigente || [], n = h.getLastRow() - 1;
     var motivo = planMotivoCopia(hoy, vigente, _ultimaCopia_(n > 0 ? h.getRange(2, 1, n, COLS_COPIAS.length).getValues() : []));
     if (!motivo) return;
-    var copia = hoy + " " + Utilities.formatDate(new Date(), ZONA, "HH:mm");
+    // Con segundos: dos copias en el mismo minuto (corrida a mano + automática) no se mezclan (Astra, 21/12).
+    var copia = hoy + " " + Utilities.formatDate(ahora || new Date(), ZONA, "HH:mm:ss");
     var filas = vigente.map(function (f) {
       return [copia, motivo, f.mes, f.sku, f.producto, f.u, f.precio, f.uCargada ? "sí" : "no", f.precioCargado ? "sí" : "no"];
     });
