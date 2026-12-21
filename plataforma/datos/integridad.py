@@ -23,6 +23,9 @@ class ArchivoMemoria:
     def __init__(self, nombre, contenido):
         self.name, self.contenido = nombre, contenido
 
+    def read_bytes(self):
+        return self.contenido
+
     def open(self, **opciones):
         return io.StringIO(self.contenido.decode(opciones.get('encoding', 'utf-8')), newline=opciones.get('newline'))
 

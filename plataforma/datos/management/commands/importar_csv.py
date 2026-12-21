@@ -2,9 +2,11 @@ import os
 from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
 
 from datos.adaptadores.csv_ecommerce import ARCHIVOS, importar_archivo
-from datos.models import Cliente
+from datos.models import Cliente, Bajada
+from datos.conectores import ARCHIVOS as ARCHIVOS_BAJADA
 
 
 class Command(BaseCommand):
@@ -23,7 +25,17 @@ class Command(BaseCommand):
             raise CommandError("Indicá una carpeta de CSV con --carpeta o FINAUTO_CARPETA_CSV.")
         origen = Path(carpeta).expanduser()
         for nombre in ARCHIVOS:
-            corrida = importar_archivo(destino, origen / nombre, confirmar=nombre in opciones["confirmar_bajas"])
+            with transaction.atomic():
+                # Activar una fuente y copiar un CSV no pueden cruzarse a mitad de camino.
+                Cliente.objects.select_for_update().get(pk=destino.pk)
+                activas = set(Bajada.objects.filter(cliente=destino, activa=True).values_list('fuente', flat=True))
+                protegidos = {n for f in activas for n in ARCHIVOS_BAJADA[f]}
+                if nombre == 'control.json' and activas:
+                    self.stdout.write('Control de fuentes activas omitido: ' + ', '.join(sorted(activas)))
+                if nombre in protegidos:
+                    self.stdout.write(f'{nombre}: omitido, fuente activa en la plataforma. Para bajas usá bajada --confirmar-bajas CORRIDA.')
+                    continue
+                corrida = importar_archivo(destino, origen / nombre, confirmar=nombre in opciones["confirmar_bajas"])
             self.stdout.write(
                 f"{nombre} [{corrida.estado}] {corrida.leidas} leídas, {corrida.nuevas} nuevas, "
                 f"{corrida.actualizadas} actualizadas, {corrida.repetidas} repetidas, "
