@@ -249,7 +249,7 @@ function _escribirProyeccion_(h, proyeccion, res) {
 // Encabezados en la fila 1 (la lee el tablero). Solo se agregan filas abajo: nunca se borra ni se pisa una copia.
 var COLS_COPIAS = ["copia", "motivo", "mes", "sku", "producto", "unidades", "precio_unitario", "unidades_cargadas", "precio_cargado"];
 
-// Si toca (planMotivoCopia), agrega una copia. "copia" = fecha y hora con segundos: identifica a todas las filas de la misma copia.
+// Si toca (planMotivoCopia), agrega una copia. "copia" = fecha y hora con milésimas: identifica a todas las filas de la misma copia.
 // Si algo falla queda en Registro y el resto del Plan se calcula igual.
 function _guardarProyeccion_(ss, res, hoy, ahora) {
   try {
@@ -264,8 +264,8 @@ function _guardarProyeccion_(ss, res, hoy, ahora) {
     var vigente = res.proyeccion && res.proyeccion.vigente || [], n = h.getLastRow() - 1;
     var motivo = planMotivoCopia(hoy, vigente, _ultimaCopia_(n > 0 ? h.getRange(2, 1, n, COLS_COPIAS.length).getValues() : []));
     if (!motivo) return;
-    // Con segundos: dos copias en el mismo minuto (corrida a mano + automática) no se mezclan (Astra, 21/12).
-    var copia = hoy + " " + Utilities.formatDate(ahora || new Date(), ZONA, "HH:mm:ss");
+    // Con milésimas: dos copias en el mismo minuto (corrida a mano + automática) no se mezclan (Astra, 21/12).
+    var copia = hoy + " " + Utilities.formatDate(ahora || new Date(), ZONA, "HH:mm:ss.SSS");
     var filas = vigente.map(function (f) {
       return [copia, motivo, f.mes, f.sku, f.producto, f.u, f.precio, f.uCargada ? "sí" : "no", f.precioCargado ? "sí" : "no"];
     });

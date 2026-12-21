@@ -235,6 +235,13 @@ igual("cambian las unidades cargadas: copia aunque ya haya una hoy", motivo("202
 igual("borran lo cargado: copia", motivo("2026-11-12", mueve("AB1001", "2026-11", { u: 30, uCargada: false }), copiaDe(vig, "2026-11-11")), "cambio en la proyección");
 igual("termina el mes: lo viejo no cuenta como cambio", motivo("2026-12-02", vig.filter(f => f.mes >= "2026-12"), copiaDe(vig, "2026-12-01")), "");
 
+{ const v2 = ctx.planMarcarMesesVacios(vig.filter(f => f.mes !== "2026-12"), ["2026-10", "2026-11", "2026-12"], "2026-11-12");
+  igual("mes sacado de la proyección: queda marcado vacío", v2.filter(f => f.mes === "2026-12").map(f => [f.sku, f.u]), [["(NINGUNO)", 0]]);
+  igual("los meses pasados no se marcan", v2.some(f => f.mes === "2026-10"), false);
+  igual("sacar un mes con cargas a mano: copia", motivo("2026-11-12", v2, copiaDe(mueve("AB1001", "2026-12", { uCargada: true }), "2026-11-12")), "cambio en la proyección");
+  igual("la proyección vacía también se guarda", ctx.planMarcarMesesVacios([], ["2026-11"], "2026-11-12").length, 1); }
+{ const d9 = datos(); delete d9.Ventas;
+  igual("sin Ventas no hay copia (ni marcas de mes vacío)", correr({ tablas: d9 }).proyeccion.vigente, []); }
 // La escritura, con una planilla de mentira: agrega abajo, no pisa y relee bien su propia copia.
 {
   const filas = [], reg = [];

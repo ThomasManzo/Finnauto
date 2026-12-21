@@ -610,13 +610,25 @@ function calcularPlan(entrada) {
     porDefecto: porDefecto, socios: socios, etiquetasSocios: socios.map(etiquetaSocio), reparto: reparto,
     proyeccion: { actualizar: actualizar, nuevas: nuevas,
       // La proyección tal como quedó hoy (del mes actual en adelante), para guardarle una copia.
-      vigente: Object.keys(plan).map(function (c) { return plan[c]; })
+      // Si no se pudo leer Ventas o Productos, no se guarda nada: si no, las marcas de "mes vacío" parecerían un borrado (Astra, 21/12).
+      vigente: !parteOk("proyeccion") ? [] : planMarcarMesesVacios(Object.keys(plan).map(function (c) { return plan[c]; })
         .filter(function (p) { return p.mes >= hoy.slice(0, 7) && (p.u > 0 || p.uCargada || p.precioCargado); })
         .map(function (p) { return { mes: p.mes, sku: p.sku, producto: productos[p.sku] || "", u: p.u, precio: p.precio || 0, uCargada: !!p.uCargada, precioCargado: !!p.precioCargado }; })
-        .sort(function (a, b) { return a.mes < b.mes ? -1 : a.mes > b.mes ? 1 : a.sku < b.sku ? -1 : 1; }) },
+        .sort(function (a, b) { return a.mes < b.mes ? -1 : a.mes > b.mes ? 1 : a.sku < b.sku ? -1 : 1; }), listaMeses, hoy) },
     stock: stock, contenedores: contenedores, caja: caja, real: real,
     faltanPartes: faltanPartes, controles: controles
   };
+}
+
+// Un mes del plan sin ningún producto proyectado se guarda igual, con un renglón de marca (PLAN_SIN_PROYECCION, 0 unidades).
+// Así, si alguien saca un mes entero de la proyección, la copia lo dice y el tablero no vuelve a usar una copia vieja (Astra, 21/12).
+var PLAN_SIN_PROYECCION = "(NINGUNO)";
+function planMarcarMesesVacios(vigente, meses, hoy) {
+  var con = {};
+  vigente.forEach(function (f) { con[f.mes] = 1; });
+  return vigente.concat((meses || []).filter(function (m) { return m >= hoy.slice(0, 7) && !con[m]; }).map(function (m) {
+    return { mes: m, sku: PLAN_SIN_PROYECCION, producto: "sin proyección este mes", u: 0, precio: 0, uCargada: false, precioCargado: false };
+  })).sort(function (a, b) { return a.mes < b.mes ? -1 : a.mes > b.mes ? 1 : a.sku < b.sku ? -1 : 1; });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
