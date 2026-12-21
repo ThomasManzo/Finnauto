@@ -1,5 +1,5 @@
 # Tarea 128 — Plataforma: permisos por rol, registro de accesos, secretos cifrados y pruebas de aislamiento
-Estado: en Codex
+Estado: aprobada y mergeada (21/12/2026)
 Rama: tarea/plataforma-seguridad-base
 
 ## Objetivo
@@ -71,7 +71,7 @@ Solo dentro de `plataforma/` (código, migraciones nuevas, comandos, pruebas exi
   incluidas) y `--limite` (50 por defecto; si hay más, lo dice). Del más nuevo al más viejo, en criollo.
 
 ### 3. Frenos al ingreso y sesiones
-- Bloqueo: después de 5 ingresos fallidos en 15 minutos para el mismo nombre de usuario, **o** 20 desde la misma IP, se rechaza todo intento
+- Bloqueo: después de 3 ingresos fallidos (Thomas, 21/12; antes decía 5) en 15 minutos para el mismo nombre de usuario, **o** 20 desde la misma IP, se rechaza todo intento
   (aunque la contraseña sea correcta) hasta que pasen 15 minutos desde el último fallo. Se cuenta con `RegistroAcceso`. El mensaje es
   el mismo exista o no el usuario y no dice cuánto falta. Los números van como constantes con nombre, fáciles de cambiar.
 - El bloqueo se comprueba **antes** de autenticar (en un backend de autenticación o en el formulario de ingreso, no solo en las señales).
@@ -122,7 +122,7 @@ Solo dentro de `plataforma/` (código, migraciones nuevas, comandos, pruebas exi
 - **Prueba guardiana**: recorre **todos** los modelos de la app `datos` (con datos de cliente o generales, como `RegistroAcceso`) y falla
   si alguno no está en la tabla de reglas ni en la lista explícita de "solo consola". Así una tabla nueva no puede quedar sin clasificar.
 - El panel `/estado/`: sin sesión redirige al ingreso; cada usuario ve solo sus clientes; después de 8 horas la sesión venció.
-- Bloqueo: 5 fallos bloquean, el sexto intento con la contraseña correcta también falla, a los 15 minutos vuelve a entrar; los intentos
+- Bloqueo: 3 fallos bloquean, el cuarto intento con la contraseña correcta también falla, a los 15 minutos vuelve a entrar; los intentos
   durante el bloqueo no lo estiran; un encabezado de IP falso sin `FINAUTO_DETRAS_DE_PROXY` no esquiva el límite por IP.
 - Con el proxy habilitado, un encabezado de IP que llega desde una dirección fuera de `FINAUTO_PROXIES_CONFIABLES` se ignora.
 - Superusuario sin membresía ni permisos: no ve ni guarda. Finauto no ve clientes inactivos.
@@ -146,7 +146,91 @@ Solo dentro de `plataforma/` (código, migraciones nuevas, comandos, pruebas exi
   copia de los datos del piloto la hace Claude en la revisión.
 
 ## Qué hice
-(Codex completa esta sección: qué cambió, en qué archivos, decisiones que tomó y por qué, y el resultado de cada comprobación.)
+Implementación terminada, sólo dentro de `plataforma/` y esta consigna.
+
+- `datos/acceso.py`: tabla central por modelo y rol, lista de tablas de consola, permisos explícitos
+  de lectura y administración, clientes activos y guardados limitados a cuentas/parámetros. Se
+  conserva el aislamiento por cliente, por ID y al intentar cambiar el cliente de una fila.
+- `models.py` y migraciones 0010/0011: registro de accesos inmutable en aplicación y Postgres
+  (UPDATE, DELETE y TRUNCATE), secretos únicos también sin cliente, permiso de administración
+  y grupo Finauto. La migración crea explícitamente los permisos antes de asignarlos.
+- `auditoria.py`, `seguridad.py`, `apps.py` y la vista: señales de ingreso/salida, consultas por
+  cliente, antes/después de guardados, rechazos persistentes, bloqueo por usuario/IP con candados
+  de Postgres y vencimiento fijo de sesión. Los rechazos usan conexión independiente en UTC;
+  sus referencias se guardan en el detalle, sin FK a filas que podrían estar sin confirmar o
+  bloqueadas por la operación rechazada. Los guardados correctos comparten transacción con el dato.
+- `settings.py`: cookies seguras, HTTPS, HSTS, validadores de contraseña, entorno obligatorio y
+  confianza explícita en el proxy. Se valida el entorno antes de iniciar una base local.
+- `secretos.py` y comandos `secreto`/`auditoria`: Fernet/MultiFernet, rotación completa e idempotente,
+  valores sólo por teclado oculto o stdin, listado sin valores, borrado confirmado y filtros de
+  auditoría con fechas de Buenos Aires. La versión es la huella de la clave, estable aunque se
+  retire otra clave de la lista. Los errores de argumentos del comando tampoco repiten valores.
+- Instalé en `plataforma/.venv` y fijé en `requirements.txt`: `cryptography==51.0.1`, más sus
+  dependencias `cffi==2.1.1` y `pycparser==3.12`. No se cargaron claves ni tokens reales.
+- Adapté la prueba existente del operativo, conservando los controles anteriores. Sumé pruebas
+  de todos los modelos en ambas direcciones, roles distintos por cliente, grupo Finauto,
+  superusuario sin permisos, clientes/usuarios inactivos, registro, sesiones, proxy, bloqueos
+  simultáneos por usuario y por IP, secretos, comandos y migraciones.
+- El runner permite limpiar con TRUNCATE únicamente durante la limpieza de bases `test_`, en
+  una transacción; la protección normal sigue activa. La prueba de migración anterior restaura
+  la última migración. `LEEME.md` y `MAPEO.md` explican el funcionamiento en criollo.
+
+Comprobaciones realizadas con datos inventados y un Postgres temporal aislado, indicando
+siempre `FINAUTO_DB_URL`. No se abrió la base del piloto ni archivos de clientes:
+
+- `manage.py test --noinput`: **119 pruebas en verde**, incluidas las 100 anteriores.
+- `manage.py check`: sin problemas.
+- `manage.py makemigrations --check`: sin cambios pendientes.
+- `manage.py check --deploy` con entorno ficticio: sólo **security.W005 y security.W021**,
+  visibles y documentadas, sin silenciar advertencias.
+- Arranque sin hosts, sin orígenes CSRF y con proxy habilitado sin lista confiable: los tres
+  casos se rechazan antes de abrir la base.
+- Migraciones desde base vacía y reversa/avance 0011 → 0009 → 0011 comprobados por las pruebas;
+  se verifica el grupo incluso borrando previamente sus permisos. También pasan las pruebas
+  anteriores que retroceden a 0004.
+- `pip check`: sin dependencias rotas. `git diff --check`: limpio.
+- Postgres temporal apagado y carpeta temporal eliminada; no se apagó ningún otro servidor.
+- Revisión del diff: ejemplos inventados, sin datos de clientes, claves, valores de secretos
+  ni correos reales. Los archivos temporales de prueba no forman parte del commit.
+
+## Dudas
+
+No quedan dudas que impidan revisar la tarea. Las referencias de los rechazos están en JSON
+para que el registro sobreviva incluso si las filas referenciadas todavía no fueron confirmadas;
+la identidad textual queda conservada. La prueba con copia del piloto corresponde a la revisión.
+Lo de B5 sigue fuera de alcance: código por mail, segundo factor, copias, dos ambientes y usuario
+de base sin TRUNCATE.
 
 ## Revisión
-(La completan Claude y Astra.)
+**Claude (21/12/2026):** revisé el diff completo. 119 pruebas, `check`, `makemigrations --check` y `check --deploy` (solo W005 y
+W021) OK. Con una copia de los datos del piloto: las dos importaciones y los dos modos de verificación dan igual que antes; el grupo
+Finauto tiene los dos permisos; un dueño de prueba ve solo su cliente y Finauto ve los dos; tras 5 fallos no entra ni con la clave
+buena; el secreto no queda en claro en la base. Copia borrada y base original apagada.
+Corregí dos detalles, con pruebas: un secreto vacío (stdin vacío o un Enter de más) pisaba el anterior; una consulta sin sesión quedaba
+registrada con el usuario de la computadora en vez de "sin sesión".
+Para B5: `nulls_distinct` del único de secretos necesita Postgres 15 o más. Bloquear por usuario permite que alguien deje a otro afuera
+15 minutos a propósito: es lo normal en este tipo de freno y se revisa con el código por mail.
+
+**Astra, primer control (21/12/2026): no mergear todavía.** 4 bloqueantes, corregidos por Claude con pruebas: `secreto --cliente ""`
+caía en el secreto general; si la terminal no oculta lo escrito, `getpass` mostraba el valor (ahora cancela); volver a entrar con la
+sesión abierta renovaba las 8 horas sin cambiar el identificador (ahora siempre lo cambia); la pantalla de error de desarrollo no tapaba
+`FINAUTO_CLAVES_CIFRADO` ni `FINAUTO_DB_URL` (filtro propio). Mejoras tomadas: el ingreso asincrónico pasa por el mismo freno; la
+limpieza de pruebas mira también la base conectada de verdad; una consulta sin ningún cliente habilitado queda como rechazada;
+`auditoria` escapa saltos de línea. Queda para B5: exigir `FINAUTO_DB_URL` fuera del modo de desarrollo (hoy cambiaría el uso local).
+
+**Astra, segundo control:** los tres primeros resueltos; el cuarto a medias: una variable local con los datos de conexión todavía podía
+mostrar la contraseña de la base en la pantalla de error. Corregido: el filtro tapa cualquier variable cuyo contenido incluya la
+contraseña de la base, una clave de cifrado o la clave de Django. Probado renderizando la pantalla de error completa (la prueba falla
+sin el arreglo).
+
+**Astra, tercer control:** dos detalles más, corregidos: las contraseñas de menos de 4 caracteres quedaban visibles (ahora se tapa
+cualquier valor no vacío) y el control usaba `repr()`, que podía disparar consultas o romper la pantalla; ahora usa el mismo `pprint`
+de Django que la pantalla ya usa, que no falla. Prueba con contraseña corta y una variable que falla al mostrarse (falla sin el arreglo).
+
+**Astra, cuarto control:** el `pprint` se corría una vez por cada clave y Django lo volvía a correr: una consulta pendiente en una
+variable se ejecutaba de más. Corregido: se formatea una sola vez y la pantalla recibe ese texto ya armado. Prueba que cuenta consultas
+contra el filtro normal de Django: iguales (sin el arreglo, el doble).
+
+**Claude y Astra (21/12/2026): aprobada** (quinto control de Astra: "Sí, se puede mergear"). 120 pruebas OK. Thomas dio el OK y pidió
+bloquear a la tercera clave equivocada (no a la quinta): cambiado en `FALLOS_USUARIO`, con las pruebas atadas a esa constante (120
+OK). Mergeada a main y subida a GitHub el 21/12/2026.

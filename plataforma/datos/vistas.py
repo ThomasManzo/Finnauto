@@ -12,7 +12,7 @@ from .models import Cliente
 @login_required
 @require_safe
 def estado(request):
-    clientes = para_usuario(request.user).consultar(Cliente)
+    clientes = para_usuario(request.user, request).consultar(Cliente)
     panel = panel_bajadas(clientes)
     colores = contar_colores(panel)
     return render(request, "datos/estado.html", {

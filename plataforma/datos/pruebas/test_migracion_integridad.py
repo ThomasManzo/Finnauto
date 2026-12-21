@@ -14,7 +14,8 @@ class MigracionIntegridadPrueba(TransactionTestCase):
         self.apps = ejecutor.loader.project_state(self.anterior).apps
 
     def tearDown(self):
-        MigrationExecutor(connection).migrate(self.actual)
+        ejecutor = MigrationExecutor(connection)
+        ejecutor.migrate(ejecutor.loader.graph.leaf_nodes())
         super().tearDown()
 
     def cotizacion(self):
