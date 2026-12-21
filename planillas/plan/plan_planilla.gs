@@ -40,7 +40,7 @@ var F_PESOS = "#,##0", F_USD = "#,##0", F_FECHA = "dd/mm/yyyy", F_PCT = "0.0%", 
 var LISTAS_DATOS = ["Ventas", "galicia_saldo", "mp_saldo", "mp_movimientos", "ml_publicidad", "dolar"];
 
 var SOLAPAS = ["Leeme", "Config", "Ventas proyectadas", "Caja semanal", "Stock proyectado", "Contenedores",
-  "Real vs proyectado", "Controles", "Registro"];
+  "Real vs proyectado", "Proyecciones guardadas", "Controles", "Registro"];
 var CARGAS_PLAN = ["Config", "Ventas proyectadas"];
 
 // Ventas proyectadas: fila 1 = ayuda, fila 2 = encabezados, datos desde la fila 3 (igual que las cargas de Datos).
@@ -111,6 +111,7 @@ function recalcularPlan() {
     // 3) Escribir.
     _armarConfig_(ss, res);
     _escribirProyeccion_(hp, proyeccion, res);
+    _guardarProyeccion_(ss, res, planDia(new Date()));
     _escribirCaja_(ss, res);
     _escribirStock_(ss, res);
     _escribirContenedores_(ss, res);
@@ -238,6 +239,48 @@ function _escribirProyeccion_(h, proyeccion, res) {
     for (var i = n - 1; i >= 0; i--) { if (proyeccion.filas[i].some(function (v) { return planTexto(v) !== ""; })) { desde = i + 4; break; } }
     h.getRange(desde, 1, filas.length, cols.length).setValues(filas);
   }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Copias de la proyección: para comparar lo vendido contra lo que se había proyectado, aunque después la cambien.
+// ---------------------------------------------------------------------------------------------------------------
+
+// Encabezados en la fila 1 (la lee el tablero). Solo se agregan filas abajo: nunca se borra ni se pisa una copia.
+var COLS_COPIAS = ["copia", "motivo", "mes", "sku", "producto", "unidades", "precio_unitario", "unidades_cargadas", "precio_cargado"];
+
+// Si toca (planMotivoCopia), agrega una copia. "copia" = fecha y hora: identifica a todas las filas de la misma copia.
+// Si algo falla queda en Registro y el resto del Plan se calcula igual.
+function _guardarProyeccion_(ss, res, hoy) {
+  try {
+    var nombre = "Proyecciones guardadas", h = ss.getSheetByName(nombre) || ss.insertSheet(nombre, ss.getNumSheets());
+    if (!h.getLastRow()) {
+      h.getRange("A:A").setNumberFormat("@"); h.getRange("C:D").setNumberFormat("@");   // que las fechas queden como texto
+      h.getRange(1, 1, 1, COLS_COPIAS.length).setValues([COLS_COPIAS]).setFontWeight("bold").setBackground(AZUL);
+      h.setFrozenRows(1);
+      h.setTabColor(AZUL);
+    }
+    if (h.getRange(1, 1, 1, COLS_COPIAS.length).getValues()[0].join() !== COLS_COPIAS.join()) throw new Error(nombre + ": los encabezados cambiaron");
+    var vigente = res.proyeccion && res.proyeccion.vigente || [], n = h.getLastRow() - 1;
+    var motivo = planMotivoCopia(hoy, vigente, _ultimaCopia_(n > 0 ? h.getRange(2, 1, n, COLS_COPIAS.length).getValues() : []));
+    if (!motivo) return;
+    var copia = hoy + " " + Utilities.formatDate(new Date(), ZONA, "HH:mm");
+    var filas = vigente.map(function (f) {
+      return [copia, motivo, f.mes, f.sku, f.producto, f.u, f.precio, f.uCargada ? "sí" : "no", f.precioCargado ? "sí" : "no"];
+    });
+    h.getRange(n + 2, 1, filas.length, COLS_COPIAS.length).setValues(filas);
+    _registrar_(ss, "guardar proyección", "OK", motivo + ": " + filas.length + " filas");
+  } catch (e) {
+    _registrar_(ss, "guardar proyección", "ERROR", String(e && e.stack || e));
+  }
+}
+
+// Las filas de la última copia (las de abajo de todo), como las espera planMotivoCopia.
+function _ultimaCopia_(v) {
+  if (!v.length) return null;
+  var id = planTexto(v[v.length - 1][0]);
+  return { dia: id.slice(0, 10), filas: v.filter(function (f) { return planTexto(f[0]) === id; }).map(function (f) {
+    return { mes: planMes(f[2]), sku: planSku(f[3]), u: planN(f[5]), precio: planN(f[6]), uCargada: f[7] === "sí", precioCargado: f[8] === "sí" };
+  }) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -376,7 +419,8 @@ function _armarLeeme_(ss) {
     ["  · Contenedores y sus pagos: los que vienen, los planeados (estado 'planeado') y los pagos previstos (estado 'previsto' en Contenedor_pagos)."],
     ["  · Saldos del banco y de Mercado Pago, lo que Mercado Pago tiene por liberar, ventas, gastos fijos, deudas, Flex y publicidad."],
     [""],
-    ["Pantallas (azules): Caja semanal, Stock proyectado, Contenedores, Real vs proyectado y Controles."],
+    ["Pantallas (azules): Caja semanal, Stock proyectado, Contenedores, Real vs proyectado, Proyecciones guardadas y Controles."],
+    ["Proyecciones guardadas: una copia de Ventas proyectadas cada lunes, cada día 1 y cada vez que la cambian. Solo se agregan; no borrar."],
     ["Se recalculan solas cada hora. La publicidad y la Flex de meses anteriores al inicio tienen que estar en Datos → Deudas."]
   ];
   h.clear();

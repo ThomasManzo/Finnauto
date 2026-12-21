@@ -333,7 +333,7 @@ function calcularPlan(entrada) {
       if (mes >= mesIni) actualizar.push({ fila: r._fila, producto: productos[sku] || "", sugerido: sug });
       var u = planNum(r.unidades);
       var precio = planNum(r.precio_unitario);
-      plan[clave] = { mes: mes, sku: sku, u: u != null ? u : sug, precio: precio > 0 ? precio : precioProm(sku) };
+      plan[clave] = { mes: mes, sku: sku, u: u != null ? u : sug, precio: precio > 0 ? precio : precioProm(sku), uCargada: u != null, precioCargado: precio > 0 };
     });
     listaMeses.forEach(function (mes) {
       activos.forEach(function (sku) {
@@ -608,8 +608,40 @@ function calcularPlan(entrada) {
     hoy: hoy, inicio: inicio, fin: fin, meses: listaMeses, dolar: dolar,
     supuestos: { pctCobro: pctCobro, pctPub: pctPub, pctFlex: pctFlex, diasCobro: diasCobro, plazo: plazo, cajaMinima: cajaMinima },
     porDefecto: porDefecto, socios: socios, etiquetasSocios: socios.map(etiquetaSocio), reparto: reparto,
-    proyeccion: { actualizar: actualizar, nuevas: nuevas },
+    proyeccion: { actualizar: actualizar, nuevas: nuevas,
+      // La proyección tal como quedó hoy (del mes actual en adelante), para guardarle una copia.
+      vigente: Object.keys(plan).map(function (c) { return plan[c]; })
+        .filter(function (p) { return p.mes >= hoy.slice(0, 7) && (p.u > 0 || p.uCargada || p.precioCargado); })
+        .map(function (p) { return { mes: p.mes, sku: p.sku, producto: productos[p.sku] || "", u: p.u, precio: p.precio || 0, uCargada: !!p.uCargada, precioCargado: !!p.precioCargado }; })
+        .sort(function (a, b) { return a.mes < b.mes ? -1 : a.mes > b.mes ? 1 : a.sku < b.sku ? -1 : 1; }) },
     stock: stock, contenedores: contenedores, caja: caja, real: real,
     faltanPartes: faltanPartes, controles: controles
   };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Copias de la proyección ("Proyecciones guardadas")
+// ---------------------------------------------------------------------------------------------------------------
+// Decide si hoy hay que guardar una copia y por qué. Devuelve el motivo, o "" si no hace falta.
+//   · la primera vez;  · cuando cambia algo CARGADO A MANO (al momento);  · el día 1 y todos los lunes (una por día).
+// El sugerido y el precio promedio se mueven solos todos los días: eso no cuenta como un cambio de la proyección.
+// vigente: res.proyeccion.vigente · ultima: null o { dia: "AAAA-MM-DD", filas: [{mes, sku, u, precio, uCargada, precioCargado}] }
+function planMotivoCopia(hoy, vigente, ultima) {
+  if (!vigente || !vigente.length) return "";
+  if (!ultima || !ultima.filas.length) return "primera copia";
+  var red = function (n) { return Math.round((n || 0) * 100) / 100; };
+  var firmas = function (filas) {
+    var o = {};
+    filas.forEach(function (f) {
+      if (f.mes < hoy.slice(0, 7) || (!f.uCargada && !f.precioCargado)) return;   // solo lo que alguien escribió
+      o[f.mes + "|" + f.sku] = (f.uCargada ? red(f.u) : "-") + "|" + (f.precioCargado ? red(f.precio) : "-");
+    });
+    return o;
+  };
+  var a = firmas(ultima.filas), b = firmas(vigente);
+  var distinto = Object.keys(a).concat(Object.keys(b)).some(function (k) { return a[k] !== b[k]; });
+  if (distinto) return "cambio en la proyección";
+  if (ultima.dia === hoy) return "";
+  if (hoy.slice(8) === "01") return "inicio de mes";
+  return planLunes(hoy) === hoy ? "copia del lunes" : "";
 }
