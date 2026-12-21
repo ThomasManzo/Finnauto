@@ -327,6 +327,26 @@ class SeguridadPrueba(TransactionTestCase):
         from django.utils.html import escape
         self.assertIn(escape("'password'"), pagina.replace(escape("'password': '" + corta), ''))
         self.assertNotIn(escape("'password': '" + corta), pagina)
+        # Una consulta pendiente se ejecuta las mismas veces que con el filtro normal de Django: el nuestro no suma.
+        from django.test.utils import CaptureQueriesContext
+        from django.views.debug import get_default_exception_reporter_filter
+        def contar(filtro):
+            with patch.dict(os.environ, FINAUTO_CLAVES_CIFRADO=cifrado + ',' + base), \
+                    override_settings(DEBUG=True, DEFAULT_EXCEPTION_REPORTER_FILTER=filtro):
+                # Django guarda en caché qué filtro usa: lo limpiamos para medir cada uno de verdad.
+                get_default_exception_reporter_filter.cache_clear()
+                self.addCleanup(get_default_exception_reporter_filter.cache_clear)
+                try:
+                    pendiente = m.Cliente.objects.filter(codigo__startswith='ejemplo')
+                    conectar(pendiente)
+                except ConnectionError:
+                    with CaptureQueriesContext(connection) as consultas:
+                        pagina = technical_500_response(RequestFactory().get('/'), *sys.exc_info()).content.decode()
+            return sum('datos_cliente' in c['sql'] for c in consultas.captured_queries), pagina
+        normal, _ = contar('django.views.debug.SafeExceptionReporterFilter')
+        nuestras, pagina = contar('datos.seguridad.FiltroErrores')
+        self.assertEqual(nuestras, normal)
+        self.assertIn('QuerySet', pagina)
         # Una consulta sin ningún cliente habilitado queda registrada como rechazada.
         antes = m.RegistroAcceso.objects.filter(accion='consulta_rechazada').count()
         self.assertEqual(para_usuario(self.operativo).consultar(m.Membresia), [])

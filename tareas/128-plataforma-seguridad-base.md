@@ -226,3 +226,7 @@ sin el arreglo).
 **Astra, tercer control:** dos detalles más, corregidos: las contraseñas de menos de 4 caracteres quedaban visibles (ahora se tapa
 cualquier valor no vacío) y el control usaba `repr()`, que podía disparar consultas o romper la pantalla; ahora usa el mismo `pprint`
 de Django que la pantalla ya usa, que no falla. Prueba con contraseña corta y una variable que falla al mostrarse (falla sin el arreglo).
+
+**Astra, cuarto control:** el `pprint` se corría una vez por cada clave y Django lo volvía a correr: una consulta pendiente en una
+variable se ejecutaba de más. Corregido: se formatea una sola vez y la pantalla recibe ese texto ya armado. Prueba que cuenta consultas
+contra el filtro normal de Django: iguales (sin el arreglo, el doble).

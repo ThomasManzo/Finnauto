@@ -132,12 +132,25 @@ class FiltroErrores(SafeExceptionReporterFilter):
         # Django sólo tapa las variables marcadas a mano. Además tapamos cualquier variable
         # cuyo contenido incluya un valor secreto, esté donde esté (por ejemplo, los datos de conexión).
         from django.template.defaultfilters import pprint
-        variables = super().get_traceback_frame_variables(request, tb_frame)
         secretos = self.secretos_conocidos()
-        # Miramos el mismo texto que va a mostrar la pantalla (el `pprint` de Django, que no falla
-        # si una variable no se puede mostrar), así no agregamos consultas ni errores nuevos.
-        return [(nombre, self.cleansed_substitute if any(s in pprint(valor) for s in secretos) else valor)
-                for nombre, valor in variables]
+        filtradas = []
+        for nombre, valor in super().get_traceback_frame_variables(request, tb_frame):
+            # Formateamos una sola vez, con el mismo `pprint` de Django (no falla si la variable no se
+            # puede mostrar), y le pasamos a la pantalla ese texto ya armado: así una consulta pendiente
+            # no se ejecuta de más.
+            texto = pprint(valor)
+            filtradas.append((nombre, self.cleansed_substitute if any(s in texto for s in secretos)
+                              else TextoYaFormateado(texto)))
+        return filtradas
+
+
+class TextoYaFormateado:
+    # La pantalla de error vuelve a formatear cada variable; esto le devuelve el texto que ya armamos.
+    def __init__(self, texto):
+        self.texto = texto
+
+    def __repr__(self):
+        return self.texto
 
 
 @receiver(user_login_failed)
