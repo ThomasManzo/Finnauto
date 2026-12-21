@@ -1,7 +1,9 @@
+import re
 from contextvars import ContextVar
 from datetime import timedelta
 from ipaddress import ip_address, ip_network
 
+from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib.auth import logout
 from django.contrib.auth.backends import ModelBackend
@@ -9,6 +11,7 @@ from django.contrib.auth.signals import user_logged_in, user_logged_out, user_lo
 from django.core.exceptions import PermissionDenied
 from django.dispatch import receiver
 from django.utils import timezone
+from django.views.debug import SafeExceptionReporterFilter
 
 from .auditoria import conexion_independiente, registrar
 
@@ -104,6 +107,17 @@ class IngresoProtegido(ModelBackend):
             raise PermissionDenied('No se pudo iniciar sesión.')
         return usuario
 
+    async def aauthenticate(self, request, **kwargs):
+        # El ingreso asincrónico pasa por el mismo freno que el común.
+        return await sync_to_async(self.authenticate)(request, **kwargs)
+
+
+class FiltroErrores(SafeExceptionReporterFilter):
+    # Las pantallas de error (incluida la de desarrollo) tapan también nuestras variables:
+    # claves de cifrado y la URL de la base, que puede traer la contraseña.
+    hidden_settings = re.compile('API|AUTH|TOKEN|KEY|SECRET|PASS|SIGNATURE|HTTP_COOKIE|CLAVE|CIFRADO|DB_URL|DATABASE',
+                                 flags=re.I)
+
 
 @receiver(user_login_failed)
 def ingreso_fallido(sender, credentials, request=None, conexion=None, bloqueado=False, **kwargs):
@@ -123,6 +137,9 @@ def ingreso_fallido(sender, credentials, request=None, conexion=None, bloqueado=
 
 @receiver(user_logged_in)
 def ingreso_correcto(sender, user, request, **kwargs):
+    # Django no cambia el identificador si la misma persona vuelve a entrar con la sesión abierta:
+    # lo cambiamos siempre, porque acá también se renuevan las 8 horas.
+    request.session.cycle_key()
     request.session['vence_ingreso'] = (timezone.now() + DURACION_SESION).timestamp()
     request.session.set_expiry(0)
     registrar('ingreso_correcto', usuario=user, request=request)

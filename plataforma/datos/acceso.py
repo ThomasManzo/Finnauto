@@ -66,7 +66,7 @@ class DatosDelUsuario:
         if pk is not None:
             datos = datos.filter(pk=pk)
         filas = list(datos.values())
-        if pk is not None and not filas:
+        if (pk is not None and not filas) or (cliente_id is None and pk is None and not clientes.exists()):
             self._registrar('consulta_rechazada', modelo, independiente=True, detalle={'pk': pk})
         else:
             # Una consulta conjunta deja una entrada por cliente, incluso sin filas.

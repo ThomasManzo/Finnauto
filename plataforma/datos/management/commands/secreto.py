@@ -1,5 +1,6 @@
 import getpass
 import sys
+import warnings
 
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.views.decorators.debug import sensitive_variables
@@ -41,6 +42,9 @@ class Command(BaseCommand):
             claves()
             accion = opciones['accion']
             cliente = None
+            if opciones.get('cliente') is not None and not opciones['cliente'].strip():
+                # Un código vacío no puede caer en el secreto general: ese se pide con --general.
+                raise CommandError('Indicá el código del cliente, o --general para el secreto general.')
             if opciones.get('cliente'):
                 try:
                     cliente = Cliente.objects.get(codigo=opciones['cliente'])
@@ -48,7 +52,16 @@ class Command(BaseCommand):
                     raise CommandError('No existe ese cliente.') from None
             nombre = opciones.get('nombre')
             if accion == 'guardar':
-                valor = getpass.getpass('Valor del secreto: ') if sys.stdin.isatty() else sys.stdin.read().rstrip('\r\n')
+                if sys.stdin.isatty():
+                    # Si la terminal no puede ocultar lo que se escribe, cancelamos antes de leer.
+                    with warnings.catch_warnings():
+                        warnings.simplefilter('error', getpass.GetPassWarning)
+                        try:
+                            valor = getpass.getpass('Valor del secreto: ')
+                        except getpass.GetPassWarning:
+                            raise CommandError('Esta terminal no puede ocultar el valor: no se guardó nada.') from None
+                else:
+                    valor = sys.stdin.read().rstrip('\r\n')
                 guardar_secreto(cliente, nombre, valor)
                 self.stdout.write('Secreto guardado.')
             elif accion == 'listar':

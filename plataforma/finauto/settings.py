@@ -117,6 +117,7 @@ MIDDLEWARE.insert(0, 'datos.seguridad.ProxySeguro')
 MIDDLEWARE.insert(MIDDLEWARE.index('django.contrib.auth.middleware.AuthenticationMiddleware') + 1,
                   'datos.seguridad.SesionLimitada')
 TEST_RUNNER = 'datos.pruebas.runner.Runner'
+DEFAULT_EXCEPTION_REPORTER_FILTER = 'datos.seguridad.FiltroErrores'
 
 # Primero validamos el entorno; una configuración incompleta no arranca Postgres.
 DATABASES = {"default": configurar_base()}

@@ -274,6 +274,37 @@ class SeguridadPrueba(TransactionTestCase):
         self.assertIn(self.dueno.username, salida.getvalue())
 
 
+    def test_controles_de_astra_en_seguridad(self):
+        # Volver a entrar con la sesión abierta cambia el identificador y renueva el vencimiento.
+        self.client.post('/cuentas/entrar/', {'username': self.dueno.username, 'password': CLAVE_INGRESO})
+        clave, limite = self.client.session.session_key, self.client.session['vence_ingreso']
+        with patch('datos.seguridad.timezone.now', return_value=timezone.now() + timedelta(hours=1)):
+            self.client.post('/cuentas/entrar/', {'username': self.dueno.username, 'password': CLAVE_INGRESO})
+        self.assertNotEqual(self.client.session.session_key, clave)
+        self.assertGreater(self.client.session['vence_ingreso'], limite)
+        # El ingreso asincrónico respeta el mismo bloqueo.
+        from asgiref.sync import async_to_sync
+        from django.contrib.auth import aauthenticate
+        for _ in range(5):
+            self.intento(nombre='operativo-a')
+        self.assertIsNone(async_to_sync(aauthenticate)(username='operativo-a', password=CLAVE_INGRESO))
+        # Las pantallas de error tapan las claves de cifrado y la URL de la base.
+        from datos.seguridad import FiltroErrores
+        pedido = RequestFactory().get('/', FINAUTO_CLAVES_CIFRADO='clave-inventada', FINAUTO_DB_URL='postgres://x:y@z/w')
+        meta = FiltroErrores().get_safe_request_meta(pedido)
+        self.assertNotIn('clave-inventada', str(meta))
+        self.assertNotIn('postgres://', str(meta))
+        # Una consulta sin ningún cliente habilitado queda registrada como rechazada.
+        antes = m.RegistroAcceso.objects.filter(accion='consulta_rechazada').count()
+        self.assertEqual(para_usuario(self.operativo).consultar(m.Membresia), [])
+        self.assertEqual(m.RegistroAcceso.objects.filter(accion='consulta_rechazada').count(), antes + 1)
+        # Un nombre con salto de línea no simula renglones en la salida de auditoria.
+        registrar('ingreso_fallido', nombre_usuario='falso\n2026-01-01 | otro', independiente=True)
+        salida = StringIO()
+        call_command('auditoria', accion='ingreso_fallido', limite=1, stdout=salida)
+        self.assertEqual(len(salida.getvalue().splitlines()), 2)
+
+
 class SecretosPrueba(TransactionTestCase):
     def setUp(self):
         self.a = m.Cliente.objects.create(codigo='ejemplo', nombre='Ejemplo')
@@ -330,6 +361,16 @@ class SecretosPrueba(TransactionTestCase):
         para_usuario(AnonymousUser()).consultar(m.Cuenta, cliente_id=self.a.pk)
         self.assertEqual(m.RegistroAcceso.objects.filter(accion='consulta_rechazada').latest('pk').nombre_usuario,
                          'sin sesión')
+        with patch('sys.stdin', StringIO('otro-valor-inventado\n')), self.assertRaisesMessage(CommandError, 'código'):
+            call_command('secreto', 'guardar', '--cliente', '', '--nombre', 'general')
+        with self.assertRaisesMessage(CommandError, 'código'):
+            call_command('secreto', 'borrar', '--cliente', ' ', '--nombre', 'general', '--confirmar')
+        self.assertEqual(leer_secreto(None, 'general'), self.valor)
+        import getpass
+        with patch('sys.stdin.isatty', return_value=True), \
+                patch('getpass.getpass', side_effect=getpass.GetPassWarning('sin ocultar')), \
+                self.assertRaisesMessage(CommandError, 'ocultar'):
+            call_command('secreto', 'guardar', '--general', '--nombre', 'general')
         with self.assertRaises(CommandError) as error:
             call_command('secreto', 'guardar', '--general', '--nombre', 'general', '--valor', self.valor)
         self.assertNotIn(self.valor, str(error.exception))

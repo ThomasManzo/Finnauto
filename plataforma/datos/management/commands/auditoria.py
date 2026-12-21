@@ -9,6 +9,11 @@ from datos.auditoria import registrar
 from datos.models import Cliente, RegistroAcceso
 
 
+def limpio(texto):
+    # Un nombre con saltos de línea podría simular renglones falsos del registro.
+    return ''.join(c if c.isprintable() else repr(c)[1:-1] for c in str(texto))
+
+
 class Command(BaseCommand):
     help = 'Consultar el registro de accesos, del más nuevo al más viejo.'
 
@@ -43,10 +48,10 @@ class Command(BaseCommand):
                 registros = registros.filter(**{'momento__gte' if opcion == 'desde' else 'momento__lt': limite})
         filas = list(registros[:opciones['limite'] + 1])
         for fila in filas[:opciones['limite']]:
-            self.stdout.write(f'{timezone.localtime(fila.momento):%Y-%m-%d %H:%M:%S} | {fila.nombre_usuario} | '
+            self.stdout.write(f'{timezone.localtime(fila.momento):%Y-%m-%d %H:%M:%S} | {limpio(fila.nombre_usuario)} | '
                               f'{fila.origen} | {fila.accion.replace("_", " ")} | '
                               f'{fila.cliente.codigo if fila.cliente else "sin cliente asociado"} | '
-                              f'{fila.modelo} | {fila.filas} filas | IP: {fila.ip or "sin IP"} | {fila.detalle}')
+                              f'{fila.modelo} | {fila.filas} filas | IP: {fila.ip or "sin IP"} | {limpio(fila.detalle)}')
         if len(filas) > opciones['limite']:
             self.stdout.write('Hay más registros; aumentá --limite o ajustá los filtros.')
         registrar('consulta', cliente_id=cid, modelo='registroacceso', filas=min(len(filas), opciones['limite']))

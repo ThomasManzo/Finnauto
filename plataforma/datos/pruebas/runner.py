@@ -15,6 +15,10 @@ class Runner(DiscoverRunner):
             if not conexion.settings_dict['NAME'].startswith('test_'):
                 raise RuntimeError('La limpieza especial sólo sirve para una base test_.')
             with transaction.atomic(using=conexion.alias), conexion.cursor() as cursor:
+                # Además del nombre configurado, miramos a qué base estamos conectados de verdad.
+                cursor.execute('SELECT current_database()')
+                if not cursor.fetchone()[0].startswith('test_'):
+                    raise RuntimeError('La limpieza especial sólo sirve para una base test_.')
                 cursor.execute("SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='acceso_no_truncate')")
                 protegido = cursor.fetchone()[0]
                 if protegido:

@@ -210,3 +210,10 @@ Corregí dos detalles, con pruebas: un secreto vacío (stdin vacío o un Enter d
 registrada con el usuario de la computadora en vez de "sin sesión".
 Para B5: `nulls_distinct` del único de secretos necesita Postgres 15 o más. Bloquear por usuario permite que alguien deje a otro afuera
 15 minutos a propósito: es lo normal en este tipo de freno y se revisa con el código por mail.
+
+**Astra, primer control (21/12/2026): no mergear todavía.** 4 bloqueantes, corregidos por Claude con pruebas: `secreto --cliente ""`
+caía en el secreto general; si la terminal no oculta lo escrito, `getpass` mostraba el valor (ahora cancela); volver a entrar con la
+sesión abierta renovaba las 8 horas sin cambiar el identificador (ahora siempre lo cambia); la pantalla de error de desarrollo no tapaba
+`FINAUTO_CLAVES_CIFRADO` ni `FINAUTO_DB_URL` (filtro propio). Mejoras tomadas: el ingreso asincrónico pasa por el mismo freno; la
+limpieza de pruebas mira también la base conectada de verdad; una consulta sin ningún cliente habilitado queda como rechazada;
+`auditoria` escapa saltos de línea. Queda para B5: exigir `FINAUTO_DB_URL` fuera del modo de desarrollo (hoy cambiaría el uso local).
