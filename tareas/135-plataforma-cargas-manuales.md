@@ -1,5 +1,5 @@
 # 135 — Plataforma: guardar todas las cargas a mano de la planilla
-Estado: aprobada (falta el OK de merge de Thomas)
+Estado: mergeada (22/12/2026)
 
 ## Contexto
 El equipo del cliente carga a mano, en una planilla, datos que ninguna conexión trae: productos, contenedores, conteos de stock, mermas, gastos
