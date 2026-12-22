@@ -546,4 +546,5 @@ class ConcurrenciaPrueba(TransactionTestCase):
             MigrationExecutor(connection).migrate(anterior)
             self.assertTrue(m.Cliente.objects.filter(pk=cliente.pk).exists())
         finally:
-            MigrationExecutor(connection).migrate(actual)
+            ejecutor = MigrationExecutor(connection)
+            ejecutor.migrate(ejecutor.loader.graph.leaf_nodes())

@@ -183,3 +183,26 @@ y omite posición e identificadores internos. En una
 fecha, empareja primero filas idénticas; los sobrantes de ambos lados cuentan como diferencias,
 y el resto como faltantes o sobrantes en base. No intenta adjudicar una corrección a un movimiento
 sin identificador. Las fechas exclusivas se informan por separado.
+
+## Cargas manuales (Excel)
+
+Las doce solapas nuevas se guardan en `Carga`, única por cliente + solapa + clave interna.
+`cargas.py` define campos, tipos, obligatoriedad, identidad y fecha sin depender de Excel; el
+lector `adaptadores/cargas_excel.py` conserva el tipo de celda para rechazar errores, incluso
+si el campo es texto. Las definiciones usan `t` (texto), `sku`, `n` (decimal exacto), `b` (sí/no),
+`f` (fecha ISO) y `p` (mes AAAA-MM). `Recuperado`, `activo`, `con_iva` y `pagada` son sí/no;
+`iva_revision` se conserva como texto. Opcionales vacíos son null, nunca cero ni falso.
+Los decimales se guardan como texto con hasta 15 cifras útiles, sin redondear a centavos.
+Las fechas del modelo siguen fecha/desde/fecha_pedido o el día 1 del mes; las otras son nulas.
+
+`base_identidad` conserva la clave de negocio normalizada en mayúsculas, espacios unificados y
+fechas ISO. La clave interna permite conservar repetidas sin sumarlas. En las solapas de clave
+única, duplicados rechazan toda la solapa e informan las filas. El orden no genera cambios.
+Una identidad con una sola vigente se corrige sobre esa fila, aun si coincide con una baja anterior.
+
+Original, Corrida, freno de bajas, Cambio y reconstrucción usan el circuito de integridad existente.
+Cambio conserva `datos` completo antes y después, también al dar de baja o reactivar. Las migraciones
+0013/0014 agregan tabla, vínculos del mismo cliente y protecciones de historial reversibles.
+Volver a 0012 borra la tabla `Carga`, pero los `Cambio` de esas cargas quedan sin su registro. Con
+cargas ya importadas, volver atrás se hace restaurando una copia de la base, no con la migración.
+Dueño y operativo pueden consultar Carga; nadie la edita desde la web.

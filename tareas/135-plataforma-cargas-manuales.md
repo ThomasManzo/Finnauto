@@ -1,5 +1,5 @@
 # 135 — Plataforma: guardar todas las cargas a mano de la planilla
-Estado: consigna (22/12/2026)
+Estado: aprobada (falta el OK de merge de Thomas)
 
 ## Contexto
 El equipo del cliente carga a mano, en una planilla, datos que ninguna conexión trae: productos, contenedores, conteos de stock, mermas, gastos
@@ -111,7 +111,56 @@ automático. Si hace falta otro archivo, anotarlo en "Qué hice" con el motivo.
 Correr: `FINAUTO_DEBUG=1 plataforma/.venv/bin/python plataforma/datos/pruebas/entorno_temporal.py`.
 
 ## Qué hice
-(lo completa quien ejecuta)
+Implementé la entrada de las doce solapas en `Carga`, con definiciones y conversión de tipos
+separadas del Excel (`datos/cargas.py`). Reutilicé originales, Corrida, publicar, bajas e historial;
+las cargas únicas priorizan la vigente y Cambio conserva el JSON completo. Agregué las migraciones
+0013/0014 con vínculos del mismo cliente y protección de historial, reversibles.
+
+Extendí `importar_cargas`, el selector compartido y la verificación/reconstrucción; agregué el comando
+`cargas` con CSV protegido y la consulta de historial por carga. Sumé permisos de solo lectura para
+dueño/operativo, el bloque del panel sin semáforo por edad y la documentación en LEEME/MAPEO.
+Ajusté las pruebas de seguridad para incluir Carga y la restauración de migraciones a `leaf_nodes()`.
+Solo se tocaron archivos permitidos. Sin dependencias nuevas.
+
+Pruebas: toda la batería con
+`FINAUTO_DEBUG=1 /Users/thomasmanzo/Documents/Finnauto/plataforma/.venv/bin/python plataforma/datos/pruebas/entorno_temporal.py`.
+Resultado: **167 pruebas aprobadas**, controles de Django sin errores y sin migraciones pendientes. Incluye las pruebas anteriores y diez casos nuevos:
+las doce solapas, precisión y tipos, repetición/reordenamiento, edición y JSON anterior/posterior,
+bajas y reactivaciones, freno justo en el límite absoluto y porcentual y uno más, vacíos/ausentes,
+duplicados, errores de celda y encabezados, avisos, CSV, panel, clientes separados y protecciones SQL.
+Verificación normal y completa después de cambios/bajas/reactivaciones y detección de JSON adulterado.
+Migración hacia atrás hasta 0012 y vuelta al último estado; comprobada la restauración exacta de la
+función anterior del disparador. `git diff --check` limpio. Todo con datos inventados y Postgres temporal.
+
+Decisiones y dudas para revisar:
+- La tabla no precisa el tipo de todos los campos: interpreté `Recuperado`, `activo`, `con_iva` y
+  `pagada` como sí/no; `iva_revision` queda como texto para conservar su contenido sin inventar una
+  conversión. Un valor que no sea sí/no en un booleano rechaza la solapa y conserva lo último bueno.
+- Una solapa totalmente en blanco sigue el freno de vacíos; si tiene contenido pero falta el
+  encabezado obligatorio, se rechaza incluso con confirmación de bajas. Las filas que solo tienen
+  columnas desconocidas o calculadas no cuentan como cargas.
+- Capital no se interpreta ni se copia a Carga o mensajes: solo se informa el nombre y «omitida a
+  propósito». **El Excel original completo sí queda guardado**, como exige la consigna.
+- Los avisos de referencias usan el catálogo vigente del mismo cliente; si Productos o Contenedores
+  fallan, se usa su última versión buena. No frenan las otras solapas.
+- No se usaron datos reales ni la base/archivos de `~/finauto-plataforma`. No se probó con planillas
+  reales ni se hizo revisión visual en navegador; el panel se comprobó con datos inventados.
 
 ## Revisión
-(la completa Claude)
+**Claude (22/12/2026):** leí el diff completo y corrí la batería. Con una copia de planilla real, en una base
+temporal ya borrada: las 15 solapas entran sin rechazos, la segunda vuelta no cambia nada, los datos coinciden
+con una lectura independiente y `verificar_integridad` da bien, normal y `--completo`.
+
+**Astra 6.3, primer control:** marcó cuatro errores, corregidos por Claude con una prueba cada uno (las
+pruebas fallan con el código anterior):
+1. Capital se podía importar pidiéndola por rango: ahora se rechaza siempre.
+2. Una fecha fuera de rango hacía que la biblioteca de Excel escribiera el valor en la consola: silenciado.
+3. Una fórmula sin resultado guardado se tomaba como vacío y podía borrar un dato: rechaza la solapa.
+4. Un título de columna con error borraba esa columna en todas las filas: rechaza la solapa.
+
+También se corrigió el conteo de cifras y se documentó en MAPEO el límite de volver a la migración 0012.
+
+**Astra, segundo y tercer control:** pidió un tope para números con exponente enorme (quedó en 30) y cerró con
+**«OK para mergear»**. Batería final: **172 pruebas aprobadas**.
+
+Queda para más adelante: quién puede ver `Capital`, y leer la planilla directo de Google (tarea 136).
