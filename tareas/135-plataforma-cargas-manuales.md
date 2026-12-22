@@ -123,7 +123,7 @@ Ajusté las pruebas de seguridad para incluir Carga y la restauración de migrac
 Solo se tocaron archivos permitidos. Sin dependencias nuevas.
 
 Pruebas: toda la batería con
-`FINAUTO_DEBUG=1 /Users/thomasmanzo/Documents/Finnauto/plataforma/.venv/bin/python plataforma/datos/pruebas/entorno_temporal.py`.
+`FINAUTO_DEBUG=1 plataforma/.venv/bin/python plataforma/datos/pruebas/entorno_temporal.py`.
 Resultado: **167 pruebas aprobadas**, controles de Django sin errores y sin migraciones pendientes. Incluye las pruebas anteriores y diez casos nuevos:
 las doce solapas, precisión y tipos, repetición/reordenamiento, edición y JSON anterior/posterior,
 bajas y reactivaciones, freno justo en el límite absoluto y porcentual y uno más, vacíos/ausentes,
