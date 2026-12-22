@@ -1,5 +1,5 @@
 # 135 — Plataforma: guardar todas las cargas a mano de la planilla
-Estado: lista para revisión
+Estado: aprobada (falta el OK de merge de Thomas)
 
 ## Contexto
 El equipo del cliente carga a mano, en una planilla, datos que ninguna conexión trae: productos, contenedores, conteos de stock, mermas, gastos
@@ -147,4 +147,20 @@ Decisiones y dudas para revisar:
   reales ni se hizo revisión visual en navegador; el panel se comprobó con datos inventados.
 
 ## Revisión
-(la completa Claude)
+**Claude (22/12/2026):** leí el diff completo y corrí la batería. Con una copia de planilla real, en una base
+temporal ya borrada: las 15 solapas entran sin rechazos, la segunda vuelta no cambia nada, los datos coinciden
+con una lectura independiente y `verificar_integridad` da bien, normal y `--completo`.
+
+**Astra 6.3, primer control:** marcó cuatro errores, corregidos por Claude con una prueba cada uno (las
+pruebas fallan con el código anterior):
+1. Capital se podía importar pidiéndola por rango: ahora se rechaza siempre.
+2. Una fecha fuera de rango hacía que la biblioteca de Excel escribiera el valor en la consola: silenciado.
+3. Una fórmula sin resultado guardado se tomaba como vacío y podía borrar un dato: rechaza la solapa.
+4. Un título de columna con error borraba esa columna en todas las filas: rechaza la solapa.
+
+También se corrigió el conteo de cifras y se documentó en MAPEO el límite de volver a la migración 0012.
+
+**Astra, segundo y tercer control:** pidió un tope para números con exponente enorme (quedó en 30) y cerró con
+**«OK para mergear»**. Batería final: **172 pruebas aprobadas**.
+
+Queda para más adelante: quién puede ver `Capital`, y leer la planilla directo de Google (tarea 136).
