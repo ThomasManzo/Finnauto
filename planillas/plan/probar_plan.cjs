@@ -218,5 +218,55 @@ const d8 = datos();
 d8.Ventas.filas.push([new Date("2026-11-01T02:00:00Z"), "entregada", "AB1002", 1, "Tiendanube", "sí", 100000, 0, ""]);
 igual("venta de las 23 h del 31/10 cuenta en octubre", correr({ tablas: d8 }).porDefecto.pctCobro, 750000 / 1000000, 1e-9);
 
+// ---------------------------------------------------------------- 9. Copias de la proyección
+const vig = r.proyeccion.vigente;
+igual("vigente: lo cargado a mano gana y queda marcado", (f => [f.u, f.uCargada, f.precioCargado])(vig.find(f => f.mes === "2026-11" && f.sku === "AB1001")), [150, true, false]);
+igual("vigente: lo no cargado va con el sugerido", (f => [f.u, f.uCargada])(vig.find(f => f.mes === "2026-12" && f.sku === "AB1001")), [30, false]);
+const copiaDe = (filas, dia) => ({ dia, filas: JSON.parse(JSON.stringify(filas)) });
+const motivo = (hoy, ahora, ult) => ctx.planMotivoCopia(hoy, ahora, ult);
+igual("sin copias: la primera", motivo("2026-11-12", vig, null), "primera copia");
+igual("jueves sin cambios: nada", motivo("2026-11-12", vig, copiaDe(vig, "2026-11-11")), "");
+igual("lunes: copia", motivo("2026-11-16", vig, copiaDe(vig, "2026-11-12")), "copia del lunes");
+igual("lunes, segunda corrida: nada", motivo("2026-11-16", vig, copiaDe(vig, "2026-11-16")), "");
+igual("día 1", motivo("2026-12-01", vig, copiaDe(vig, "2026-11-30")), "inicio de mes");
+const mueve = (sku, mes, cambio) => vig.map(f => f.sku === sku && f.mes === mes ? Object.assign({}, f, cambio) : f);
+igual("el sugerido y el precio promedio se mueven solos: nada", motivo("2026-11-12", mueve("AB1001", "2026-12", { u: 31, precio: 9999 }), copiaDe(vig, "2026-11-11")), "");
+igual("cambian las unidades cargadas: copia aunque ya haya una hoy", motivo("2026-11-12", mueve("AB1001", "2026-11", { u: 160 }), copiaDe(vig, "2026-11-12")), "cambio en la proyección");
+igual("borran lo cargado: copia", motivo("2026-11-12", mueve("AB1001", "2026-11", { u: 30, uCargada: false }), copiaDe(vig, "2026-11-11")), "cambio en la proyección");
+igual("termina el mes: lo viejo no cuenta como cambio", motivo("2026-12-02", vig.filter(f => f.mes >= "2026-12"), copiaDe(vig, "2026-12-01")), "");
+
+{ const v2 = ctx.planMarcarMesesVacios(vig.filter(f => f.mes !== "2026-12"), ["2026-10", "2026-11", "2026-12"], "2026-11-12");
+  igual("mes sacado de la proyección: queda marcado vacío", v2.filter(f => f.mes === "2026-12").map(f => [f.sku, f.u]), [["(NINGUNO)", 0]]);
+  igual("los meses pasados no se marcan", v2.some(f => f.mes === "2026-10"), false);
+  igual("sacar un mes con cargas a mano: copia", motivo("2026-11-12", v2, copiaDe(mueve("AB1001", "2026-12", { uCargada: true }), "2026-11-12")), "cambio en la proyección");
+  igual("la proyección vacía también se guarda", ctx.planMarcarMesesVacios([], ["2026-11"], "2026-11-12").length, 1); }
+{ const d9 = datos(); delete d9.Ventas;
+  igual("sin Ventas no hay copia (ni marcas de mes vacío)", correr({ tablas: d9 }).proyeccion.vigente, []); }
+// La escritura, con una planilla de mentira: agrega abajo, no pisa y relee bien su propia copia.
+{
+  const filas = [], reg = [];
+  const rango = (f, c, n, m) => ({
+    setNumberFormat() { return this; }, setFontWeight() { return this; }, setBackground() { return this; },
+    getValues: () => Array.from({ length: n }, (_, i) => Array.from({ length: m }, (_, j) => (filas[f - 1 + i] || [])[c - 1 + j] ?? "")),
+    setValues(v) { v.forEach((x, i) => { filas[f - 1 + i] = x.slice(); }); return this; }
+  });
+  const hoja = { getLastRow: () => filas.length, getRange: (f, c, n, m) => rango(f, c, n, m), setFrozenRows() {}, setTabColor() {} };
+  const ss = { getSheetByName: n => n === "Registro" ? { appendRow: x => reg.push(x), getLastRow: () => 1 } : hoja };
+  const g = vm.createContext({ Utilities: { formatDate: () => "10:10" } });
+  ["plan_calculo.gs", "plan_planilla.gs"].forEach(f => vm.runInContext(fs.readFileSync(path.join(__dirname, f), "utf8"), g));
+  const res = u => ({ proyeccion: { vigente: mueve("AB1001", "2026-11", { u }) } });
+  g._guardarProyeccion_(ss, res(150), "2026-11-12");
+  igual("primera copia escrita", filas.length, 1 + vig.length);
+  g._guardarProyeccion_(ss, res(150), "2026-11-12");
+  igual("sin cambios no agrega", filas.length, 1 + vig.length);
+  const antes = JSON.stringify(filas);
+  g._guardarProyeccion_(ss, res(160), "2026-11-13");
+  igual("con cambios agrega otra", filas.length, 1 + 2 * vig.length);
+  igual("la copia anterior queda igual", JSON.stringify(filas.slice(0, 1 + vig.length)), antes);
+  filas[0][3] = "otra cosa";
+  g._guardarProyeccion_(ss, res(170), "2026-11-14");
+  igual("encabezados cambiados: no escribe y avisa", [filas.length, reg[reg.length - 1][2]], [1 + 2 * vig.length, "ERROR"]);
+}
+
 console.log((fallas ? "HAY " + fallas + " FALLAS" : "TODO BIEN") + " (" + ok + " comprobaciones bien)");
 process.exit(fallas ? 1 : 0);

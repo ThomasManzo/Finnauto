@@ -33,6 +33,7 @@ Además muestra, mes a mes, lo real contra lo proyectado.
 - **Stock proyectado**: parte del stock al cierre del día anterior al inicio y sigue día por día. Muestra el stock a fin de cada mes, el día en que se queda sin stock y "pedir antes de", que es ese día menos el plazo de reposición.
 - **Contenedores**: los que no están nacionalizados, con FOB, pagado, previsto y lo que queda **sin programar**, que es plata que todavía no está en la caja.
 - **Real vs proyectado**: unidades y pesos de cada producto en los meses que ya empezaron.
+- **Proyecciones guardadas**: una copia de la proyección cada lunes, cada día 1 y cada vez que cambia algo cargado a mano. Solo se agregan filas; no borrar ni ordenar (el tablero compara lo vendido contra la copia vigente al empezar el mes).
 - **Controles**: lo que falta cargar o no cierra.
 
 Se recalcula solo cada hora (disparador). Las cuentas están en `plan_calculo.gs`, y la lectura y escritura en `plan_planilla.gs`.
