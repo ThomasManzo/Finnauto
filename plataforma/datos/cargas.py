@@ -45,7 +45,8 @@ def convertir(valor, tipo):
         raise ValueError('Usá sí o no.')
     if tipo == 'n':
         numero = Decimal(format(valor, '.15g') if isinstance(valor, float) else str(valor).strip())
-        if not numero.is_finite() or len(numero.normalize().as_tuple().digits) > 15:
+        # Se cuentan sobre el número tal como vino: normalizarlo antes lo redondearía.
+        if not numero.is_finite() or len(''.join(map(str, numero.as_tuple().digits)).strip('0')) > 15:
             raise ValueError('Número fuera de rango.')
         return format(numero, 'f')
     if isinstance(valor, datetime):

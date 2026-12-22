@@ -2,7 +2,10 @@ import csv
 from datetime import date
 from io import StringIO
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
+import warnings
+from zipfile import ZipFile
 
 from django.core.management import call_command
 from django.db import connection, IntegrityError, transaction
@@ -161,6 +164,78 @@ class CargasPrueba(TestCase):
         self.libro['Productos']['B1'] = 'columna errónea'
         self.assertEqual(self.cargar()['Productos'].estado, 'fallo')
         self.assertEqual(m.Carga.objects.filter(solapa='Productos').count(), 1)
+
+    def con_formula(self, nombre, celda, resultado):
+        """Guarda el Excel y cambia una celda por una fórmula, con el resultado tal como se indica."""
+        self.libro.save(self.archivo)
+        ruta = 'xl/worksheets/sheet%d.xml' % (self.libro.sheetnames.index(nombre) + 1)
+        with ZipFile(self.archivo) as z:
+            partes = {n: z.read(n) for n in z.namelist()}
+        atributo, valor = resultado
+        nueva = f'<c r="{celda}"{atributo}><f>1+1</f>{valor}</c>'.encode()
+        partes[ruta], cambios = re.subn(rb'<c r="%s"[^>]*?(/>|>.*?</c>)' % celda.encode(), nueva, partes[ruta])
+        self.assertEqual(cambios, 1)
+        with ZipFile(self.archivo, 'w') as z:
+            for n, contenido in partes.items():
+                z.writestr(n, contenido)
+        return {c.fuente: c for c in importar_cargas(self.cliente, self.archivo)}
+
+    def test_formula_sin_resultado_no_borra_y_vacio_legitimo_si(self):
+        fila = dict(contenedor='C-1', estado='En viaje', fob_usd=20)
+        columna = 'H'  # fob_usd
+        self.hoja('Contenedores', [fila]); self.cargar()
+        for resultado in (('', ''), ('', '<v></v>'), ('', '<v/>'), (' t="str"', '')):
+            c = self.con_formula('Contenedores', columna + '2', resultado)['Contenedores']
+            self.assertEqual(c.estado, 'fallo')
+            self.assertIn('2', c.mensaje)
+            self.assertEqual(m.Carga.objects.get().datos['fob_usd'], '20')
+        # Una fila que solo tiene la fórmula sin resultado tampoco se saltea.
+        self.hoja('Contenedores', [fila, dict(fob_usd=1)])
+        self.assertEqual(self.con_formula('Contenedores', columna + '3', ('', ''))['Contenedores'].estado, 'fallo')
+        self.hoja('Contenedores', [fila])
+        c = self.con_formula('Contenedores', columna + '1', ('', ''))['Contenedores']
+        self.assertIn('encabezado con error', c.mensaje)
+        self.assertEqual(self.con_formula('Contenedores', columna + '2', ('', '<v>25</v>'))['Contenedores'].estado, 'ok')
+        self.assertEqual(m.Carga.objects.get().datos['fob_usd'], '25')
+        self.assertEqual(self.con_formula('Contenedores', columna + '2', (' t="str"', '<v></v>'))['Contenedores'].estado, 'ok')
+        self.assertIsNone(m.Carga.objects.get().datos['fob_usd'])
+        self.comprobar()
+
+    def test_encabezado_con_error_no_borra_la_columna(self):
+        for explicacion in (False, True):
+            hoja = self.hoja('Deudas', [self.deuda(notas='Importante')], explicacion); self.cargar()
+            hoja.cell(2 if explicacion else 1, 9, '#REF!')
+            c = self.cargar()['Deudas']
+            self.assertEqual(c.estado, 'fallo')
+            self.assertIn('encabezado con error', c.mensaje)
+            self.assertEqual(m.Carga.objects.get().datos['notas'], 'Importante')
+
+    def test_capital_tampoco_entra_por_rango(self):
+        hoja = self.libro.create_sheet('Capital')
+        hoja.append(['titulo'])
+        hoja.append(['2026-11-01', 'ok', 'A', 1, 'x', 1, 'x', 'V1', 'x', 100, 0, 0, 0, 0, 0, 0, 100] + [None] * 7)
+        for referencia in ('Capital!A2:X2', "'Capital'!A2:X2"):
+            corridas = self.cargar(rangos_mostrador=[referencia])
+            c = next(c for n, c in corridas.items() if n.startswith('Mostrador_historico'))
+            self.assertEqual(c.estado, 'fallo')
+            self.assertIn('Capital', c.mensaje)
+        self.assertEqual(m.Venta.todos.count(), 0)
+
+    def test_fecha_fuera_de_rango_no_escribe_el_valor(self):
+        hoja = self.hoja('Deudas', [self.deuda()])
+        hoja['F2'] = 98765432109
+        hoja['F2'].number_format = 'yyyy-mm-dd'
+        with warnings.catch_warnings(record=True) as avisos:
+            warnings.simplefilter('always')
+            self.assertEqual(self.cargar()['Deudas'].estado, 'fallo')
+        self.assertFalse([a for a in avisos if '98765432109' in str(a.message)])
+
+    def test_cifras_se_cuentan_sin_redondear(self):
+        for malo in ('1.00000000000000000000000000001', '1234567890123456'):
+            with self.assertRaises(ValueError):
+                convertir(malo, 'n')
+        for bueno in ('100000000000000000', '0.000', '123456789012345', '0.00012', '1.500000000000000000'):
+            self.assertEqual(convertir(bueno, 'n'), bueno)
 
     def test_freno_limites_ausentes_y_vacia(self):
         for cantidad in (8, 20):

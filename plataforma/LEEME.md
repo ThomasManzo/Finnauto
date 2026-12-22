@@ -330,8 +330,9 @@ archivo ilegible devuelven código 1.
 `importar_cargas --cliente comercio-ejemplo --archivo /ruta/cargas.xlsx` procesa también Productos,
 Contenedores, Contenedor_productos, Contenedor_pagos, Stock_conteo, Mermas, Gastos_fijos, Deudas,
 Saldos_a_favor, Impuestos_parametros, DDJJ e Historia_mensual. Acepta encabezados en fila 1 o 2.
-Una solapa con errores conserva lo último bueno; las demás siguen. Las nuevas ausentes se informan
-sin dar de baja nada. Capital se omite a propósito; **el original guardado sigue siendo el Excel completo**.
+Una solapa con errores conserva lo último bueno; las demás siguen. También se rechaza si un título
+tiene error o si una fórmula vino sin resultado guardado (abrí el archivo, guardalo y repetí). Las nuevas ausentes se informan
+sin dar de baja nada. Capital se omite a propósito, también si se la pide por rango; **el original guardado sigue siendo el Excel completo**.
 
 Para consultar o descargar lo vigente:
 

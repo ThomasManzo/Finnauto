@@ -203,4 +203,6 @@ Una identidad con una sola vigente se corrige sobre esa fila, aun si coincide co
 Original, Corrida, freno de bajas, Cambio y reconstrucción usan el circuito de integridad existente.
 Cambio conserva `datos` completo antes y después, también al dar de baja o reactivar. Las migraciones
 0013/0014 agregan tabla, vínculos del mismo cliente y protecciones de historial reversibles.
+Volver a 0012 borra la tabla `Carga`, pero los `Cambio` de esas cargas quedan sin su registro. Con
+cargas ya importadas, volver atrás se hace restaurando una copia de la base, no con la migración.
 Dueño y operativo pueden consultar Carga; nadie la edita desde la web.

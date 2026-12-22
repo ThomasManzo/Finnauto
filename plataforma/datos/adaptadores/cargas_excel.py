@@ -1,7 +1,9 @@
 """Copia las cargas del resumen desde una descarga de Excel."""
 from collections import Counter
+from contextlib import contextmanager
 from io import BytesIO
 from pathlib import Path
+import warnings
 from datos.integridad import original, pendientes, publicar
 from datetime import date, datetime
 from decimal import InvalidOperation
@@ -13,6 +15,7 @@ from django.db import (DataError, IntegrityError, InterfaceError, InternalError,
 from django.utils import timezone
 from openpyxl import load_workbook
 from openpyxl.utils.cell import range_boundaries
+from openpyxl.worksheet._reader import FORMULA_TAG, VALUE_TAG, WorkSheetParser
 
 from datos.adaptadores.csv_ecommerce import (
     FilaInvalida, clave_con_aparicion, entero, guardar_fila, huella, instante, monto, requerido,
@@ -22,6 +25,34 @@ from datos.models import Carga, Cliente, Corrida, FlexMensual, Moneda, Publicida
 
 # Si falla la base, se corta todo y se reintenta. No es un problema del Excel.
 FALLAS_BASE = (OperationalError, InterfaceError, InternalError, ProgrammingError)
+
+
+@contextmanager
+def sin_avisos_excel():
+    """La biblioteca de Excel escribe el valor de la celda en sus avisos: puede ser un dato privado."""
+    with warnings.catch_warnings():
+        warnings.filterwarnings('ignore', module='openpyxl')
+        yield
+
+
+class LectorFormulas(WorkSheetParser):
+    """Anota las fórmulas que el archivo trae sin resultado; las que dieron vacío no cuentan."""
+    def parse_cell(self, element):
+        celda = super().parse_cell(element)
+        if element.find(FORMULA_TAG) is not None and celda['value'] is None:
+            # Un vacío legítimo viene marcado como texto y con su resultado en blanco.
+            if element.get('t') != 'str' or element.find(VALUE_TAG) is None:
+                self.sin_resultado.add((celda['row'], celda['column']))
+        return celda
+
+
+def formulas_sin_resultado(hoja):
+    with hoja._get_source() as origen:
+        lector = LectorFormulas(origen, hoja._shared_strings, data_only=True)
+        lector.sin_resultado = set()
+        for _ in lector.parse():
+            pass
+    return lector.sin_resultado
 
 
 def texto(valor):
@@ -126,7 +157,8 @@ def importar_manual(cliente, libro, nombre, detalle):
     definicion = campos_carga(nombre)
     obligatorios = {c.casefold() for c, _, requerido in definicion if requerido}
     conocidos = {c.casefold() for c, _, _ in definicion}
-    hay_contenido = False
+    sin_resultado = formulas_sin_resultado(libro[nombre])
+    hay_contenido = bool(sin_resultado)
     for _ in range(2):
         numero, celdas = next(filas, (0, ()))
         hay_contenido |= any(c.value not in (None, '') for c in celdas)
@@ -139,6 +171,9 @@ def importar_manual(cliente, libro, nombre, detalle):
         if not hay_contenido and not any(c.value not in (None, '') for _, fila in filas for c in fila):
             return Counter(), []
         raise FilaInvalida('Falta un encabezado obligatorio en las filas 1 o 2.')
+    # Con un título roto no se sabe qué columna era: seguir borraría ese dato en todas las filas.
+    if any(c.data_type == 'e' for c in celdas) or any(f == numero for f, _ in sin_resultado):
+        raise FilaInvalida(f'Hay un encabezado con error en fila {numero}.')
     detalle['columnas_desconocidas'] = [texto(c.value) for c in celdas
         if texto(c.value) and texto(c.value).casefold() not in conocidos
         and 'en pesos' not in texto(c.value).casefold()]
@@ -150,12 +185,14 @@ def importar_manual(cliente, libro, nombre, detalle):
     }
     for numero, celdas in filas:
         fila = {c: celda for c, celda in zip(encabezados, celdas) if c in conocidos}
-        if not any(c.value not in (None, '') for c in fila.values()):
+        incompleta = any((numero, columna) in sin_resultado
+                         for columna, c in enumerate(encabezados, 1) if c in conocidos)
+        if not incompleta and not any(c.value not in (None, '') for c in fila.values()):
             continue
         totales['leidas'] += 1
         try:
-            if any(c.data_type == 'e' for c in fila.values()):
-                raise ValueError('Celda con error.')
+            if incompleta or any(c.data_type == 'e' for c in fila.values()):
+                raise ValueError('Celda con error o fórmula sin resultado.')
             datos, identidad, fecha = interpretar(nombre, {c: celda.value for c, celda in fila.items()})
             if ESQUEMAS[nombre][2] and identidad in claves:
                 errores.extend([str(claves[identidad]), str(numero)])
@@ -214,6 +251,8 @@ def importar_rango(cliente, libro, referencia):
             or derecha - izquierda + 1 != len(CAMPOS_VENTAS_HISTORICAS)
             or not 1 <= arriba <= abajo <= 1048576 or derecha > 16384):
         raise FilaInvalida("Indicá un rango de 24 columnas con filas de inicio y fin válidas.")
+    if nombre.strip().casefold() == "capital":
+        raise FilaInvalida("Capital no se importa, tampoco por rango.")
     if nombre not in {hoja.title for hoja in libro.worksheets}:
         raise FilaInvalida("Falta la solapa del rango.")
 
@@ -263,6 +302,7 @@ def claves_rango(referencia):
 
 
 @transaction.atomic
+@sin_avisos_excel()
 def importar_cargas(cliente, archivo, rangos_mostrador=(), confirmar=(), informes=None):
     cliente = Cliente.objects.select_for_update().get(pk=cliente.pk)
     inicio = timezone.now()
