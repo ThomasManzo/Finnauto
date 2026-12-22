@@ -26,6 +26,10 @@ def csv_bytes(columnas, filas):
 
 
 def cuenta(valor):
+    # Un número con decimales (ej. 123.0 en un JSON) se convertiría en "123-0":
+    # otra cuenta. Sólo aceptamos texto o enteros.
+    if isinstance(valor, (float, bool)):
+        raise Fallo('La cuenta está enmascarada o es ambigua.')
     texto = str(valor or '').strip()
     if not re.fullmatch(r'[0-9]+(?:[ ./-][0-9]+)*', texto):
         raise Fallo('La cuenta está enmascarada o es ambigua.')

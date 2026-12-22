@@ -20,7 +20,7 @@ from openpyxl import Workbook, load_workbook
 from zipfile import BadZipFile
 
 from datos import bajadas as b, models as m
-from datos.conectores.preparar import preparar, preparar_galicia, Fallo
+from datos.conectores.preparar import preparar, preparar_galicia, Fallo, cuenta as cuenta_normal
 from datos.integridad import ArchivoMemoria
 from datos.adaptadores.csv_ecommerce import importar_archivo
 from datos.estado_bajadas import semaforo
@@ -421,6 +421,13 @@ class ConectoresPrueba(SimpleTestCase):
                 trabajo, cfg = self.galicia(carpeta, cuenta)
                 with self.assertRaisesMessage(Fallo, 'cuenta'):
                     preparar_galicia(trabajo, cfg, date(2026,12,20))
+
+    def test_cuenta_numerica_con_decimales_se_rechaza(self):
+        # Astra: 123.0 en el JSON no puede pasar como la cuenta 123-0.
+        for valor in (123.0, 1230.0, True):
+            with self.subTest(valor=valor), self.assertRaisesMessage(Fallo, 'cuenta'):
+                cuenta_normal(valor)
+        self.assertEqual(cuenta_normal('123-0'), cuenta_normal(1230))
 
     def test_cambio_de_anio_exige_historia_para_excel_sin_json(self):
         for respaldado in (True, False):
