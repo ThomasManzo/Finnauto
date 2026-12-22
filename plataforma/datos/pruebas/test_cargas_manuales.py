@@ -231,11 +231,13 @@ class CargasPrueba(TestCase):
         self.assertFalse([a for a in avisos if '98765432109' in str(a.message)])
 
     def test_cifras_se_cuentan_sin_redondear(self):
-        for malo in ('1.00000000000000000000000000001', '1234567890123456'):
+        for malo in ('1.00000000000000000000000000001', '1234567890123456', '1e1000000', '1e999999', '1e-999999', '0e999999'):
             with self.assertRaises(ValueError):
                 convertir(malo, 'n')
         for bueno in ('100000000000000000', '0.000', '123456789012345', '0.00012', '1.500000000000000000'):
             self.assertEqual(convertir(bueno, 'n'), bueno)
+        # Los restos ínfimos que dejan las cuentas de Excel no frenan la solapa.
+        self.assertEqual(convertir(5e-17, 'n'), '0.00000000000000005')
 
     def test_freno_limites_ausentes_y_vacia(self):
         for cantidad in (8, 20):

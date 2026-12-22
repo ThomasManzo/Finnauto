@@ -46,7 +46,9 @@ def convertir(valor, tipo):
     if tipo == 'n':
         numero = Decimal(format(valor, '.15g') if isinstance(valor, float) else str(valor).strip())
         # Se cuentan sobre el número tal como vino: normalizarlo antes lo redondearía.
-        if not numero.is_finite() or len(''.join(map(str, numero.as_tuple().digits)).strip('0')) > 15:
+        # El tope de tamaño evita que un texto como «1e999999» se escriba con un millón de ceros.
+        if (not numero.is_finite() or abs(numero.adjusted()) > 30
+                or len(''.join(map(str, numero.as_tuple().digits)).strip('0')) > 15):
             raise ValueError('Número fuera de rango.')
         return format(numero, 'f')
     if isinstance(valor, datetime):
