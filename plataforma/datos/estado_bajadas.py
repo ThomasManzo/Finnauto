@@ -75,6 +75,10 @@ def dias_habiles(hasta, hoy):
 def semaforo(clave, bajada, hasta, archivos, ahora):
     # Primero van los problemas que frenan una bajada o importación.
     # Si hay varias causas del mismo color, se muestran juntas.
+    if bajada and bajada.detalle_control.get("pausada"):
+        return "amarillo", "Pausada en la plataforma; esperando un control nuevo de la Mac."
+    if bajada and bajada.detalle_control.get("esperando"):
+        return "amarillo", "Activa en la plataforma; esperando su primera corrida."
     rojos, amarillos = [], []
     if bajada and bajada.estado == Corrida.Estado.FALLO:
         motivo = str(bajada.detalle_control.get("motivo") or "").strip()

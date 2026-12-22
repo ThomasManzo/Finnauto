@@ -23,6 +23,9 @@ class ArchivoMemoria:
     def __init__(self, nombre, contenido):
         self.name, self.contenido = nombre, contenido
 
+    def read_bytes(self):
+        return self.contenido
+
     def open(self, **opciones):
         return io.StringIO(self.contenido.decode(opciones.get('encoding', 'utf-8')), newline=opciones.get('newline'))
 
@@ -172,6 +175,8 @@ def publicar(corrida, filas, existentes, *, excel=False, confirmar=False, solo_v
         elif len(bajas) > limite:
             motivo = 'Las bajas superan el límite'
     if motivo and not omitir_freno:
+        # La confirmación debe apuntar al freno real, no a un archivo compañero.
+        corrida.parametros['rechazo_por_bajas'] = True
         raise ValueError(f'{motivo}: {len(bajas) or len(vigentes)} filas; confirmar solo si corresponde.')
     if solo_validar:
         return

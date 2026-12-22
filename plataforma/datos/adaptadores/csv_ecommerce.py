@@ -316,7 +316,11 @@ def importar_control(cliente, archivo, copia=None):
     if not isinstance(control["fuentes"], dict):
         raise FilaInvalida("Falta el detalle de fuentes.")
     totales = Counter()
+    from datos.models import Bajada
+    activas = set(Bajada.objects.filter(cliente=cliente, activa=True).values_list("fuente", flat=True))
     for fuente, datos in control["fuentes"].items():
+        if fuente in activas:
+            continue
         totales["leidas"] += 1
         try:
             if fuente not in FUENTES_CONTROL or type(datos["ok"]) is not bool or type(datos["filas"]) is not int:
@@ -324,7 +328,10 @@ def importar_control(cliente, archivo, copia=None):
             fecha = instante(datos["actualizado"]) if datos.get("actualizado") else fecha_archivo
             clave = dict(cliente=cliente, fuente=fuente, es_control=True)
             anterior = Corrida.objects.filter(**clave).first()
-            if anterior and anterior.fin > fecha:
+            if anterior and anterior.fin > fecha and anterior.detalle_control.get("origen") != "plataforma":
+                totales["repetidas"] += 1
+                continue
+            if anterior and anterior.detalle_control.get("pausada") and fecha <= anterior.fin:
                 totales["repetidas"] += 1
                 continue
             estado = Corrida.Estado.OK if datos["ok"] else Corrida.Estado.FALLO
@@ -340,12 +347,12 @@ def importar_control(cliente, archivo, copia=None):
     return totales, mensaje
 
 
-def importar_filas(cliente, archivo, corrida):
+def importar_filas(cliente, archivo, corrida, cuenta=None):
     fuente = archivo.name
     filas = leer_csv(archivo)
     es_venta = fuente in ("ml_ventas.csv", "tn_ordenes.csv")
     grupos = grupos_venta(filas, fuente == "ml_ventas.csv") if es_venta else ([par] for par in filas)
-    cuenta = cuenta_origen(cliente, fuente) if fuente.startswith(("mp_", "galicia_")) else None
+    cuenta = cuenta or (cuenta_origen(cliente, fuente) if fuente.startswith(("mp_", "galicia_")) else None)
     apariciones = Counter()
     totales = Counter(leidas=len(filas))
     muestras = []

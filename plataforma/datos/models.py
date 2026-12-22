@@ -443,3 +443,16 @@ class Secreto(models.Model):
 
     def __str__(self):
         return f'Secreto {self.nombre} (valor oculto)'
+
+
+class Bajada(DatoCliente):
+    fuente = models.CharField(max_length=20, choices=[(f, f) for f in ('dolar', 'dolar_tipos', 'galicia')])
+    activa = models.BooleanField(default=False)
+    ultimo_intento = models.DateTimeField(null=True)
+    ultimo_exito = models.DateTimeField(null=True)
+    fallos_seguidos = models.PositiveIntegerField(default=0)
+    proximo_intento = models.DateTimeField(null=True)
+    motivo = models.TextField(blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('cliente', 'fuente'), name='bajada_cliente_fuente')]

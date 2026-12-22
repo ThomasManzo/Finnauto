@@ -153,3 +153,33 @@ La unicidad cliente/nombre incluye cliente nulo para secretos generales. El valo
 `Cambio` ni por `RegistroAcceso`: allí sólo queda el nombre de la operación y del secreto.
 La rotación y las escrituras se coordinan con un candado y una transacción; una rotación fallida
 no cambia ningún token. No se usaron tokens ni datos reales para estas comprobaciones.
+
+## Bajadas propias y reintentos
+
+`Bajada` es sólo consola, única por cliente y fuente, inactiva por defecto. El control del panel
+usa la misma `Corrida` de siempre con `es_control=True` y `detalle_control.origen=plataforma`.
+El control de la Mac no reemplaza fuentes activas. Una pausa conserva el amarillo hasta recibir
+un control con fecha posterior. Las demás fuentes de ese mismo control se importan normalmente.
+
+- Dólar: desde 2025-10-01 hasta ayer, hora de Buenos Aires. Una respuesta válida sin días nuevos
+  sólo es exitosa si el período ya estaba completo; en tipos se controla cada una de las tres series.
+- Éxito: próxima corrida al día siguiente desde las 07:30, con fallos consecutivos en cero.
+- Fallo: esperas de 5, 15 y 45 minutos desde que termina el fallo; después, 120 minutos por intento. Constantes en `bajadas.py`.
+- Límite de una fuente: 300 segundos. El proceso de preparación se mata y su temporal privado
+  se borra también ante errores. No importa Django ni recibe credenciales de base.
+- Candado de sesión de Postgres por cliente y fuente. No se espera por una corrida simultánea.
+  La consulta externa se hace fuera de transacciones; la publicación toma el bloqueo del cliente.
+- Galicia conserva el máximo de repeticiones idénticas de cada fuente (historia o Excel), sin
+  sumarlas entre descargas superpuestas. Conserva los tipos y el orden previo dentro de cada día.
+  Los saldos y movimientos se publican juntos; ante un fallo quedan ambos originales y corridas
+  fallidas, sin altas, cambios ni bajas de ninguno.
+- Sólo se reutiliza el último original publicado si contiene todos los datos vigentes, contando
+  repeticiones. Sin ese respaldo se pide una importación completa. Todo dato se publica mediante
+  `importar_archivo`; originales idénticos se reutilizan.
+
+`comparar_bajadas` valida con los mismos lectores sin crear cuentas ni corridas. Compara contenido
+con multiplicidad en la intersección de fechas; incluye identificador de cuenta y moneda,
+y omite posición e identificadores internos. En una
+fecha, empareja primero filas idénticas; los sobrantes de ambos lados cuentan como diferencias,
+y el resto como faltantes o sobrantes en base. No intenta adjudicar una corrección a un movimiento
+sin identificador. Las fechas exclusivas se informan por separado.

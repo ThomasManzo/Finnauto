@@ -16,7 +16,7 @@ REGLAS = {
 REGLAS.update({m.Membresia: {'ver': {'dueno'}, 'guardar': set()},
                m.Cuenta: {'ver': {'dueno', 'operativo'}, 'guardar': {'dueno'}},
                m.ParametroCliente: {'ver': {'dueno', 'operativo'}, 'guardar': {'dueno'}}})
-SOLO_CONSOLA = {m.Original, m.Secreto, m.RegistroAcceso}
+SOLO_CONSOLA = {m.Bajada, m.Original, m.Secreto, m.RegistroAcceso}
 EDITABLES = tuple(modelo for modelo, reglas in REGLAS.items() if reglas['guardar'])
 CONSULTABLES = tuple(REGLAS)
 

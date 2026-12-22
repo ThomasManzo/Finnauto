@@ -1,5 +1,5 @@
 # Tarea 133 — Plataforma: bajadas propias con reintentos (dólar y Galicia)
-Estado: consigna (revisada por Astra el 21/12 en dos controles; aprobada)
+Estado: lista para revisión
 Rama: tarea/plataforma-bajadas-dolar-galicia
 
 ## Objetivo
@@ -118,9 +118,40 @@ Mercado Libre, Mercado Pago y Tiendanube (tareas siguientes), avisos por mail o 
 del servidor. En el servidor no hay Drive para escritorio: de dónde sale ahí la carpeta de Galicia se decide en B5.
 
 ## Qué hice
-(La completa quien la programe.)
+
+- Agregué `datos/conectores/` para dólar oficial, tipos de dólar y Galicia. La preparación corre en un proceso aparte sin Django ni conexión a la base; recibe la historia publicada en un temporal con permisos 700. El principal corta la espera, mata al hijo y borra el temporal también ante errores.
+- Reutilicé las ingestas sin modificarlas. El dólar conserva el período de la bajada actual y rechaza una respuesta sin novedades si faltaba historia. Galicia trabaja sobre una copia privada, valida cuenta/empresa y procedencia de cada Excel, y conserva las repeticiones por máximo entre fuentes, respetando el orden y los tipos del historial.
+- Incorporé `Bajada`, su migración reversible y su clasificación como sólo consola. Sumé `correr_bajadas`, `bajada` y `comparar_bajadas`: horarios, reintentos, candado de sesión, auditoría, controles del panel y confirmación sobre originales rechazados.
+- Todo se publica por `importar_archivo`. Antes de continuar una historia se compara el original con todos los vigentes. Galicia publica ambos archivos juntos; si falla uno, se revierten ambos y se conservan dos originales y corridas fallidas con contadores de publicación en cero.
+- La Mac no reemplaza CSV ni controles de fuentes activas. Pausar deja el panel amarillo hasta un control posterior de la Mac. La comparación cuenta repeticiones, informa fechas exclusivas aparte y no crea cuentas, originales, corridas ni historial.
+- Actualicé `plataforma/LEEME.md` y `datos/MAPEO.md`. Agregué un ejecutor de comprobaciones con Postgres descartable que evita abrir la base habitual.
+
+### Comprobaciones
+
+- `plataforma/.venv/bin/python plataforma/datos/pruebas/entorno_temporal.py`: `check`, `makemigrations --check` y **147 pruebas correctas** (las 120 anteriores y 27 nuevas), con `FINAUTO_DEBUG=1` y un Postgres propio temporal. Tras el ajuste final del estado pausado y la prueba combinada de cuelgue/continuación, repetí las 27 pruebas nuevas, correctas.
+- Migración 0012 de ida y vuelta comprobada por una prueba sobre base descartable; mantiene el cliente al retroceder. El conjunto anterior también conserva sus comprobaciones de migraciones e integridad.
+- Pruebas sin internet y con archivos inventados: publicación y repetición, recuperación, escalones de espera con reloj fijo, respuesta inválida, resumen falso, ausencia de novedades, primera carga, historia incompleta o sin original, aislamiento, fuentes inactivas y espera pendiente.
+- Galicia: proceso real de preparación, Excel roto, cuenta equivocada/desconocida, varias empresas, extracto sin referencia, repeticiones y superposición. Fallo del segundo archivo revierte el primero; las confirmaciones usan los originales, no releen la carpeta, no amplían el permiso al compañero y se rechazan después de otra publicación.
+- Cuelgue real de un subproceso, terminado con un límite reducido para la prueba; la siguiente fuente continúa. Segunda conexión de Postgres no obtiene el candado y se retira. Verificado que la consulta externa está fuera de transacciones y que los temporales desaparecen también ante fallos.
+- `verificar_integridad` mediante su función compartida, común y completo, correcto después de varias bajadas de dólar y Galicia. `comparar_bajadas` detecta un importe cambiado y repeticiones de más/de menos; no deja registros nuevos.
+- `git diff --check` limpio. Sin paquetes nuevos, datos reales, lecturas de carpetas de clientes ni acceso a la base habitual. Apagué los Postgres que inicié; comprobado que no quedó ninguno de los temporales corriendo. Sin merge ni push.
+
+### Correcciones tras la revisión
+
+- Corregí los cuatro bloqueantes de Astra: Galicia exige correspondencia entre saldos y Excel en ambos sentidos; la historia y la comparación distinguen identificador de cuenta y moneda; se rechazan cuentas enmascaradas o ambiguas; la confirmación exige las marcas explícitas de archivo que originó el rechazo y freno por bajas. El motivo de los archivos que realmente fallaron llega a la salida y al panel, aunque falle el segundo.
+- Agregué cinco regresiones para esos bloqueantes (la identidad de cuenta cubre también moneda y máscaras). Las ejecuté temporalmente contra los tres archivos de implementación de HEAD, sin los arreglos: las cinco fallaron por las aserciones esperadas, sin errores accidentales. Restauré los arreglos y las 36 pruebas de bajadas pasaron.
+- Implementé las cuatro mejoras: espera desde el fin del fallo, captura de `csv.Error` sin cortar la comparación de los demás archivos, reactivación sin marca de pausa y con aviso amarillo de primera corrida pendiente, y manejo del cambio de año. Para este último, un Excel de un año anterior cuyo JSON fue reemplazado sólo se omite si todas sus filas, con sus repeticiones, ya están respaldadas por la historia confiable. Si no, se frena y pide importar historia completa: no se adivina la cuenta de un Excel sin comprobante.
+- Fortalecí las tres pruebas observadas: cantidades distintas entre historia y los dos Excel, exigiendo el máximo en cada posición; confirmación que debe republicar un saldo distinto; excepciones específicas para respuesta inválida y Excel roto.
+- `comparar_bajadas` muestra por archivo la cantidad de fechas comparadas y filas que coinciden, faltan, sobran o difieren; lista sólo fechas con diferencias, máximo 20 y “y N más”. Las fechas exclusivas se informan por cantidad aparte, sin provocar error ni llenar la consola. Agregué pruebas del límite, del resumen y de continuación ante un CSV inválido.
+- Actualicé `plataforma/LEEME.md` y `datos/MAPEO.md`. Las corridas rechazadas antiguas sin las nuevas marcas no se pueden confirmar: requieren un nuevo intento, para no ampliar permisos por inferencia.
+- Validación final: `plataforma/.venv/bin/python plataforma/datos/pruebas/entorno_temporal.py`: **156 pruebas correctas**, `check` sin problemas y `makemigrations --check` sin cambios. Incluye migración de ida y vuelta, integridad común/completa, concurrencia y corte de proceso colgado. Postgres descartable cerrado al terminar; pruebas con ejemplos inventados y sin internet. `git diff --check` limpio.
+- Sólo modifiqué `plataforma/` y esta sección de la consigna. Sin tocar `ingestas/`, sin paquetes nuevos, datos reales ni base habitual. Commit en la rama de la tarea, sin merge ni push. El enlace local `plataforma/.venv`, que ya estaba sin versionar al comenzar, queda fuera del commit.
 
 ## Dudas
+
+- Sin dependencias nuevas ni dudas bloqueantes de implementación. No hice la comparación con datos reales del piloto: queda para Claude sobre una copia, como pide la consigna.
+- Galicia exige que `archivo_extracto` en los JSON del bot nombre cada Excel que se lee. Si el JSON sólo identifica un CSV previo a una conversión, no hay evidencia suficiente para atribuir ese Excel a la cuenta: se frena sin publicar. Hay que comprobar esta referencia en la revisión con la copia del piloto; no se modificó el bot ni se supuso una equivalencia de nombres.
+- La confirmación autoriza sólo el archivo de la corrida elegida. Si ambos archivos de Galicia necesitan autorización por bajas, el intento sigue frenado; no se confirma el segundo implícitamente. Está documentado en el LEEME.
 
 ## Revisión
 (La completan Claude y Astra.)
