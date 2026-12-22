@@ -44,6 +44,10 @@ def serializar(valor):
 def anotar(dato, corrida, accion, antes, despues):
     campos = {c for c in antes.keys() | despues.keys() if antes.get(c) != despues.get(c)}
     if campos:
+        if isinstance(dato, m.Carga):
+            campos.add('datos')
+            antes.setdefault('datos', dato.datos)
+            despues.setdefault('datos', dato.datos)
         m.Cambio.objects.bulk_create([m.Cambio(cliente_id=dato.cliente_id, corrida=corrida,
             tipo=dato._meta.model_name, registro=dato.pk, accion=accion,
             antes=serializar({c: antes.get(c) for c in campos}),
@@ -51,6 +55,8 @@ def anotar(dato, corrida, accion, antes, despues):
 
 
 def base(dato):
+    if isinstance(dato, m.Carga):
+        return (dato.solapa, dato.base_identidad), True
     if isinstance(dato, m.Movimiento):
         if dato.fuente == 'galicia_movimientos.csv':
             return (dato.fecha, dato.monto, dato.saldo, dato.descripcion, dato.referencia), False
@@ -86,6 +92,7 @@ def publicar(corrida, filas, existentes, *, excel=False, confirmar=False, solo_v
     existentes = list(existentes)
     vigentes = [d for d in existentes if d.baja_en is None]
     fechas = [fecha(modelo(**clave, **valores)) for modelo, clave, valores, _, _ in filas]
+    fechas = [f for f in fechas if f is not None]
     desde, hasta = (min(fechas), max(fechas)) if fechas else (None, None)
     # Una fila de antes o de después de lo que cubre el archivo no se usa para corregir otra parecida.
     # La excepción es la que tiene un número único de verdad (una venta, el saldo de un día): si vuelve
@@ -147,7 +154,10 @@ def publicar(corrida, filas, existentes, *, excel=False, confirmar=False, solo_v
             cola = por_contenido[firma(dato)]
             while cola and cola[0].pk in usados:
                 cola.popleft()
-            anterior = cola.popleft() if cola else None
+            # Una corrección de una carga única debe seguir la vigente, aunque vuelva a un valor viejo.
+            anterior = (vigentes_grupo[0] if isinstance(dato, m.Carga)
+                        and len(entradas) == len(vigentes_grupo) == 1
+                        else cola.popleft() if cola else None)
             if anterior is None and not variable:
                 anterior = por_clave.get(tuple(getattr(v, "pk", v) for v in clave.values()))
             if anterior is None and variable and base(dato)[1] and len(entradas) == len(vigentes_grupo) == 1:

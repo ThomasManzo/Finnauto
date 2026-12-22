@@ -17,7 +17,8 @@ from openpyxl.utils.cell import range_boundaries
 from datos.adaptadores.csv_ecommerce import (
     FilaInvalida, clave_con_aparicion, entero, guardar_fila, huella, instante, monto, requerido,
 )
-from datos.models import Cliente, Corrida, FlexMensual, Moneda, PublicidadMensual, Venta
+from datos.cargas import ESQUEMAS, campos as campos_carga, interpretar, normalizar, seleccionar
+from datos.models import Carga, Cliente, Corrida, FlexMensual, Moneda, PublicidadMensual, Venta
 
 # Si falla la base, se corta todo y se reintenta. No es un problema del Excel.
 FALLAS_BASE = (OperationalError, InterfaceError, InternalError, ProgrammingError)
@@ -120,9 +121,69 @@ CAMPOS_VENTAS_HISTORICAS = (
 )
 
 
-def importar_solapa(cliente, libro, nombre, guardar, formatos):
+def importar_manual(cliente, libro, nombre, detalle):
+    filas = enumerate(libro[nombre].iter_rows(), 1)
+    definicion = campos_carga(nombre)
+    obligatorios = {c.casefold() for c, _, requerido in definicion if requerido}
+    conocidos = {c.casefold() for c, _, _ in definicion}
+    hay_contenido = False
+    for _ in range(2):
+        numero, celdas = next(filas, (0, ()))
+        hay_contenido |= any(c.value not in (None, '') for c in celdas)
+        encabezados = [texto(c.value).casefold() for c in celdas]
+        if obligatorios <= set(encabezados):
+            if any(encabezados.count(c) > 1 for c in conocidos & set(encabezados)):
+                raise FilaInvalida(f'Columnas repetidas en fila {numero}.')
+            break
+    else:
+        if not hay_contenido and not any(c.value not in (None, '') for _, fila in filas for c in fila):
+            return Counter(), []
+        raise FilaInvalida('Falta un encabezado obligatorio en las filas 1 o 2.')
+    detalle['columnas_desconocidas'] = [texto(c.value) for c in celdas
+        if texto(c.value) and texto(c.value).casefold() not in conocidos
+        and 'en pesos' not in texto(c.value).casefold()]
+    avisos = {}
+    claves, totales, errores = {}, Counter(), []
+    referencias = {
+        'sku': {normalizar(d.datos['sku']) for d in Carga.objects.filter(cliente=cliente, solapa='Productos')},
+        'contenedor': {normalizar(d.datos['contenedor']) for d in Carga.objects.filter(cliente=cliente, solapa='Contenedores')},
+    }
+    for numero, celdas in filas:
+        fila = {c: celda for c, celda in zip(encabezados, celdas) if c in conocidos}
+        if not any(c.value not in (None, '') for c in fila.values()):
+            continue
+        totales['leidas'] += 1
+        try:
+            if any(c.data_type == 'e' for c in fila.values()):
+                raise ValueError('Celda con error.')
+            datos, identidad, fecha = interpretar(nombre, {c: celda.value for c, celda in fila.items()})
+            if ESQUEMAS[nombre][2] and identidad in claves:
+                errores.extend([str(claves[identidad]), str(numero)])
+                totales['rechazadas'] += 1
+                continue
+            claves[identidad] = numero
+            for campo, catalogo in referencias.items():
+                if campo in datos and nombre not in ('Productos', 'Contenedores') and normalizar(datos[campo]) not in catalogo:
+                    avisos.setdefault(campo + '_desconocido', []).append(numero)
+            if nombre == 'Deudas' and bool(datos['pagada']) != bool(datos['fecha_pago']):
+                avisos.setdefault('pago_sin_coincidencia', []).append(numero)
+            guardar_fila(Carga, dict(cliente=cliente, solapa=nombre, clave=''),
+                         dict(datos=datos, fecha=fecha, base_identidad=identidad))
+        except (ValueError, TypeError, InvalidOperation, OverflowError):
+            errores.append(str(numero))
+            totales['rechazadas'] += 1
+    detalle['avisos'] = {nombre: {'cantidad': len(filas), 'filas': filas} for nombre, filas in avisos.items()}
+    return totales, list(dict.fromkeys(errores))
+
+
+SOLAPAS.update({nombre: (None, None) for nombre in ESQUEMAS})
+
+
+def importar_solapa(cliente, libro, nombre, guardar, formatos, detalle=None):
     if nombre not in libro:
         raise FilaInvalida("Falta la solapa.")
+    if nombre in ESQUEMAS:
+        return importar_manual(cliente, libro, nombre, detalle if detalle is not None else {})
     filas = enumerate(libro[nombre].values, 1)
     hay_contenido = False
     for _ in range(2):
@@ -202,7 +263,7 @@ def claves_rango(referencia):
 
 
 @transaction.atomic
-def importar_cargas(cliente, archivo, rangos_mostrador=(), confirmar=()):
+def importar_cargas(cliente, archivo, rangos_mostrador=(), confirmar=(), informes=None):
     cliente = Cliente.objects.select_for_update().get(pk=cliente.pk)
     inicio = timezone.now()
     copia = None
@@ -219,10 +280,16 @@ def importar_cargas(cliente, archivo, rangos_mostrador=(), confirmar=()):
     cargas.extend((f'Mostrador_historico {identidad_rango(ref)}', partial(importar_rango, referencia=ref), ref)
                   for ref in rangos_mostrador)
     corridas = []
+    if informes is not None and libro is not None:
+        informes.extend(f'{nombre}: no está' for nombre in ESQUEMAS if nombre not in libro)
+        if 'Capital' in libro:
+            informes.append('Capital: omitida a propósito')
     # Todos los frenos miran la misma foto, aun cuando los rangos se pisan.
     inicial = list(Venta.todos.filter(cliente=cliente, fuente='Mostrador_historico'))
     try:
         for nombre, cargar, referencia in cargas:
+            if libro is not None and nombre in ESQUEMAS and nombre not in libro:
+                continue
             corrida = Corrida.objects.create(cliente=cliente, fuente=nombre, inicio=inicio, fin=inicio,
                 estado='fallo', original=copia, parametros={'rangos_mostrador': list(rangos_mostrador), 'rango': referencia})
             totales, mensaje = Counter(), ''
@@ -232,13 +299,12 @@ def importar_cargas(cliente, archivo, rangos_mostrador=(), confirmar=()):
                 with transaction.atomic():
                     if libro is None:
                         raise FilaInvalida('No se pudo abrir el Excel.')
-                    totales, muestras = cargar(cliente, libro)
+                    totales, muestras = (cargar(cliente, libro, detalle=corrida.parametros)
+                                         if nombre in ESQUEMAS else cargar(cliente, libro))
                     if muestras:
-                        raise FilaInvalida(f"Filas inválidas en el Excel: {', '.join(muestras)} (hasta 8 ejemplos).")
-                    modelo = {'Logistica_flex': FlexMensual, 'Publicidad': PublicidadMensual}.get(nombre, Venta)
-                    existentes = modelo.todos.filter(cliente=cliente)
-                    if modelo is Venta:
-                        existentes = existentes.filter(fuente='Mostrador_historico' if referencia else nombre)
+                        limite = "" if nombre in ESQUEMAS else " (hasta 8 ejemplos)"
+                        raise FilaInvalida(f"Filas inválidas en el Excel: {', '.join(muestras)}{limite}.")
+                    modelo, existentes = seleccionar(cliente, 'Mostrador_historico' if referencia else nombre)
                     if referencia:
                         existentes = existentes.filter(id_externo__in=claves_rango(referencia))
                     if referencia:

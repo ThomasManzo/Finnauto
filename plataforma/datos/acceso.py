@@ -9,7 +9,7 @@ from .auditoria import registrar
 # Cada tabla nueva debe elegir sus roles; la prueba guardiana evita olvidos.
 REGLAS = {
     modelo: {'ver': {'dueno', 'operativo'}, 'guardar': set()}
-    for modelo in (m.Cliente, m.Corrida, m.Cotizacion, m.Cambio, m.FlexMensual,
+    for modelo in (m.Carga, m.Cliente, m.Corrida, m.Cotizacion, m.Cambio, m.FlexMensual,
                    m.Liberacion, m.Movimiento, m.PublicidadDiaria, m.PublicidadMensual,
                    m.SaldoDiario, m.Venta, m.VentaItem)
 }

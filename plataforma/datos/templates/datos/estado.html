@@ -71,6 +71,17 @@
   {% else %}
   <p>Todavía no hay fuentes registradas.</p>
   {% endif %}
+{% if bloque.manuales %}
+  <h3>Cargas a mano</h3>
+  <table>
+    <thead><tr><th>Solapa</th><th>Última lectura buena</th><th>Último intento</th><th>Motivo si falló</th></tr></thead>
+    <tbody>{% for carga in bloque.manuales %}
+      <tr><th scope="row">{{ carga.nombre }}</th>
+        <td>{{ carga.buena.fin|date:"d/m/Y H:i"|default:"Sin lectura buena" }}</td>
+        <td>{{ carga.ultima.get_estado_display }}</td><td>{{ carga.ultima.mensaje }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% endif %}
 </section>
 {% empty %}
 <p>No tenés clientes asignados.</p>

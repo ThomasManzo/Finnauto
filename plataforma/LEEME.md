@@ -324,3 +324,29 @@ difieren, contando movimientos repetidos y distinguiendo cuenta y moneda. Lista 
 con diferencias (hasta 20 por archivo y “y N más”). La cantidad de fechas que sólo tiene un
 lado se muestra aparte y no causa error; diferencias en fechas comunes o un
 archivo ilegible devuelven código 1.
+
+## Cargas a mano desde Excel
+
+`importar_cargas --cliente comercio-ejemplo --archivo /ruta/cargas.xlsx` procesa también Productos,
+Contenedores, Contenedor_productos, Contenedor_pagos, Stock_conteo, Mermas, Gastos_fijos, Deudas,
+Saldos_a_favor, Impuestos_parametros, DDJJ e Historia_mensual. Acepta encabezados en fila 1 o 2.
+Una solapa con errores conserva lo último bueno; las demás siguen. Las nuevas ausentes se informan
+sin dar de baja nada. Capital se omite a propósito; **el original guardado sigue siendo el Excel completo**.
+
+Para consultar o descargar lo vigente:
+
+```sh
+.venv/bin/python manage.py cargas --cliente comercio-ejemplo --solapa Deudas
+.venv/bin/python manage.py cargas --cliente comercio-ejemplo --solapa Deudas --csv /ruta/deudas.csv
+```
+
+El CSV protege los textos que podrían abrirse como fórmulas. El panel separa las cargas manuales
+con su última lectura buena y el motivo de fallo, sin alertas por antigüedad. Los avisos de SKU o
+contenedor desconocido y de pago incoherente quedan en `Corrida.parametros`, con cantidad y filas.
+Las columnas desconocidas también quedan anotadas allí; las calculadas «en pesos» se ignoran.
+
+Las bajas se confirman, luego de revisar, con `--confirmar-bajas Deudas` (o el nombre correspondiente).
+Una solapa vacía con datos anteriores siempre requiere esa confirmación. Para ver cambios usá
+`historial --cliente comercio-ejemplo --tipo carga --fuente Deudas`; `--registro` permite elegir
+un registro y `--buscar` su clave interna. `verificar_integridad`, también con `--completo`, reconstruye
+las cargas desde los originales, sin modificar lo guardado.

@@ -50,14 +50,16 @@ class Command(BaseCommand):
                 if registro is not None:
                     actuales = actuales.filter(pk=registro)
                 if buscar is not None:
-                    campo = 'publicacion' if nombre == 'publicidaddiaria' else 'id_externo'
+                    campo = 'clave' if nombre == 'carga' else 'publicacion' if nombre == 'publicidaddiaria' else 'id_externo'
                     if not any(f.name == campo for f in modelo._meta.fields):
                         continue
                     actuales = actuales.filter(**{campo: buscar})
                     if nombre == 'venta':
                         actuales = actuales.exclude(canal='mostrador')
                 if fuente:
-                    if nombre == 'cotizacion':
+                    if nombre == 'carga':
+                        actuales = actuales.filter(solapa=fuente)
+                    elif nombre == 'cotizacion':
                         actuales = actuales.filter(origen=fuente)
                     elif nombre == 'flexmensual':
                         if fuente != 'Logistica_flex':

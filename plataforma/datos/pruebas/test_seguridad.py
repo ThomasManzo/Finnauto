@@ -63,6 +63,7 @@ class SeguridadPrueba(TransactionTestCase):
     def poblar(self, cliente):
         call_command('importar_csv', cliente=cliente.codigo, carpeta=Path(__file__).parent / 'ejemplos', stdout=StringIO())
         m.ParametroCliente.objects.create(cliente=cliente, nombre='comision', valor='0.05')
+        m.Carga.objects.create(cliente=cliente, solapa='Productos', clave='ejemplo', datos={'sku': 'EJEMPLO'})
         m.FlexMensual.objects.create(cliente=cliente, clave='ejemplo', periodo='2026-11-01', proveedor='Ejemplo', importe=1)
         m.PublicidadMensual.objects.create(cliente=cliente, clave='ejemplo', periodo='2026-11-01', plataforma='Ejemplo', importe=1)
         movimiento = m.Movimiento.objects.filter(cliente=cliente).first()

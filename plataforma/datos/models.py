@@ -177,7 +177,7 @@ class Cambio(Inmutable):
         super().validar_vinculos()
         from django.apps import apps
         permitidos = {'movimiento', 'saldodiario', 'venta', 'publicidaddiaria',
-                      'liberacion', 'flexmensual', 'publicidadmensual', 'cotizacion'}
+                      'liberacion', 'flexmensual', 'publicidadmensual', 'cotizacion', 'carga'}
         if self.tipo not in permitidos or not apps.get_model('datos', self.tipo).todos.filter(
                 pk=self.registro, cliente_id=self.cliente_id).exists():
             raise ValidationError("El registro del historial no pertenece a este cliente.")
@@ -206,6 +206,17 @@ class Importado(DatoCliente):
         for campo in ("corrida_alta", "corrida_cambio", "corrida_baja"):
             if getattr(self, campo + "_id") and getattr(self, campo).cliente_id != self.cliente_id:
                 raise ValidationError("La corrida pertenece a otro cliente.")
+
+
+class Carga(Importado):
+    solapa = models.CharField(max_length=100)
+    clave = models.CharField(max_length=64)
+    datos = models.JSONField()
+    fecha = models.DateField(null=True, blank=True)
+
+    class Meta:
+        base_manager_name = "todos"
+        constraints = [models.UniqueConstraint(fields=("cliente", "solapa", "clave"), name="carga_cliente_solapa_clave")]
 
 
 class ItemsVigentes(models.Manager):

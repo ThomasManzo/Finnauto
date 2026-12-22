@@ -162,6 +162,10 @@ def panel_bajadas(clientes, *, ahora=None):
         .order_by("cliente_id", "es_control", "fuente", "-fin", "-pk")
         .distinct("cliente_id", "es_control", "fuente")
     }
+    from .adaptadores.cargas_excel import SOLAPAS
+    buenas = {(c.cliente_id, c.fuente): c for c in Corrida.objects.filter(
+        cliente_id__in=ids, es_control=False, estado='ok', fuente__in=SOLAPAS)
+        .order_by('cliente_id', 'fuente', '-fin', '-pk').distinct('cliente_id', 'fuente')}
     fechas = _ultimos_datos(ids)
     # Cada cliente consulta solamente su propia serie.
     cotizaciones = {
@@ -185,7 +189,10 @@ def panel_bajadas(clientes, *, ahora=None):
                 color, motivo = semaforo(clave, bajada, hasta, archivos, ahora)
                 fuentes.append(Fuente(nombre, bajada, hasta, archivos, color, motivo))
         fuentes.sort(key=lambda fuente: (ORDEN[fuente.color], fuente.nombre.casefold()))
-        panel.append({"cliente": cliente, "fuentes": fuentes})
+        manuales = [{'nombre': nombre, 'ultima': corridas.get((id_cliente, False, nombre)),
+                     'buena': buenas.get((id_cliente, nombre))} for nombre in SOLAPAS
+                    if (id_cliente, False, nombre) in corridas]
+        panel.append({"cliente": cliente, "fuentes": fuentes, "manuales": manuales})
     return panel
 
 

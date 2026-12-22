@@ -1,5 +1,5 @@
 # 135 — Plataforma: guardar todas las cargas a mano de la planilla
-Estado: consigna (22/12/2026)
+Estado: lista para revisión
 
 ## Contexto
 El equipo del cliente carga a mano, en una planilla, datos que ninguna conexión trae: productos, contenedores, conteos de stock, mermas, gastos
@@ -111,7 +111,40 @@ automático. Si hace falta otro archivo, anotarlo en "Qué hice" con el motivo.
 Correr: `FINAUTO_DEBUG=1 plataforma/.venv/bin/python plataforma/datos/pruebas/entorno_temporal.py`.
 
 ## Qué hice
-(lo completa quien ejecuta)
+Implementé la entrada de las doce solapas en `Carga`, con definiciones y conversión de tipos
+separadas del Excel (`datos/cargas.py`). Reutilicé originales, Corrida, publicar, bajas e historial;
+las cargas únicas priorizan la vigente y Cambio conserva el JSON completo. Agregué las migraciones
+0013/0014 con vínculos del mismo cliente y protección de historial, reversibles.
+
+Extendí `importar_cargas`, el selector compartido y la verificación/reconstrucción; agregué el comando
+`cargas` con CSV protegido y la consulta de historial por carga. Sumé permisos de solo lectura para
+dueño/operativo, el bloque del panel sin semáforo por edad y la documentación en LEEME/MAPEO.
+Ajusté las pruebas de seguridad para incluir Carga y la restauración de migraciones a `leaf_nodes()`.
+Solo se tocaron archivos permitidos. Sin dependencias nuevas.
+
+Pruebas: toda la batería con
+`FINAUTO_DEBUG=1 /Users/thomasmanzo/Documents/Finnauto/plataforma/.venv/bin/python plataforma/datos/pruebas/entorno_temporal.py`.
+Resultado: **167 pruebas aprobadas**, controles de Django sin errores y sin migraciones pendientes. Incluye las pruebas anteriores y diez casos nuevos:
+las doce solapas, precisión y tipos, repetición/reordenamiento, edición y JSON anterior/posterior,
+bajas y reactivaciones, freno justo en el límite absoluto y porcentual y uno más, vacíos/ausentes,
+duplicados, errores de celda y encabezados, avisos, CSV, panel, clientes separados y protecciones SQL.
+Verificación normal y completa después de cambios/bajas/reactivaciones y detección de JSON adulterado.
+Migración hacia atrás hasta 0012 y vuelta al último estado; comprobada la restauración exacta de la
+función anterior del disparador. `git diff --check` limpio. Todo con datos inventados y Postgres temporal.
+
+Decisiones y dudas para revisar:
+- La tabla no precisa el tipo de todos los campos: interpreté `Recuperado`, `activo`, `con_iva` y
+  `pagada` como sí/no; `iva_revision` queda como texto para conservar su contenido sin inventar una
+  conversión. Un valor que no sea sí/no en un booleano rechaza la solapa y conserva lo último bueno.
+- Una solapa totalmente en blanco sigue el freno de vacíos; si tiene contenido pero falta el
+  encabezado obligatorio, se rechaza incluso con confirmación de bajas. Las filas que solo tienen
+  columnas desconocidas o calculadas no cuentan como cargas.
+- Capital no se interpreta ni se copia a Carga o mensajes: solo se informa el nombre y «omitida a
+  propósito». **El Excel original completo sí queda guardado**, como exige la consigna.
+- Los avisos de referencias usan el catálogo vigente del mismo cliente; si Productos o Contenedores
+  fallan, se usa su última versión buena. No frenan las otras solapas.
+- No se usaron datos reales ni la base/archivos de `~/finauto-plataforma`. No se probó con planillas
+  reales ni se hizo revisión visual en navegador; el panel se comprobó con datos inventados.
 
 ## Revisión
 (la completa Claude)

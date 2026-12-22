@@ -15,12 +15,13 @@ from django.utils.dateparse import parse_datetime
 from openpyxl import load_workbook
 
 from datos import models as m
+from datos.cargas import seleccionar
 from datos.integridad import ArchivoMemoria, fecha, pendientes, publicar, serializar
 from datos.adaptadores import csv_ecommerce as csv, cargas_excel as excel
 
 MODELOS = {c._meta.model_name: c for c in (
     m.Venta, m.Movimiento, m.SaldoDiario, m.Liberacion, m.PublicidadDiaria,
-    m.FlexMensual, m.PublicidadMensual, m.Cotizacion)}
+    m.FlexMensual, m.PublicidadMensual, m.Cotizacion, m.Carga)}
 CSV_MODELOS = {
     'ml_ventas.csv': m.Venta, 'tn_ordenes.csv': m.Venta,
     'ml_publicidad.csv': m.PublicidadDiaria, 'mp_movimientos.csv': m.Movimiento,
@@ -41,6 +42,8 @@ def bytes_original(original):
 
 
 def fuente(dato):
+    if isinstance(dato, m.Carga):
+        return dato.solapa
     if isinstance(dato, m.Cotizacion):
         return dato.origen
     if isinstance(dato, m.FlexMensual):
@@ -74,6 +77,8 @@ def datos(cliente, bajas=False):
 def contenido(dato):
     ignorados = {'id', 'cliente', 'clave', 'corrida', 'corrida_alta', 'corrida_cambio',
                  'corrida_baja', 'baja_en', 'base_identidad', 'orden_origen'}
+    if isinstance(dato, m.Carga):
+        ignorados.remove('base_identidad')
     if isinstance(dato, m.Venta) and dato.canal == 'mostrador':
         ignorados.remove('base_identidad')
         ignorados.add('id_externo')
@@ -126,10 +131,7 @@ def repetir(cliente, corrida, contenido_bytes):
             else:
                 guardar, formatos = excel.SOLAPAS[corrida.fuente]
                 totales, errores = excel.importar_solapa(cliente, libro, corrida.fuente, guardar, formatos)
-            modelo = {'Logistica_flex': m.FlexMensual, 'Publicidad': m.PublicidadMensual}.get(corrida.fuente, m.Venta)
-            existentes = modelo.todos.filter(cliente=cliente)
-            if modelo is m.Venta:
-                existentes = existentes.filter(fuente=fuente_corrida(corrida))
+            modelo, existentes = seleccionar(cliente, fuente_corrida(corrida))
             if rango:
                 existentes = existentes.filter(id_externo__in=excel.claves_rango(rango))
         else:
@@ -267,7 +269,7 @@ def verificar(cliente, completo=False, anunciar=None):
         for d in registros:
             grupos[(d._meta.model_name, fuente(d))][lado].append(d)
     for c in corridas:
-        modelo = CSV_MODELOS.get(c.fuente) or {'Logistica_flex': m.FlexMensual, 'Publicidad': m.PublicidadMensual}.get(c.fuente, m.Venta)
+        modelo = CSV_MODELOS.get(c.fuente) or seleccionar(cliente, fuente_corrida(c))[0]
         grupos[(modelo._meta.model_name, fuente_corrida(c))]
     for (tipo, origen), (reales, copias) in sorted(grupos.items()):
         cargas = [c for c in corridas if fuente_corrida(c) == origen]
