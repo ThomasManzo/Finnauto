@@ -59,8 +59,9 @@ ahora vive **una sola vez** en `nucleo/`. Se portó SIN cambiar la lógica.
 - **Playwright**: `python -m playwright install chromium` una vez.
 
 ## Cliente real: NAVAR S.A. (desde 12/09/2026, contrato 15/09)
-Yerbatera en Corrientes. Vive en `clientes/navar/`: **leer su `LEEME.md` primero**, empezando por
-la sección "Dónde estamos" más nueva. Ahí está el estado real; esta sección es solo el mapa.
+Yerbatera en Corrientes. Vive en `clientes/navar/`: **leer su `LEEME.md` primero**: desde el 22/12/2026 es una
+tarjeta de una página con el estado real. La historia completa está en `privado/HISTORIA.md`: no leerla entera, buscar con
+grep. Al cerrar un paso, editar el renglón del tema en la tarjeta y anotar el detalle, con fecha, al final de la historia.
 
 - **Fuente de verdad: la Sheet "NAVAR - Cash Flow"** (Google Sheets, en hora de Buenos Aires). Las
   LISTAS tienen los datos y las pantallas (Cash, Cash Semanal, Cash Mensual, Plan) son fórmula. Los
