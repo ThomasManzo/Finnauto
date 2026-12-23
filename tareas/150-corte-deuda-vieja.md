@@ -12,7 +12,7 @@ Lo encontró el chat de la plataforma. Tiene que quedar instalado antes de la pr
 
 Se compararon dos reglas:
 - **365 días para atrás desde hoy**: evita el salto de enero, pero cada factura deja de sumar al cumplir un año de vencida.
-- **Fecha fija en el catálogo del cliente (elegida)**: nada cambia hasta que alguien revise lo viejo y mueva la fecha.
+- **Fecha fija en el catálogo del cliente (elegida por Thomas, 23/12/2026)**: nada cambia hasta que alguien revise lo viejo y mueva la fecha.
   Una deuda no desaparece por vieja. Si un cliente no tiene la fecha cargada, se usan los 365 días.
 
 ## Archivos permitidos
