@@ -1,5 +1,5 @@
 # 144 — Plataforma: código por mail para ingresar
-Estado: en curso (Claude; Codex y Astra sin cupo hasta el 26/12/2026)
+Estado: **no va** (23/12/2026: Thomas prefiere entrar solo con usuario y contraseña). Quedó programada en su rama, sin mergear.
 
 ## Contexto
 Va encima de la 143. Thomas aprobó el ingreso con código por mail el 17/12/2026 y el bloqueo a la tercera clave equivocada el 21/12. Se suman: primero
