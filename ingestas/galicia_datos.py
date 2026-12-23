@@ -110,6 +110,17 @@ def leer(cfg, salida, hoy=None):
     for fecha, (_, saldo) in recientes.items():
         saldos[fecha] = dict(fecha=fecha, saldo=saldo)
     ultima = archivos[-1][0] if archivos else None
+    # El saldo que lee el bot es el de esa hora: no trae lo que el banco debita (o acredita) más tarde.
+    # Para los días ya cerrados (hay una descarga posterior) vale el saldo del último movimiento del extracto.
+    # Se activa por cliente con saldo_extracto_desde (aaaa-mm-dd), para no mover cierres ya presentados.
+    desde_extracto = cfg.get('saldo_extracto_desde')
+    if desde_extracto and ultima:
+        dt.date.fromisoformat(desde_extracto)  # una fecha mal escrita tiene que frenar, no pasar de largo
+        for fecha in saldos:
+            if desde_extracto <= fecha < ultima.isoformat():
+                previos = [f for f in movimientos if f['fecha'] <= fecha and f['saldo']]
+                if previos:
+                    saldos[fecha] = dict(fecha=fecha, saldo=previos[-1]['saldo'])
     motivo = ''
     if ultima is None:
         motivo = 'todavía no hay descargas de Galicia'

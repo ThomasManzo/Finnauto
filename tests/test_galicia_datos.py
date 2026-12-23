@@ -149,6 +149,22 @@ class Pruebas(unittest.TestCase):
         self.assertEqual(md.leer_csv(self.salida / "galicia_saldo.csv"),
                          [dict(fecha="2026-10-31", saldo="574400.00")])
 
+    def test_dias_cerrados_toman_el_saldo_del_extracto(self):
+        # El bot leyó el saldo antes de los débitos de la noche; el del día en curso no se toca.
+        self.excel('2026-10-31')
+        ultimo = gd.leer(self.cfg, self.salida, dt.date(2026, 11, 1))[0][-1]
+        self.saldo('_SALDOS_Galicia_31-10.json', '2026-10-31T12:00:00', 999999)
+        self.excel('2026-11-01')
+        self.saldo('_SALDOS_Galicia_01-11.json', '2026-11-01T12:00:00', 123456, '2026-11-01')
+        leer = lambda desde: {f['fecha']: f['saldo'] for f in gd.leer(
+            {**self.cfg, **({'saldo_extracto_desde': desde} if desde else {})}, self.salida, dt.date(2026, 11, 1))[1]}
+        esperado = {'2026-11-01': '123456.00'}
+        self.assertEqual(leer(None), {'2026-10-31': '999999.00', **esperado})
+        self.assertEqual(leer('2026-10-01'), {'2026-10-31': ultimo['saldo'], **esperado})
+        self.assertEqual(leer('2026-11-01'), {'2026-10-31': '999999.00', **esperado})
+        with self.assertRaises(ValueError):
+            leer('01/12/2026')
+
     def test_s_sin_perfil_bloque_inactivo_y_viejo(self):
         self.excel('2026-10-27')
         _, _, control = gd.leer(self.cfg, self.salida, dt.date(2026, 11, 1))
