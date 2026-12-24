@@ -39,6 +39,13 @@ def test_compara_la_curva_vieja_con_la_caja_de_hoy(tmp_path, monkeypatch):
     assert [(f["dias"], f["dicho"], f["hay"], f["diferencia"]) for f in r["filas"]] == [(1, 80, 90, 10)]
 
 
+def test_la_comparacion_no_sale_en_el_tablero_del_cliente():
+    from dashboard.app import _para_afuera
+    x = {"memoria_tablero": {"filas": [{"dicho": 1}]}, "paneles": [1], "droguerias": ["Inventada"]}
+    assert _para_afuera(x)["memoria_tablero"]["hay"] is False and "filas" not in _para_afuera(x)["memoria_tablero"]
+    assert _para_afuera(dict(x, en_prueba=True))["memoria_tablero"]["filas"] and "paneles" not in _para_afuera(x)
+
+
 # ---------------------------------------------------------------- plazos
 
 def factura(pendiente, cliente="UNO SA"):

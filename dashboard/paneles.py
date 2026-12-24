@@ -23,6 +23,7 @@ from html import escape
 ICONO = '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 10h18M9 10v10"/>'
 
 CSS = """
+th:last-child{font-size:11px}
 .panel td{vertical-align:top}.panel td.texto,.panel th.texto{text-align:left;font-family:var(--sans)}
 .panel td.num{font-family:var(--mono);font-size:13.5px;white-space:nowrap}
 .panel .kpis{grid-template-columns:repeat(4,minmax(0,1fr))}.panel .kpi .n{font-size:27px;white-space:nowrap}

@@ -170,7 +170,7 @@ th:first-child,td:first-child{text-align:left;padding-left:0}
 table.texto td:nth-child(2),table.texto th:nth-child(2){text-align:left}
 td{text-align:right;padding:11px 0 11px 18px;border-top:0;border-bottom:1px solid var(--linea);
   font-variant-numeric:tabular-nums}
-td:last-child{font-family:var(--mono);font-size:14px}
+td:last-child,th:last-child{font-family:var(--mono);font-size:14px}
 tr.tot td{font-weight:600;border-top:1px solid var(--tinta);border-bottom:2px solid var(--tinta)}
 .pos{color:var(--verde)} .neg{color:var(--rojo)}
 .chip{display:inline-block;font:500 11px var(--mono);letter-spacing:.04em;padding:3px 8px;
@@ -1896,8 +1896,7 @@ function verHallazgos(){
       '). Se compara lo que decia para el cierre de ayer contra la caja con la que arranca hoy. La diferencia es lo que no entro, ' +
       'lo que no salio o lo que no estaba previsto. Un banco con el extracto atrasado tambien la mueve.'));
   } else {
-    cm.appendChild(el('p', 'nota', (mem.por_que || 'sin memoria todavia') +
-      '. Se guarda una por dia; desde la segunda, aca aparece cuanto le erramos.'));
+    cm.appendChild(el('p', 'nota', (mem.por_que || 'sin memoria todavia') + '.'));
   }
   out.push(cm);
   if (D.cierre) out.push(el('h2', null, 'Lo que vemos en los datos'));
@@ -2184,6 +2183,15 @@ def _detalle_debito(grupos, impuestos=False):
     return ''.join(partes)
 
 
+def _para_afuera(paquete):
+    """Lo que viaja en el archivo. La comparación contra lo proyectado se muestra solo en la versión de prueba hasta que
+    Thomas la vea (tarea 161): las proyecciones se guardan igual, y el día que se apruebe ya hay historia."""
+    d = {k: v for k, v in paquete.items() if k not in ("paneles", "droguerias")}
+    if not d.get("en_prueba") and (d.get("memoria_tablero") or {}).get("filas"):
+        d["memoria_tablero"] = {"hay": False, "por_que": "Se guarda una proyeccion por dia; la comparacion todavia no se muestra"}
+    return d
+
+
 def render(paquete):
     import html as _h
     e = lambda t: _h.escape(str(t if t is not None else ""))
@@ -2247,7 +2255,7 @@ def render(paquete):
     A('</main>')
     A('</div>')
     A('<script>var D = %s;</script>'
-      % json.dumps(LIMPIEZA.datos({k: v for k, v in paquete.items() if k not in ("paneles", "droguerias")}), ensure_ascii=False).replace("</", "<\\/"))
+      % json.dumps(LIMPIEZA.datos(_para_afuera(paquete)), ensure_ascii=False).replace("</", "<\\/"))
     A('<script>%s</script>' % LIMPIEZA.codigo(JS.replace('// ---------------------------------------------------------------- pintar',
         JS_CANCHADA + '\n// ---------------------------------------------------------------- pintar').replace(
         'hallazgos: verHallazgos}', 'hallazgos: verHallazgos, canchada: verCanchada}')

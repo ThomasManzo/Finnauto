@@ -1,5 +1,7 @@
 # 161 — Tablero: arreglos, vendedor en A cobrar, caja, cuotas y gastos, cierre del mes
 
+**OK de Thomas (24/12/2026):** después de la revisión de Astra, subir e instalar la primera sección. La segunda espera a que la vea.
+
 **Pedido de Thomas (24/12/2026).** Antes de construir, mirar si ya está en el tablero y mejorar eso. Todo se prueba solo
 con Thomas. La hizo Claude (Codex sin cupo hasta el 26/12), arriba de la rama de la 160; la revisa Astra antes del merge.
 
@@ -8,7 +10,7 @@ con Thomas. La hizo Claude (Codex sin cupo hasta el 26/12), arriba de la rama de
 - **HTML limpio** (`dashboard/limpieza.py`): al generar se sacan los comentarios de CSS y JavaScript y se cambian las
   claves internas que venían de otro cliente. El código del repo queda como está.
 - **Una proyección por día** (`memoria/tablero.py`, `finauto.py`, `armar_tablero.py`): se guarda en Drive,
-  `Tablero/fuente/proyecciones`. Hallazgos compara lo que decía para el cierre de ayer (1, 7, 14 y 30 días antes) con la
+  `Tablero/fuente/proyecciones`. La comparación en Hallazgos se ve solo en la versión de prueba hasta el sí de Thomas: compara lo que decía para el cierre de ayer (1, 7, 14 y 30 días antes) con la
   caja con la que arranca hoy. Si no hay foto para un plazo, no se muestra.
 
 ## Solo en el tablero de prueba, hasta que Thomas lo vea
