@@ -118,6 +118,14 @@ def correr(contrato_path, cliente="maga", salidas="salidas", con_memoria=True):
         f.write("\n</html>")
     _linea("   %s  (%d KB)" % (ruta_app, os.path.getsize(ruta_app) // 1024))
     hechos.append(ruta_app)
+    # LA PROYECCIÓN DE HOY, para que Hallazgos pueda decir mañana cuánto le erramos (tarea 161). Solo se guarda
+    # si quien arma el tablero dice dónde; una prueba no lo dice y no ensucia la historia.
+    if os.environ.get("FINAUTO_PROYECCIONES") and not os.environ.get("FINAUTO_SIN_GUARDAR"):
+        try:
+            from memoria import tablero as MT
+            _linea("   Proyección de hoy guardada: %s" % os.path.basename(MT.guardar(cliente, paquete)[0]))
+        except Exception as e:
+            _linea("   No pude guardar la proyección de hoy: %s" % e)
 
     # -------------------------------------------------------- 4. el informe
     _titulo(4, "EL INFORME PARA MANDAR")

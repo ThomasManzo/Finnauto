@@ -644,7 +644,7 @@ PATEABLES = [
     # la verdad por defecto, y destildando el grupo se ve "si lo sigo pateando".
     ("vencido", "Deuda ya vencida (a regularizar)",
      "Ya vencio. Se cuenta el primer dia: si no se paga, la caja parece mejor de lo que es."),
-    ("droguerias", "Pago a droguerias",
+    ("droguerias", "Pago a proveedores",
      "Se puede correr, pero el atraso se acumula y a las 2-3 semanas te bloquean la compra."),
     ("refi", "Refinanciacion",
      "Se puede patear hasta el vencimiento del mes siguiente: 2 semanas."),
@@ -659,8 +659,7 @@ PATEABLES = [
     ("impuestos", "Impuestos y servicios",
      "Se puede correr unos dias, con recargo."),
     ("intercompany", "Pago a la otra empresa del grupo",
-     "Speedmed le factura a MAGA al costo y sin necesidad de que pague: hoy MAGA "
-     "solo transfiere cuando Speed necesita cubrir cheques."),
+     "Se transfiere cuando la otra empresa necesita cubrir cheques: no es una obligacion con fecha."),
     ("otros", "Otros egresos", ""),
 ]
 
@@ -1235,16 +1234,10 @@ def _memoria_tablero(cliente, paquete):
     """
     try:
         from memoria import tablero as MT
-        rutas = [r for r in MT.snapshots(cliente)
-                 if paquete["fecha"] not in os.path.basename(r)]
-        if not rutas:
-            return {"hay": False,
-                    "por_que": "todavia no hay ninguna proyeccion guardada de "
-                               "otro dia contra la cual comparar"}
-        snap = MT.leer(rutas[-1])
-        c = MT.conciliar(snap, paquete)
-        return {"hay": True, "desde": snap["corte"],
-                "frases": MT.en_palabras(c), "unidades": c["unidades"]}
+        c = MT.comparar(cliente, paquete)
+        if not c["guardadas"]:
+            return {"hay": False, "por_que": "todavia no hay ninguna proyeccion guardada de otro dia contra la cual comparar"}
+        return dict(c, hay=bool(c["filas"]), por_que="las proyecciones guardadas son de hace mas de un mes")
     except Exception as e:
         return {"hay": False, "por_que": "no se pudo leer la memoria: %s" % e}
 

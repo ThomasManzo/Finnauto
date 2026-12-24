@@ -38,8 +38,8 @@ TRABAJO = os.path.join(BASE_REPO, "clientes", "navar", ".run", "tablero")
 TAMANO_MINIMO = 100 * 1024        # un tablero de verdad pesa cientos de KB; uno roto, casi nada
 
 
-def _correr(cmd):
-    r = subprocess.run(cmd, cwd=BASE_REPO, capture_output=True, text=True, encoding="utf-8", errors="replace")
+def _correr(cmd, entorno=None):
+    r = subprocess.run(cmd, cwd=BASE_REPO, env=dict(os.environ, **(entorno or {})), capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         ultima = (r.stderr.strip().splitlines() or r.stdout.strip().splitlines() or ["sin detalle"])[-1]
         raise RuntimeError("%s falló: %s" % (os.path.basename(cmd[1]), ultima[:300]))
@@ -58,7 +58,9 @@ def armar(archivo, destino, hoy, trabajo=TRABAJO):
     _correr([sys.executable, os.path.join(BASE_REPO, "lector", "cash_limpio.py"), "--archivo", archivo,
              "--cliente", "navar", "--hoy", hoy.isoformat(), "--salida", contrato])
     _correr([sys.executable, os.path.join(BASE_REPO, "finauto.py"), "--contrato", contrato,
-             "--cliente", "navar", "--salidas", salidas, "--sin-memoria"])
+             "--cliente", "navar", "--salidas", salidas, "--sin-memoria"],
+            # Una proyección por día (tarea 161). En Drive y no en la notebook: si se cambia la máquina, la historia queda.
+            {"FINAUTO_PROYECCIONES": os.path.join(destino, "fuente", "proyecciones")})
     nuevo = os.path.join(salidas, "finauto.html")
     if not os.path.isfile(nuevo) or os.path.getsize(nuevo) < TAMANO_MINIMO:
         raise RuntimeError("el tablero nuevo salió vacío o incompleto; queda el anterior")

@@ -49,6 +49,8 @@ if BASE_REPO not in sys.path:
     sys.path.insert(0, BASE_REPO)
 
 from dashboard import datos as DATOS
+from dashboard import limpieza as LIMPIEZA
+from dashboard import paneles as PANELES
 
 
 CSS = """
@@ -168,7 +170,7 @@ th:first-child,td:first-child{text-align:left;padding-left:0}
 table.texto td:nth-child(2),table.texto th:nth-child(2){text-align:left}
 td{text-align:right;padding:11px 0 11px 18px;border-top:0;border-bottom:1px solid var(--linea);
   font-variant-numeric:tabular-nums}
-td:last-child,th:last-child{font-family:var(--mono);font-size:14px}
+td:last-child{font-family:var(--mono);font-size:14px}
 tr.tot td{font-weight:600;border-top:1px solid var(--tinta);border-bottom:2px solid var(--tinta)}
 .pos{color:var(--verde)} .neg{color:var(--rojo)}
 .chip{display:inline-block;font:500 11px var(--mono);letter-spacing:.04em;padding:3px 8px;
@@ -787,6 +789,20 @@ function guardarEndosos(){
   catch (e) { }
 }
 
+// A quien se le puede endosar: los proveedores de verdad a los que se les debe en la vista elegida, primero
+// el que tiene mas vencido. Antes salia del catalogo, que en NAVAR no tiene nombres reales (tarea 161).
+function aQuienEndosar(){
+  return (actual().proveedores || []).slice().sort(function(a, b){ return b.vencido - a.vencido || b.total - a.total; })
+    .map(function(p){ return p.nombre; });
+}
+// Un endoso guardado hacia alguien que ya no figura (o hacia un nombre inventado de antes) no se cuenta.
+function limpiarEndosos(){
+  var hay = {};
+  D.unidades.forEach(function(u){ (D.datos[u].proveedores || []).forEach(function(p){ hay[p.nombre] = 1; }); });
+  Object.keys(ENDOSOS).forEach(function(id){ if (!hay[ENDOSOS[id]]) delete ENDOSOS[id]; });
+}
+limpiarEndosos();
+
 function resumenEndosos(){
   var por = {}, total = 0;
   var ch = (actual().a_cobrar || {}).cheques || [];
@@ -1195,6 +1211,22 @@ function verRetiro(){
 }
 
 
+// En cuantos dias se cobra de verdad, por vendedor (tarea 161). Los numeros vienen hechos de lector/plazos_cobranza.py.
+function verPlazos(cob,x){
+  var c=el('div','card'),t=el('table'),n=function(v){return v===null||v===undefined?'—':String(Math.round(v));};
+  t.innerHTML='<tr><th>Vendedor</th><th>Cobrado</th><th>Pactado</th><th>Hasta el recibo</th><th>Real</th><th>Real desde el '+dia(cob.desde)+'</th></tr>';
+  x.filas.concat([{nombre:'Total',quincena:x.total.quincena,largo:x.total.largo,tot:true}]).forEach(function(f){
+    var q=f.quincena||{},tr=el('tr',f.tot?'tot':null),nom=el('td');nom.textContent=f.nombre;
+    var demora=q.real-q.pactado;
+    tr.append(nom,el('td',null,q.monto?pesos(q.monto):'—'),el('td',null,n(q.pactado)),el('td',null,n(q.papel)),
+      el('td',demora>=15?'neg':'',q.monto?'<b>'+n(q.real)+'</b>':'—'),el('td',null,n(f.largo.real)));t.append(tr);
+  });
+  var w=el('div','envuelve');w.append(t);c.append(w,el('p','nota','Dias desde la factura hasta que la plata entra, de lo cobrado del '+dia(cob.quincena[0])+' al '+dia(cob.quincena[1])+
+    '. Con cheques se cuenta hasta la fecha del cheque. Cada factura pesa por su importe. En rojo: 15 dias o mas arriba de lo pactado. '+
+    'La ultima columna junta todo lo cobrado desde el '+dia(cob.desde)+'.'));
+  return [el('h2',null,'En cuantos dias se cobra'),c];
+}
+
 function normalizarCliente(texto){return String(texto||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();}
 function verCobrar(){
   var d = actual(), c = d.a_cobrar, out = [];
@@ -1220,18 +1252,35 @@ function verCobrar(){
   out.push(el('h2', null, 'Quién nos debe'));
   var cc=el('div','card'),buscar=el('input'),w=el('div','envuelve'),boton=el('button','mini'),todos=false;
   buscar.placeholder='Buscar cliente…';buscar.setAttribute('aria-label','Buscar cliente');
+  // EL VENDEDOR (tarea 161): columna y filtro, solo si quien arma el tablero trajo ese dato.
+  var cob=D.cobranza,porVendedor=el('select');
+  function vendedorDe(f){return cob&&(cob.vendedores[String(f.nombre).toUpperCase().trim().split(/\s+/).join(' ')]||cob.sin_vendedor);}
+  if(cob){
+    var suma={};filas.forEach(function(f){var v=vendedorDe(f);suma[v]=(suma[v]||0)+f.total;});
+    porVendedor.setAttribute('aria-label','Vendedor');
+    [''].concat(Object.keys(suma).sort(function(a,b){return suma[b]-suma[a];})).forEach(function(v){
+      var o=el('option');o.value=v;o.textContent=v?v+' · '+pesos(suma[v],true):'Todos los vendedores';porVendedor.append(o);});
+    porVendedor.onchange=function(){pintarClientes();};
+  }
   function pintarClientes(){
-    var texto=normalizarCliente(buscar.value),coinciden=filas.filter(function(f){return normalizarCliente(f.nombre).includes(texto);});
+    var texto=normalizarCliente(buscar.value),elegido=cob&&porVendedor.value,coinciden=filas.filter(function(f){return normalizarCliente(f.nombre).includes(texto)&&(!elegido||vendedorDe(f)===elegido);});
     w.replaceChildren();var t=el('table');
-    t.innerHTML='<tr><th>Contraparte</th><th>Vencido</th><th>Por vencer</th><th>Total</th></tr>';
-    (texto||todos?coinciden:coinciden.slice(0,10)).forEach(function(f){var tr=el('tr'),nombre=el('td');nombre.textContent=f.nombre;tr.append(nombre);
+    t.innerHTML='<tr><th>Contraparte</th>'+(cob?'<th style="text-align:left">Vendedor</th>':'')+'<th>Vencido</th><th>Por vencer</th><th>Total</th></tr>';
+    (texto||todos||elegido?coinciden:coinciden.slice(0,10)).forEach(function(f){var tr=el('tr'),nombre=el('td');nombre.textContent=f.nombre;tr.append(nombre);
+      if(cob){var ven=el('td');ven.textContent=vendedorDe(f);ven.style.cssText='color:var(--suave);text-align:left';tr.append(ven);}
       tr.append(el('td',f.vencido?'neg':'',pesos(f.vencido)),el('td',null,pesos(f.por_vencer)),el('td',null,pesos(f.total)));t.append(tr);
     });
+    if(elegido&&coinciden.length){
+      var s=coinciden.reduce(function(a,f){return [a[0]+f.vencido,a[1]+f.por_vencer,a[2]+f.total];},[0,0,0]),tt=el('tr','tot');
+      tt.append(el('td',null,'Total'),el('td'),el('td',s[0]?'neg':'',pesos(s[0])),el('td',null,pesos(s[1])),el('td',null,pesos(s[2])));t.append(tt);
+    }
     if(!coinciden.length)w.append(el('p',null,'No hay clientes con ese nombre'));else w.append(t);
-    boton.hidden=!!texto||filas.length<=10;boton.textContent=todos?'ver menos':'ver todos ('+filas.length+')';
+    boton.hidden=!!texto||!!elegido||filas.length<=10;boton.textContent=todos?'ver menos':'ver todos ('+filas.length+')';
   }
   buscar.oninput=function(){todos=false;pintarClientes();};boton.onclick=function(){todos=!todos;pintarClientes();};
+  if(cob){porVendedor.style.marginRight='10px';w.style.marginTop='12px';cc.append(porVendedor);}
   cc.append(buscar,w,boton,el('p','nota',V.nota_a_cobrar));out.push(cc);pintarClientes();
+  if(cob&&cob.unidades[UNIDAD])out=out.concat(verPlazos(cob,cob.unidades[UNIDAD]));
 
   // CADA CHEQUE, CON SUS DOS DECISIONES SEPARADAS.
   //
@@ -1261,7 +1310,7 @@ function verCobrar(){
         selA.appendChild(op);
       });
       selA.onchange = function(){
-        if (selA.value === 'E') ENDOSOS[x.id] = (D.droguerias || [''])[0];
+        if (selA.value === 'E') ENDOSOS[x.id] = aQuienEndosar()[0] || '';
         else delete ENDOSOS[x.id];
         guardarEndosos(); pintar();
       };
@@ -1270,7 +1319,7 @@ function verCobrar(){
       var tdB = el('td');
       if (dest){
         var selB = document.createElement('select');
-        (D.droguerias || []).forEach(function(n){
+        aQuienEndosar().forEach(function(n){
           var op = document.createElement('option');
           op.value = n; op.textContent = n;
           if (dest === n) op.selected = true;
@@ -1593,7 +1642,7 @@ function verProyeccion(){
     var cobra = masEntra > 1;
     var otra = (pic.items || []).filter(function(i){ return i.grupo === 'intercompany'; })
                                 .map(function(i){ return i.concepto.replace('Pago a ', ''); })[0]
-               || (UNIDAD === 'MAGA' ? 'Speedmed' : 'MAGA');
+               || 'la otra empresa';
     var cic = el('div', 'card');
     cic.style.borderLeft = '3px solid var(--violeta)';
     var lab = document.createElement('label');
@@ -1787,8 +1836,35 @@ function verProyeccion(){
   return out;
 }
 
+// EL CIERRE DEL MES (tarea 161): los numeros del cierre que ya se controlo, como viene hoy y tres decisiones.
+// Los numeros vienen hechos de lector/cierre_mes.py. Es de las dos empresas juntas, elija lo que elija arriba.
+function verCierre(c){
+  var out = [el('h2', null, 'Cierre de ' + c.mes)], t = el('table'), card = el('div', 'card');
+  t.innerHTML = '<tr><th>Las dos empresas juntas</th><th>' + c.anterior + '</th><th>' + c.mes + '</th><th>Hoy (' + dia(c.hoy) + ')</th></tr>';
+  c.filas.forEach(function(f){
+    var tr = el('tr');
+    tr.append(el('td', null, f[0]), el('td', null, pesos(f[1], true)), el('td', null, '<b>' + pesos(f[2], true) + '</b>'),
+              el('td', null, f[3] === null ? '—' : pesos(f[3], true)));
+    t.append(tr);
+  });
+  var w = el('div', 'envuelve'); w.append(t); card.append(w, el('p', 'nota',
+    'Lo de hoy con proveedores sigue la lista que lleva la administracion; el cierre se hizo con todo lo de Tango. Entre los dos puede haber una diferencia chica.'));
+  out.push(card);
+  if (c.decisiones.length){
+    out.push(el('h2', null, c.decisiones.length === 3 ? '3 decisiones del mes' : 'Decisiones del mes'));
+    c.decisiones.forEach(function(d, i){
+      var x = el('div', 'card hall'), tit = el('div', 't'), dato = el('div'), dec = el('div');
+      tit.textContent = (i + 1) + '. ' + d.titulo; dato.textContent = d.dato; dec.textContent = 'A decidir: ' + d.decidir;
+      dato.style.cssText = 'color:var(--suave);font-size:14px'; dec.style.cssText = 'margin-top:8px;font-size:14px';
+      var m = el('div', 'm'); m.textContent = d.importe;
+      x.append(tit, dato, dec, m); out.push(x);
+    });
+  }
+  return out;
+}
+
 function verHallazgos(){
-  var out = [];
+  var out = D.cierre ? verCierre(D.cierre) : [];
 
   // LO QUE DIJIMOS LA VEZ PASADA, arriba de todo.
   //
@@ -1802,20 +1878,29 @@ function verHallazgos(){
   cm.appendChild(el('div', null,
     '<span style="font-size:11.5px;text-transform:uppercase;letter-spacing:.09em;' +
     'font-weight:700;color:var(--tenue)">Lo que te dijimos la vez pasada</span>'));
-  if (mem.hay && (mem.frases || []).length){
-    var u = el('ul', 'limpia');
-    u.style.marginTop = '10px';
-    mem.frases.forEach(function(f){ u.appendChild(el('li', null, f)); });
-    cm.appendChild(u);
-    cm.appendChild(el('p', 'nota', 'Se compara contra la proyeccion guardada el ' +
-      mem.desde + '. Solo se juzga lo que ya vencio: una proyeccion a 45 dias ' +
-      'mirada a los 10 no se cumplio ni se incumplio.'));
+  var suyas = (mem.filas || []).filter(function(f){ return f.unidad === UNIDAD; });
+  if (suyas.length){
+    var tm0 = el('table');
+    tm0.innerHTML = '<tr><th>Lo dijimos</th><th>Para hoy</th><th>Hoy hay</th><th>Diferencia</th></tr>';
+    suyas.forEach(function(f){
+      var tr = el('tr');
+      tr.appendChild(el('td', null, '<b>' + (f.dias === 1 ? 'ayer' : 'hace ' + f.dias + ' dias') + '</b>' +
+        '<div class="resumen">el ' + dia(f.corte) + ', con ' + pesos(f.arranque) + ' en caja</div>'));
+      tr.appendChild(el('td', null, pesos(f.dicho)));
+      tr.appendChild(el('td', null, pesos(f.hay)));
+      tr.appendChild(el('td', f.diferencia < 0 ? 'neg' : 'pos', (f.diferencia > 0 ? '+' : '') + pesos(f.diferencia)));
+      tm0.appendChild(tr);
+    });
+    var wm0 = el('div', 'envuelve'); wm0.style.marginTop = '10px'; wm0.appendChild(tm0); cm.appendChild(wm0);
+    cm.appendChild(el('p', 'nota', 'Se guarda una proyeccion por dia (' + mem.guardadas + ' desde el ' + dia(mem.primera) +
+      '). Se compara lo que decia para el cierre de ayer contra la caja con la que arranca hoy. La diferencia es lo que no entro, ' +
+      'lo que no salio o lo que no estaba previsto. Un banco con el extracto atrasado tambien la mueve.'));
   } else {
     cm.appendChild(el('p', 'nota', (mem.por_que || 'sin memoria todavia') +
-      '. Se guarda una foto cada vez que se actualiza el tablero; desde la ' +
-      'segunda, aca aparece si le acertamos.'));
+      '. Se guarda una por dia; desde la segunda, aca aparece cuanto le erramos.'));
   }
   out.push(cm);
+  if (D.cierre) out.push(el('h2', null, 'Lo que vemos en los datos'));
   if (!D.hallazgos.length) {
     out.push(el('div', 'card', 'No se encontró nada raro en los datos de este export.'));
   }
@@ -1846,11 +1931,10 @@ function verHallazgos(){
   // LA MEMORIA: que se prometio antes y si se cumplio.
   // Es el activo de una asesoria recurrente. Sin esto cada visita arranca de
   // cero, y el motor es una promesa que nunca mostro un acierto.
-  out.push(el('h2', null, 'La memoria: que proyectamos antes'));
-  var cm = el('div', 'card');
-  if (!D.memoria || !D.memoria.snapshots.length){
-    cm.innerHTML = 'Todavia no hay ninguna proyeccion guardada para comparar.';
-  } else {
+  // Es otra foto, movimiento por movimiento, que no todos los clientes tienen: sin ninguna, no se muestra.
+  if (D.memoria && D.memoria.snapshots.length){
+    out.push(el('h2', null, 'La memoria: que proyectamos antes'));
+    var cm = el('div', 'card');
     var tm = el('table');
     tm.innerHTML = '<tr><th>Corte</th><th>Proyecta hasta</th><th>Movimientos</th>' +
                    '<th>Conciliada</th></tr>';
@@ -1868,8 +1952,8 @@ function verHallazgos(){
     cm.appendChild(el('p', 'nota', 'Para conciliar una proyeccion hace falta el cash del ' +
       'periodo que proyecta. Mientras no se concilie, el motor es una promesa: ' +
       '<b>lo que se vende es "te lo dije y paso", no "el motor calcula bien".</b>'));
+    out.push(cm);
   }
-  out.push(cm);
   return out;
 }
 
@@ -2014,7 +2098,9 @@ function pintar(){
   if (t) document.getElementById('titulo').textContent = t.textContent.trim();
   var cont = document.getElementById('capa');
   cont.innerHTML = '';
-  CAPAS[SOLAPA]().forEach(function(n){ cont.appendChild(n); });
+  var panel = document.getElementById('panel-' + SOLAPA);        // las solapas de dashboard/paneles.py ya vienen escritas
+  if (panel) cont.appendChild(panel.content.cloneNode(true));
+  else CAPAS[SOLAPA]().forEach(function(n){ cont.appendChild(n); });
   document.getElementById('debitos-sin-script').hidden = true;
 }
 
@@ -2109,7 +2195,7 @@ def render(paquete):
     A('<title>%s — finauto</title>' % e(paquete["cliente"]))
     A('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600'
       '&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">')
-    A('<style>%s</style>' % CSS)
+    A('<style>%s</style>' % LIMPIEZA.sin_comentarios_css(CSS + (PANELES.CSS if paquete.get("paneles") or paquete.get("en_prueba") else "")))
     A('<div class="app">')
 
     # ---- la barra lateral: marca, cliente, empresa, solapas, pie
@@ -2125,9 +2211,12 @@ def render(paquete):
     A('<nav class="tabs" role="tablist">')
     capas = CAPAS + ([("canchada", "Compra de canchada")]
                      if (paquete.get("tablero") or {}).get("escenario_canchada") else [])
+    # Solapas que arman otros lectores (tarea 161). Sin "paneles" en el paquete, el tablero es el de siempre.
+    paneles = paquete.get("paneles") or []
+    capas = capas + [(p["id"], p["nombre"]) for p in paneles]
     for cid, nom in capas:
         A('<button class="tab" role="tab" data-capa="%s"><svg viewBox="0 0 24 24">%s</svg>%s</button>'
-          % (cid, ICONOS.get(cid, ""), e(nom)))
+          % (cid, ICONOS.get(cid, PANELES.ICONO), e(nom)))
     A('</nav>')
     A('<div class="pie">datos del cash al <b>%s</b><br>ventana de decisión · <b>7 días</b></div>'
       % e(paquete["fecha"]))
@@ -2138,6 +2227,8 @@ def render(paquete):
     A('<div class="cab"><div><h1 id="titulo">Posición</h1>'
       '<p class="sub">Tablero de decisión · %s</p></div>' % e(paquete["cliente"]))
     A('<div class="meta"><i></i>generado %s</div></div>' % e(_cuando(paquete)))
+    if paquete.get("en_prueba"):
+        A('<div class="prueba">Versión de prueba: el cliente todavía no la ve.</div>')
     A('<div id="capa"></div>')
     # Si el script no corre, quedan las empresas y sus detalles a la vista.
     A('<section id="debitos-sin-script">')
@@ -2151,11 +2242,13 @@ def render(paquete):
                 A('<div id="debito-%s-%s">%s</div></section>' %
                   (i, tipo, _detalle_debito(grupos, impuestos=tipo == "impuestos")))
     A('</section>')
+    for p in paneles:
+        A('<template id="panel-%s">%s</template>' % (e(p["id"]), PANELES.dibujar(p)))
     A('</main>')
     A('</div>')
     A('<script>var D = %s;</script>'
-      % json.dumps(paquete, ensure_ascii=False).replace("</", "<\\/"))
-    A('<script>%s</script>' % (JS.replace('// ---------------------------------------------------------------- pintar',
+      % json.dumps(LIMPIEZA.datos({k: v for k, v in paquete.items() if k not in ("paneles", "droguerias")}), ensure_ascii=False).replace("</", "<\\/"))
+    A('<script>%s</script>' % LIMPIEZA.codigo(JS.replace('// ---------------------------------------------------------------- pintar',
         JS_CANCHADA + '\n// ---------------------------------------------------------------- pintar').replace(
         'hallazgos: verHallazgos}', 'hallazgos: verHallazgos, canchada: verCanchada}')
         if (paquete.get('tablero') or {}).get('escenario_canchada') else JS))

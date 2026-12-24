@@ -134,7 +134,7 @@ def cobros(contrato, hoy, hasta, unidad=None):
 
     lineas = [(k, v, True) for k, v in sorted(seguro.items(), key=lambda kv: -kv[1])]
     if drog_futuro:
-        lineas.append(("Cobranza a droguerias", drog_futuro, True))
+        lineas.append(("Cobranza de clientes", drog_futuro, True))
     if cartera:
         lineas.append(("Cheques en cartera", cartera, False))
     return lineas, drog_vencido
