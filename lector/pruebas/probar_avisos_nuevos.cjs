@@ -198,8 +198,8 @@ const estadoDe = (e, clave) => e.fuentes.find(x => x.clave === clave);
 {
   const {ctx} = mundo();
   eq([0, 3, 4, 14, 15, null].map(d => ctx._colorBanco_(d)), ['verde', 'verde', 'amarillo', 'amarillo', 'rojo', 'rojo']);
-  const semana = (fecha, cantidad, meses = ['septiembre', 'octubre']) => ({fecha, cantidad, importe: cantidad * 1e6, gastos_cantidad: 10, gastos_importe: 2e6, meses});
-  const d = {fecha: '2026-10-07', dias: 7, aviso: '', nuevo: {anuladas: 2, errores: ['REC 1 con fecha imposible'], archivo: 'x.xlsx',
+  const semana = (fecha, cantidad, meses = ['septiembre', 'octubre']) => ({fecha, cantidad, importe: cantidad * 1e6, meses});
+  const d = {fecha: '2026-10-07', dias: 7, aviso: '', nuevo: {anuladas: 2, gastos: ['Septiembre: cargados en Tango y coinciden: Uno.'], gastos_revisar: ['Dos'], errores: ['REC 1 con fecha imposible'], archivo: 'x.xlsx',
     bancos: [{banco: 'Uno ··1111', hasta: '2026-10-06', dias: 1, cantidad: 2, importe: 1}, {banco: 'Dos ··2222', hasta: '2026-09-01', dias: 36, cantidad: 0, importe: 0}],
     semanas: [semana('2026-09-30', 5, ['agosto', 'septiembre']), semana('2026-10-07', 2)]}};
   const m = ctx._armarMiercolesNuevo_(d);
@@ -207,6 +207,11 @@ const estadoDe = (e, clave) => e.fuentes.find(x => x.clave === clave);
   assert.match(m.html, /miraba agosto y septiembre; este mira septiembre y octubre/);
   assert.match(m.html, />−3</);
   assert.match(m.html, /REC 1 con fecha imposible/);
+  // Los gastos se comparan por mes: nunca más "renglones sin cargar" de algo que ya se cargó junto.
+  assert.match(m.html, /Gastos de los bancos/);
+  assert.match(m.texto, /revisar los gastos bancarios de Dos/);
+  assert.doesNotMatch(m.html, /sin cargar/);
+  d.nuevo.gastos_revisar = []; delete d.nuevo.gastos;
   d.nuevo.semanas = [semana('2026-10-07', 0)]; d.nuevo.errores = []; d.nuevo.bancos.pop();
   assert.match(ctx._armarMiercolesNuevo_(d).texto, /^Esta semana no hay nada que cargar\./);
 }

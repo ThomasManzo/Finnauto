@@ -18,7 +18,8 @@ la revisa Astra antes del merge.
 - `clientes/navar/herramientas/avisos_nuevos.gs` (nuevo): el interruptor, los tres mails y las piezas del HTML.
 - `aviso_diario.gs`, `resumen_semanal.gs`, `cruce_semanal.gs`, `importar_cashflow.gs`: solo la conexión.
 - `lector/cruce_mail.py` (nuevo) y `lector/cruce_semanal.py`: bloque `nuevo` del .json y Excel "- detalle".
-- Pruebas: `lector/pruebas/probar_avisos_nuevos.cjs` y `lector/pruebas/test_cruce_mail.py`.
+- `lector/gastos_banco.py` (nuevo): gastos de cada banco por mes contra la carga única de Tango.
+- Pruebas: `lector/pruebas/probar_avisos_nuevos.cjs`, `test_cruce_mail.py` y `test_gastos_banco.py`.
 
 ## Decisiones
 - El nombre del responsable va en la propiedad `AVISO_RESPONSABLE`: el repo es público.
@@ -30,6 +31,9 @@ la revisa Astra antes del merge.
 - Los feriados no son hábiles (pedido de Thomas del 24/12): ese día no sale el diario, no suman días de atraso y, si
   el lunes es feriado, el recordatorio pasa al primer día hábil. Los nacionales los calcula el script por la ley 27.399;
   los puentes turísticos y asuetos van en la propiedad `FERIADOS`. El aviso viejo no cambia.
+- Los gastos de los bancos no se cuentan por renglón (corrección del 24/12): la administración los carga juntos a
+  principio del mes siguiente, una línea de intereses y comisiones y otra de ingresos brutos. El mail compara el total de
+  cada mes contra esa carga (`lector/gastos_banco.py`). El mail viejo sigue diciendo "sin cargar" hasta que se active el nuevo.
 - La prueba manda el mail del lunes con sus dos PDF, como el real: los 20 principales y los cambios.
 
 ## Para activar (con el sí de Thomas)

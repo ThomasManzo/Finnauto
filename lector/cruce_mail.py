@@ -21,7 +21,9 @@ LAS REGLAS
     3. HASTA DÓNDE LLEGA EL EXTRACTO: no es lo mismo que el último movimiento. Una cuenta quieta está al
        día si el banco se miró. Se toma lo más nuevo entre el último movimiento, el saldo que el bot leyó
        en la pantalla y la fecha que dice el nombre del archivo.
-    4. SEMANAS ANTERIORES: se recalculan desde los Excel ya guardados, con la misma regla 1. Si no, se
+    4. GASTOS DE LOS BANCOS: no se cuentan por renglón, porque la administración los carga juntos una vez
+       por mes. Se compara el total del mes con esa carga (lector/gastos_banco.py).
+    5. SEMANAS ANTERIORES: se recalculan desde los Excel ya guardados, con la misma regla 1. Si no, se
        compararía una cuenta con anulaciones contra otra sin ellas.
 """
 
@@ -35,6 +37,7 @@ import re
 import openpyxl
 
 from lector import cruce as cz
+from lector import gastos_banco
 
 ANULA = re.compile(r"\b(ANUL|REVERS|CONTRAAS)")
 DIAS_ANULACION = 5
@@ -176,17 +179,16 @@ def semanas_anteriores(carpeta, hoy):
         wb.close()
         fuera = anulaciones(movs)
         quedan = [m for i, m in enumerate(movs) if i not in fuera]
-        salida.append(_semana(fecha, quedan, sum(g["cantidad"] for g in datos["gastos"]),
-                              sum(g["importe"] for g in datos["gastos"]), datos["meses"]))
+        salida.append(_semana(fecha, quedan, datos["meses"]))
         if len(salida) == SEMANAS - 1:
             break
     return salida[::-1]
 
 
-def _semana(fecha, falta, gastos_cantidad, gastos_importe, meses):
+def _semana(fecha, falta, meses):
     return {"fecha": fecha.isoformat(), "cantidad": len(falta),
             "importe": round(sum(abs(b["c"]) for b in falta) / 100.0, 2),
-            "gastos_cantidad": gastos_cantidad, "gastos_importe": round(abs(gastos_importe), 2), "meses": meses}
+            "meses": meses}
 
 
 def armar(d, drive, carpeta, meses, nombre_banco, plata):
@@ -207,9 +209,10 @@ def armar(d, drive, carpeta, meses, nombre_banco, plata):
                        "hasta": hasta[cuenta].isoformat() if hasta[cuenta] else None,
                        "dias": (d["hoy"] - hasta[cuenta]).days if hasta[cuenta] else None,
                        "cantidad": len(propias), "importe": round(sum(abs(b["c"]) for b in propias) / 100.0, 2)})
-    actual = _semana(d["hoy"], falta, sum(v[0] for v in d["gastos"].values()),
-                     sum(v[1] for v in d["gastos"].values()) / 100.0, meses)
+    actual = _semana(d["hoy"], falta, meses)
+    # Los gastos no se cuentan por renglón: se cargan juntos una vez por mes (lector/gastos_banco.py).
+    gastos, revisar = gastos_banco.en_palabras(gastos_banco.comparar(d["detalle"], d["hoy"], hasta), plata)
     excel = dict(d, falta=falta, anuladas=anuladas, errores=[{"texto": t} for t in errores],
                  detalle=[x for x in d["detalle"] if x.get("id") not in fuera])
     return excel, {"bancos": bancos, "semanas": semanas_anteriores(carpeta, d["hoy"]) + [actual],
-                   "errores": errores, "anuladas": len(anuladas)}
+                   "errores": errores, "anuladas": len(anuladas), "gastos": gastos, "gastos_revisar": revisar}

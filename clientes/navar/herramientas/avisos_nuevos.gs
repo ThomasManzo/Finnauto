@@ -463,7 +463,7 @@ function _colorBanco_(dias) {
 
 function _armarMiercolesNuevo_(datos) {
   var n = datos.nuevo, semanas = n.semanas, esta = semanas[semanas.length - 1], previa = semanas[semanas.length - 2] || null;
-  var dia = _ddmmCruce_(datos.fecha);
+  var dia = _ddmmCruce_(datos.fecha), gastos = n.gastos || [], revisar = n.gastos_revisar || [];
   var atrasados = n.bancos.filter(function (b) { return _colorBanco_(b.dias) === "rojo"; }).map(function (b) { return b.banco; });
   var asunto = "Cruce banco-Tango " + dia + " · " + (esta.cantidad ? _plural_(esta.cantidad, "movimiento", "movimientos") + " para cargar" : "nada para cargar") +
     (atrasados.length ? " · " + (atrasados.length === 1 ? "falta el extracto de " : "faltan los extractos de ") + _listar_(atrasados) : "");
@@ -471,6 +471,7 @@ function _armarMiercolesNuevo_(datos) {
   if (esta.cantidad) hacer.push("cargar en Tango " + (esta.cantidad === 1 ? "1 movimiento" : "los " + esta.cantidad + " movimientos") + " del Excel (solapa «Falta cargar en Tango»)");
   if (atrasados.length) hacer.push("subir " + (atrasados.length === 1 ? "el extracto de " : "los extractos de ") + _listar_(atrasados));
   if (n.errores.length) hacer.push(n.errores.length === 1 ? "revisar un posible error de carga" : "revisar " + n.errores.length + " posibles errores de carga");
+  if (revisar.length) hacer.push("revisar los gastos bancarios de " + _listar_(revisar));
   hacer = hacer.length ? "Qué hacer: " + _listar_(hacer) + "." : "Esta semana no hay nada que cargar.";
 
   var gris = "color:" + NUEVO_COLOR.suave, chico = ' style="' + gris + ';font-size:12px"', linea = "border-top:1px solid " + NUEVO_COLOR.linea + ";";
@@ -490,7 +491,7 @@ function _armarMiercolesNuevo_(datos) {
   }
   var comparacion = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;border-collapse:collapse"><tr' + chico +
     '><td></td><td align="right">' + (previa ? _ddmmCruce_(previa.fecha) : "Antes") + '</td><td align="right">' + dia + '</td><td align="right">Cambio</td></tr>' +
-    filaSemana("Para cargar", "cantidad", "importe", "movimientos") + filaSemana("Gastos bancarios", "gastos_cantidad", "gastos_importe", "renglones sin cargar") + "</table>";
+    filaSemana("Para cargar", "cantidad", "importe", "movimientos") + "</table>";
   // Cada cruce mira el mes anterior y el actual. Al cambiar de mes sale lo más viejo, esté cargado o no.
   if (previa && previa.meses.join() !== esta.meses.join()) comparacion += _nota_("Ojo al comparar: el cruce del " + _ddmmCruce_(previa.fecha) + " miraba " + previa.meses.join(" y ") +
     "; este mira " + esta.meses.join(" y ") + ". Lo de " + previa.meses[0] + " que no se cargó salió de la cuenta.");
@@ -503,6 +504,8 @@ function _armarMiercolesNuevo_(datos) {
 
   var html = _hoja_("Cruce banco-Tango · " + dia, hacer, (datos.aviso ? _nota_("Ojo: " + datos.aviso + ".") : "") + _titulo_("Bancos") + bancos +
     _titulo_("Esta semana contra la anterior") + comparacion + _titulo_("Movimientos para cargar, por semana") + barras +
+    // Se cargan juntos una vez por mes: se compara el total, no renglón por renglón (lector/gastos_banco.py).
+    (gastos.length ? _titulo_("Gastos de los bancos") + gastos.map(function (g) { return '<div style="padding:4px 0">' + _html_(g) + "</div>"; }).join("") : "") +
     (n.errores.length ? _titulo_("Posibles errores de carga") + n.errores.map(function (e) { return '<div style="padding:4px 0">' + _html_(e) + "</div>"; }).join("") : "") +
     _nota_("Cuenta lo que tiene más de " + datos.dias + " días en el banco y no está en Tango (empresa A), de " + esta.meses.join(" y ") + "." +
       (n.anuladas ? " No cuenta " + n.anuladas + " movimientos que se anulan entre sí: están en el Excel." : "") +
@@ -510,8 +513,7 @@ function _armarMiercolesNuevo_(datos) {
   var texto = [hacer, ""].concat(n.bancos.map(function (b) {
     return "- " + b.banco + ": extracto hasta " + (b.hasta ? _ddmmCruce_(b.hasta) + " (" + _haceDias_(b.dias) + ")" : "sin extracto") + ", " + b.cantidad + " para cargar"; }),
     ["", "Para cargar: " + esta.cantidad + " por " + _plataSemanal_(esta.importe) + (previa ? " (semana anterior: " + previa.cantidad + " por " + _plataSemanal_(previa.importe) + ")" : ""),
-      "Gastos bancarios sin cargar: " + esta.gastos_cantidad + " por " + _plataSemanal_(esta.gastos_importe) +
-      (previa ? " (semana anterior: " + previa.gastos_cantidad + " por " + _plataSemanal_(previa.gastos_importe) + ")" : ""), ""],
+      ""], gastos.map(function (g) { return "Gastos de los bancos, " + g.charAt(0).toLowerCase() + g.slice(1); }), [""],
     n.errores, ["El detalle está en el Excel adjunto."]).join("\n");
   return {asunto: asunto, html: html, texto: texto};
 }
