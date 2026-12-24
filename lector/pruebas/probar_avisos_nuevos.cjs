@@ -101,15 +101,29 @@ const estadoDe = (e, clave) => e.fuentes.find(x => x.clave === clave);
   eq(dia('2026-10-07', extracto('2026-10-02')), [true, 0]);
   eq(dia('2026-10-08', extracto('2026-10-02')), [true, 1]);     // tercer día: se avisa que pasa a los lunes
   eq(dia('2026-10-09', extracto('2026-10-02')), [false, 0]);
-  eq(dia('2026-10-12', extracto('2026-10-02')), [true, 0]);     // lunes
-  eq(dia('2026-10-13', extracto('2026-10-02')), [false, 0]);
-  eq(dia('2026-10-14', extracto('2026-10-12')), [true, 0]);     // llegó uno nuevo pero no alcanza: empieza de nuevo
+  eq(dia('2026-10-13', extracto('2026-10-02')), [true, 0]);     // el lunes 12/10 es feriado: el recordatorio pasa al martes
+  eq(dia('2026-10-14', extracto('2026-10-02')), [false, 0]);
+  eq(dia('2026-10-14', extracto('2026-10-09')), [true, 0]);     // llegó uno nuevo pero no alcanza: empieza de nuevo
   eq(dia('2026-10-15', []), [false, 0]);
   eq(memoria, {});
   // Algo nuevo que falta vuelve a mandar el mail aunque lo viejo ya esté en "solo los lunes".
   const tango = [{clave: 'tango', nombre: 'Tango', desde: '2026-10-14'}];
   eq([dia('2026-10-15', tango), dia('2026-10-16', tango), dia('2026-10-19', tango), dia('2026-10-20', tango)],
     [[true, 0], [true, 0], [true, 1], [false, 0]]);
+}
+
+// ---- los feriados no son hábiles
+{
+  const {ctx} = mundo({FERIADOS: '2026-12-07, 2026-12-24'});
+  eq(ctx._feriadosDelAnio_(2026).sort(), ['2026-01-01', '2026-02-16', '2026-02-17', '2026-03-24', '2026-04-02', '2026-04-03', '2026-05-01',
+    '2026-05-25', '2026-06-15', '2026-06-20', '2026-07-09', '2026-08-17', '2026-10-12', '2026-11-23', '2026-12-08', '2026-12-25']);
+  eq(ctx._feriadosDelAnio_(2027).filter(d => d < '2027-04-01').sort(), ['2027-01-01', '2027-02-08', '2027-02-09', '2027-03-24', '2027-03-26']);
+  assert.equal(ctx._esHabil_('2026-12-24'), false, 'los de la propiedad FERIADOS también cuentan');
+  assert.equal(mundo().ctx._esHabil_('2026-12-24'), true);
+  assert.equal(ctx._habilAnteriorNuevo_('2026-12-28'), '2026-12-23');      // salta el finde, Navidad y el 24
+  assert.equal(ctx._habilesEntre_('2026-12-30', '2027-01-04'), 2);         // 31/12 y 04/01; no el 01/01
+  assert.equal(ctx._esPrimerHabil_('2026-12-28'), true);
+  assert.equal(ctx._esPrimerHabil_('2026-12-29'), false);
 }
 
 // ---- diario: a quién le llega cada cosa
@@ -119,6 +133,7 @@ const estadoDe = (e, clave) => e.fuentes.find(x => x.clave === clave);
   assert.equal(correr('2026-10-07', datos('2026-10-07'), props()).mails.length, 0, 'si llegó todo no se manda nada');
   assert.equal(correr('2026-10-10', conPrueba(datos('2026-10-10'), '2026-10-01'), props()).mails.length, 0, 'sábado');
   assert.equal(correr('2026-10-11', conPrueba(datos('2026-10-11'), '2026-10-01'), props()).mails.length, 0, 'domingo');
+  assert.equal(correr('2026-12-25', conPrueba(datos('2026-12-25'), '2026-12-01'), props()).mails.length, 0, 'Navidad');
 
   let m = correr('2026-10-07', conPrueba(datos('2026-10-07'), '2026-10-05'), props());
   eq(m.mails.map(x => x.para), ['cliente@prueba']);
@@ -133,7 +148,8 @@ const estadoDe = (e, clave) => e.fuentes.find(x => x.clave === clave);
   assert.match(m.mails[0].cuerpo, /no abrió la página/);
   assert.match(m.mails[0].cuerpo, /Archivo retenido/);
   assert.equal(correr('2026-10-08', roto('2026-10-08'), memoria).mails.length, 0);
-  assert.equal(correr('2026-10-12', roto('2026-10-12'), memoria).mails.length, 1, 'lunes');
+  assert.equal(correr('2026-10-12', roto('2026-10-12'), memoria).mails.length, 0, 'feriado');
+  assert.equal(correr('2026-10-13', roto('2026-10-13'), memoria).mails.length, 1, 'primer día hábil de la semana');
   // Sin DESTINATARIOS_FALLA no se le manda al cliente: queda en Registro.
   m = correr('2026-10-07', roto('2026-10-07'), {DESTINATARIOS: 'cliente@prueba'});
   assert.equal(m.mails.length, 0);
@@ -161,6 +177,21 @@ const estadoDe = (e, clave) => e.fuentes.find(x => x.clave === clave);
   const primera = ctx._armarLunesNuevo_('2026-10-05', ahora, null);
   assert.ok(primera.filas.every(x => x.cambio === null));
   assert.match(primera.asunto, /vencido: clientes \$4,5 M, proveedores \$1,2 M/);
+}
+
+// ---- lunes: los dos PDF, también en la prueba, y si uno falla el mail sale con el otro
+{
+  const m = mundo({DESTINATARIOS_FALLA: 'finauto@prueba', DESTINATARIOS: 'cliente@prueba'}), {ctx} = m;
+  const foto = {dia: '2026-10-05', filas: []};
+  Object.assign(ctx, {SpreadsheetApp: {getActiveSpreadsheet: () => ({})}, _leerDatosAviso_: () => datos('2026-10-07'), _leerListasSemanal_: () => ({}),
+    _calcularFotoSemanal_: () => foto, _fotoAnteriorSemanal_: () => null, _leerCruceSemanal_: () => null,
+    _pdfPrincipalesSemanal_: () => 'los 20', _pdfCambiosLunes_: () => 'cambios'});
+  ctx.probarMailsNuevos();
+  assert.ok(m.mails.every(x => x.para === 'finauto@prueba' && x.asunto.startsWith('[PRUEBA]')));
+  eq(m.mails.map(x => x.op.attachments || []), [[], ['los 20', 'cambios']]);
+  ctx._pdfPrincipalesSemanal_ = () => { throw new Error('HTTP 500'); };
+  eq(ctx._adjuntosLunes_({}, '2026-10-05', foto, null), ['cambios']);
+  assert.match(m.registro[0][3], /HTTP 500/);
 }
 
 // ---- miércoles

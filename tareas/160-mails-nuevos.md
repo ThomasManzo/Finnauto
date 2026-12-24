@@ -27,11 +27,14 @@ la revisa Astra antes del merge.
 - Las semanas anteriores se recalculan desde los Excel guardados con la misma regla de anulaciones.
 - El cambio del lunes compara los 20 de hoy con los 20 de la semana anterior: pueden no ser los mismos.
 - Si la notebook todavía no arma el bloque `nuevo`, el miércoles sale el mail de siempre.
-- Los feriados cuentan como hábiles, igual que en el aviso de siempre.
+- Los feriados no son hábiles (pedido de Thomas del 24/12): ese día no sale el diario, no suman días de atraso y, si
+  el lunes es feriado, el recordatorio pasa al primer día hábil. Los nacionales los calcula el script por la ley 27.399;
+  los puentes turísticos y asuetos van en la propiedad `FERIADOS`. El aviso viejo no cambia.
+- La prueba manda el mail del lunes con sus dos PDF, como el real: los 20 principales y los cambios.
 
 ## Para activar (con el sí de Thomas)
 1. Revisión de Astra, merge y subida a GitHub; `actualizar.ps1` en la notebook.
 2. Pegar en Apps Script `avisos_nuevos.gs` y los cuatro archivos tocados.
-3. Propiedades: `DESTINATARIOS_FALLA`, `AVISO_RESPONSABLE`.
+3. Propiedades: `DESTINATARIOS_FALLA`, `AVISO_RESPONSABLE` y, si hay puentes, `FERIADOS`.
 4. Menú finauto → "Probar los mails nuevos": llegan solo a `DESTINATARIOS_FALLA`.
-5. `AVISOS_NUEVOS` = `diario,lunes,miercoles`. Para volver atrás, vaciarla.
+5. Recién cuando Thomas diga que vio esa prueba: `AVISOS_NUEVOS` = `diario,lunes,miercoles`. Para volver atrás, vaciarla.

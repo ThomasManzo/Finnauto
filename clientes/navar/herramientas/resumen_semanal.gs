@@ -69,18 +69,16 @@ function _mandarResumenSemanal_(ss, ahora) {
     var actual = _calcularFotoSemanal_(_leerListasSemanal_(ss), dia);
     _guardarFotoSemanal_(ss, dia, actual);
     var anterior = _fotoAnteriorSemanal_(ss, dia);
-    // El PDF es un extra: si falla, el mail sale igual y lo dice.
-    var pdf = null, notaPdf = "";
-    try { pdf = _pdfPrincipalesSemanal_(ss, dia); }
-    catch (e) { notaPdf = "No se pudo adjuntar el PDF de la solapa: " + _textoSemanal_(e && e.message || e, 120); }
-    var r;
+    var r, pdf = null, notaPdf = "";
     if (typeof _usaMailNuevo_ === "function" && _usaMailNuevo_("lunes")) {          // avisos_nuevos.gs (tarea 160)
       r = _armarLunesNuevo_(dia, actual, anterior);
-      var adjuntos = pdf ? [pdf] : [];
-      try { adjuntos.push(_pdfCambiosLunes_(dia, actual, anterior)); }
-      catch (e) { _registrar_("resumen_semanal", "", "ERROR", "sin el PDF de cambios: " + _textoSemanal_(e && e.message || e, 200)); }
+      var adjuntos = _adjuntosLunes_(ss, dia, actual, anterior);
+      pdf = adjuntos.length === 2;
       _mandarHtml_(DESTINATARIOS, r.asunto, r, adjuntos);
     } else {
+      // El PDF es un extra: si falla, el mail sale igual y lo dice.
+      try { pdf = _pdfPrincipalesSemanal_(ss, dia); }
+      catch (e) { notaPdf = "No se pudo adjuntar el PDF de la solapa: " + _textoSemanal_(e && e.message || e, 120); }
       r = _armarResumenSemanal_(dia, actual, anterior, notaPdf);
       MailApp.sendEmail(DESTINATARIOS, r.asunto, r.cuerpo, pdf ? {attachments: [pdf]} : {});
     }

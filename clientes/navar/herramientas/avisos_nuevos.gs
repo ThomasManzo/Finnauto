@@ -12,12 +12,14 @@
  *   DESTINATARIOS y DESTINATARIOS_CRUCE  los de siempre (los mails no van en el código: el repo es público).
  *   DESTINATARIOS_FALLA   a quién van los errores técnicos. Si falta, no se le mandan a nadie más.
  *   AVISO_RESPONSABLE     el texto del responsable de lo que falta. Si falta, "a definir".
+ *   FERIADOS              opcional: días que no son hábiles y no salen de la ley (puentes turísticos, asuetos),
+ *                         como 2027-03-22, 2027-12-24. Los feriados nacionales ya los calcula el script.
  *   aviso_racha y aviso_tecnico  las escribe el script: qué falta desde cuándo y qué ya se avisó.
  *
  * QUÉ CAMBIA
- *   Diario: de lunes a viernes y solo si falta algo que el cliente puede resolver. Lo técnico va aparte,
+ *   Diario: los días hábiles y solo si falta algo que el cliente puede resolver. Lo técnico va aparte,
  *     a DESTINATARIOS_FALLA. Sin seguimiento de la tarde. Lo que falta hace 3 días hábiles se avisa una
- *     vez y después solo los lunes.
+ *     vez y después solo los lunes (si el lunes es feriado, el primer día hábil de la semana).
  *   Lunes: un cuadro de cuatro filas con barras y hasta tres nombres. Las altas y bajas van en un PDF.
  *   Miércoles: qué cargar, un semáforo por banco y la comparación con la semana anterior. La lista de
  *     movimientos va en el Excel.
@@ -52,10 +54,12 @@ function probarMailsNuevos() {
   var mails = [_armarDiarioNuevo_(ahora, estado, _propiedadNueva_("AVISO_RESPONSABLE"), [])];
   var ss = SpreadsheetApp.getActiveSpreadsheet(), dia = _diaSemanal_(ahora);
   var actual = _calcularFotoSemanal_(_leerListasSemanal_(ss), dia), anterior = _fotoAnteriorSemanal_(ss, dia);
-  mails.push(_armarLunesNuevo_(dia, actual, anterior));
+  var lunes = _armarLunesNuevo_(dia, actual, anterior);
+  lunes.adjuntos = _adjuntosLunes_(ss, dia, actual, anterior);
+  mails.push(lunes);
   var cruce = _leerCruceSemanal_(null);
   if (cruce && cruce.datos.nuevo) mails.push(_armarMiercolesNuevo_(cruce.datos));
-  mails.forEach(function (m) { _mandarHtml_(para, "[PRUEBA] " + m.asunto, m, []); });
+  mails.forEach(function (m) { _mandarHtml_(para, "[PRUEBA] " + m.asunto, m, m.adjuntos || []); });
 }
 
 function _propiedadNueva_(nombre) {
@@ -74,7 +78,7 @@ function _mandarHtml_(para, asunto, mail, adjuntos) {
 
 function _mandarDiarioNuevo_(ahora) {
   var hoy = _diaAviso_(ahora);
-  if (_diaDeSemana_(hoy) === 0 || _diaDeSemana_(hoy) === 6) return;
+  if (!_esHabil_(hoy)) return;
   var props = PropertiesService.getScriptProperties();
   var datos = _leerDatosAviso_(ahora, NUEVO_BANCOS_CON_BOT), estado = _estadoDiario_(ahora, datos);
   // Lo técnico primero y por separado: un problema con un mail no puede frenar el otro.
@@ -93,12 +97,51 @@ function _mandarDiarioNuevo_(ahora) {
 // Domingo 0 … sábado 6. El día ya viene en hora de Buenos Aires.
 function _diaDeSemana_(dia) { return new Date(dia + "T12:00:00Z").getUTCDay(); }
 
-// Cuántos días hábiles (lunes a viernes) hay después de `desde` y hasta `hasta` inclusive.
+function _sumarDias_(dia, n) {
+  var f = new Date(dia + "T12:00:00Z");
+  f.setUTCDate(f.getUTCDate() + n);
+  return f.toISOString().slice(0, 10);
+}
+
+// Los feriados nacionales de un año, por la ley 27.399: los fijos, los que dependen de Pascua y los cuatro
+// que se corren (martes o miércoles, al lunes anterior; jueves o viernes, al lunes siguiente). Los puentes
+// turísticos los fija el Gobierno cada año: van en la propiedad FERIADOS.
+function _feriadosDelAnio_(anio) {
+  var fijos = ["01-01", "03-24", "04-02", "05-01", "05-25", "06-20", "07-09", "12-08", "12-25"].map(function (d) { return anio + "-" + d; });
+  // Domingo de Pascua (cuenta de Gauss para el calendario gregoriano).
+  var a = anio % 19, b = Math.floor(anio / 100), c = anio % 100, h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+  var l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - c % 4) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  var mes = Math.floor((h + l - 7 * m + 114) / 31), dia = (h + l - 7 * m + 114) % 31 + 1;
+  var pascua = anio + "-" + ("0" + mes).slice(-2) + "-" + ("0" + dia).slice(-2);
+  var moviles = [-48, -47, -2].map(function (n) { return _sumarDias_(pascua, n); });       // carnaval y Viernes Santo
+  var corridos = ["06-17", "08-17", "10-12", "11-20"].map(function (d) {
+    return _sumarDias_(anio + "-" + d, [0, 0, -1, -2, 4, 3, 0][_diaDeSemana_(anio + "-" + d)]);
+  });
+  return fijos.concat(moviles, corridos);
+}
+
+function _esHabil_(dia) {
+  if (_diaDeSemana_(dia) === 0 || _diaDeSemana_(dia) === 6) return false;
+  return _feriadosDelAnio_(Number(dia.slice(0, 4))).indexOf(dia) < 0 && _propiedadNueva_("FERIADOS").indexOf(dia) < 0;
+}
+
+// El último día hábil antes de `dia`. El aviso viejo tiene la suya, sin feriados: no se toca.
+function _habilAnteriorNuevo_(dia) {
+  do { dia = _sumarDias_(dia, -1); } while (!_esHabil_(dia));
+  return dia;
+}
+
+// ¿Es el día del recordatorio semanal? El lunes o, si es feriado, el primer día hábil de la semana.
+function _esPrimerHabil_(dia) {
+  return _esHabil_(dia) && _habilAnteriorNuevo_(dia) < _sumarDias_(dia, 1 - _diaDeSemana_(dia));
+}
+
+// Cuántos días hábiles hay después de `desde` y hasta `hasta` inclusive.
 function _habilesEntre_(desde, hasta) {
-  var f = new Date(desde + "T12:00:00Z"), fin = new Date(hasta + "T12:00:00Z"), n = 0;
-  while (f < fin) {
-    f.setUTCDate(f.getUTCDate() + 1);
-    if (f.getUTCDay() !== 0 && f.getUTCDay() !== 6) n++;
+  var n = 0;
+  while (desde < hasta) {
+    desde = _sumarDias_(desde, 1);
+    if (_esHabil_(desde)) n++;
   }
   return n;
 }
@@ -124,7 +167,7 @@ function _fechaExtractoNuevo_(nombre, tope) {
 //   falta    no llegó y el cliente puede hacer algo: `accion` dice qué.
 //   tecnico  no llegó (o no se pudo comprobar) y lo tiene que mirar finauto: `detalle` va solo a Thomas.
 function _estadoDiario_(ahora, datos) {
-  var errores = datos.errores || {}, hoy = _diaAviso_(ahora), cierre = _habilAnteriorAviso_(hoy);
+  var errores = datos.errores || {}, hoy = _diaAviso_(ahora), cierre = _habilAnteriorNuevo_(hoy);
   var entradas = datos.entradas || [], partes = datos.bancosPartes || {}, fuentes = [];
   function valida(f) { return f instanceof Date && !isNaN(f) && f <= ahora; }
   function deHoy(p) { return p && valida(p.fecha) && _diaAviso_(p.fecha) === hoy; }
@@ -188,7 +231,7 @@ function _estadoDiario_(ahora, datos) {
       return;
     }
     poner(clave, nombre, "falta", {desde: hasta, extracto: true, accion: "bajar el extracto del banco" +
-      (hasta ? " desde el " + _ddmmAviso_(_diaSiguiente_(hasta)) : "") + " y subirlo a la carpeta Bancos › " + clave + " de Drive"});
+      (hasta ? " desde el " + _ddmmAviso_(_sumarDias_(hasta, 1)) : "") + " y subirlo a la carpeta Bancos › " + clave + " de Drive"});
   });
   return {fuentes: fuentes, hoy: hoy, cierre: cierre,
     faltan: fuentes.filter(function (f) { return f.estado === "falta"; }),
@@ -197,26 +240,20 @@ function _estadoDiario_(ahora, datos) {
 
 function _ddmmAviso_(dia) { return dia.slice(8, 10) + "/" + dia.slice(5, 7); }
 
-function _diaSiguiente_(dia) {
-  var f = new Date(dia + "T12:00:00Z");
-  f.setUTCDate(f.getUTCDate() + 1);
-  return f.toISOString().slice(0, 10);
-}
-
 // ¿Se manda hoy? memoria: {clave: {desde, primero, avisado}}. Una fuente que llega sale de la memoria;
 // si vuelve a faltar, o llega un extracto que no alcanza a ponerla al día, empieza de nuevo.
-//   - los lunes se manda siempre que falte algo;
+//   - los lunes (o el primer día hábil de la semana) se manda siempre que falte algo;
 //   - lo que falta hace menos de 3 días hábiles se avisa cada día;
 //   - al tercer día se avisa una vez más, diciendo que pasa a los lunes, y se deja de repetir.
 function _ritmoDiario_(hoy, faltan, memoria) {
   memoria = memoria || {};
-  var nueva = {}, mandar = false, pasan = [], lunes = _diaDeSemana_(hoy) === 1;
+  var nueva = {}, mandar = false, pasan = [], lunes = _esPrimerHabil_(hoy);
   faltan.forEach(function (f) {
     var antes = memoria[f.clave];
     var x = antes && antes.desde === f.desde ? {desde: antes.desde, primero: antes.primero, avisado: antes.avisado}
                                              : {desde: f.desde, primero: hoy, avisado: false};
     // Un extracto falta desde el día siguiente al último que llegó; lo demás, desde que se vio.
-    var dias = f.extracto && f.desde ? _habilesEntre_(f.desde, _habilAnteriorAviso_(hoy)) : _habilesEntre_(x.primero, hoy) + 1;
+    var dias = f.extracto && f.desde ? _habilesEntre_(f.desde, _habilAnteriorNuevo_(hoy)) : _habilesEntre_(x.primero, hoy) + 1;
     if (dias < NUEVO_DIAS_REPETIDO) mandar = true;
     else if (!x.avisado) { mandar = true; x.avisado = true; pasan.push(f.nombre); }
     nueva[f.clave] = x;
@@ -295,7 +332,7 @@ function _mandarTecnico_(ahora, estado, alertas, props) {
   // Las horas cambian en cada corrida: sin sacarlas, el mismo problema parecería nuevo todos los días.
   var huellas = lista.map(function (t) { return t.replace(/\d{1,2}\/\d{2}( \d{2}:\d{2})?|\d{1,2}:\d{2}/g, "").slice(0, 120); });
   var hayNuevo = huellas.some(function (h) { return antes.indexOf(h) < 0; });
-  if (lista.length && (hayNuevo || _diaDeSemana_(hoy) === 1)) {
+  if (lista.length && (hayNuevo || _esPrimerHabil_(hoy))) {
     var para = _propiedadNueva_("DESTINATARIOS_FALLA");
     if (!para) throw new Error("Falta la propiedad DESTINATARIOS_FALLA; hay " + lista.length + " aviso(s) técnico(s) sin mandar.");
     MailApp.sendEmail(para, "NAVAR " + _ddmmAviso_(hoy) + " · técnico · " + _plural_(lista.length, "cosa", "cosas") + " para mirar",
@@ -399,6 +436,17 @@ function _htmlCambiosLunes_(dia, actual, anterior) {
         "<b>Cambió su vencido</b>" + lista(cambios.map(function (x) { return x.f.nombre + ": " + _difSemanal_(x.d) + ", ahora " + vencido(x.f); })) +
         "<b>Sin pagos registrados en Tango</b>" + lista(ahora.filter(function (f) { return !f.ultimo; }).map(saldo));
     }).join("") + "</body></html>";
+}
+
+// Los dos PDF del lunes: la solapa Principales 20 y los cambios. Son un extra: si uno falla, el mail sale igual
+// y queda anotado en Registro.
+function _adjuntosLunes_(ss, dia, actual, anterior) {
+  var adjuntos = [];
+  [function () { return _pdfPrincipalesSemanal_(ss, dia); }, function () { return _pdfCambiosLunes_(dia, actual, anterior); }].forEach(function (armar) {
+    try { adjuntos.push(armar()); }
+    catch (e) { _registrar_("resumen_semanal", "", "ERROR", "sin un PDF: " + _textoSemanal_(e && e.message || e, 200)); }
+  });
+  return adjuntos;
 }
 
 function _pdfCambiosLunes_(dia, actual, anterior) {
