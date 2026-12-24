@@ -80,6 +80,7 @@ function _quePasaAhoraAviso_(ahora, hasta, freno) {
 
 // Manda exactamente el texto que también permite revisar el botón de prueba.
 function avisoDiario() {
+  if (typeof _usaMailNuevo_ === "function" && _usaMailNuevo_("diario")) { _mandarDiarioNuevo_(new Date()); return; }   // avisos_nuevos.gs (tarea 160)
   if (!DESTINATARIOS) throw new Error("Falta la propiedad DESTINATARIOS en Configuración del proyecto; no se mandó el aviso.");
   var ahora = new Date(), aviso = _armarAviso_(ahora);
   MailApp.sendEmail(DESTINATARIOS, aviso.asunto, aviso.cuerpo);
@@ -124,6 +125,7 @@ function _borrarDisparadoresAviso_() {
 // Lo que se sube a mano (extractos de bancos sin bot) no entra: eso no se arregla solo.
 // Lo que faltaba a la mañana y lo último avisado se guardan en las propiedades del script.
 function avisoSeguimiento() {
+  if (typeof _usaMailNuevo_ === "function" && _usaMailNuevo_("diario")) return;   // el mail nuevo no tiene seguimiento de la tarde (tarea 160)
   var ahora = new Date(), props = PropertiesService.getScriptProperties(), hoy = _diaAviso_(ahora);
   var seg = _seguimientoAviso_(ahora, _armarAviso_(ahora),
     _leerJsonAviso_(props, "aviso_manana_" + hoy), _leerJsonAviso_(props, "aviso_ultimo_" + hoy));
@@ -323,7 +325,8 @@ function _archivosAviso_(carpeta, ruta, tipo, recursivo) {
 }
 
 // Lee cada parte por separado: si una falla, las demás igual llegan al mail.
-function _leerDatosAviso_(ahora) {
+// bancosConBot (opcional): qué bancos dejan parte propio; sin él, los de FUENTES_AUTOMATICAS.
+function _leerDatosAviso_(ahora, bancosConBot) {
   ahora = ahora || new Date();
   var datos = {entradas: [], publicados: [], retenidos: [], registro: [], log: [], ilegibles: [],
     ultimaPasada: null, tangoParte: null, galiciaParte: null, extracto: null, saldos: [], errores: {}};
@@ -389,7 +392,7 @@ function _leerDatosAviso_(ahora) {
     datos.tangoParte = _parteTangoAviso_(archivo.getBlob().getDataAsString("UTF-8"));
   });
   datos.bancosPartes = {};
-  FUENTES_AUTOMATICAS.filter(function (banco) {
+  (bancosConBot || FUENTES_AUTOMATICAS).filter(function (banco) {
     return ["tango", "cajas"].indexOf(banco) < 0;
   }).forEach(function (banco) {
     var etiqueta = banco.charAt(0).toUpperCase() + banco.slice(1);

@@ -1,0 +1,37 @@
+# 160 — Los tres mails automáticos, versión nueva
+
+**Pedido de Thomas (24/12/2026).** Los mails de siempre eran largos, repetían lo mismo y mezclaban problemas
+técnicos con lo que tiene que hacer el cliente. Lo nuevo queda detrás de un interruptor y **no se activa para
+el cliente hasta que Thomas diga que sí**. Lo viejo no se borra. La hizo Claude (Codex sin cupo hasta el 26/12);
+la revisa Astra antes del merge.
+
+## Qué cambia
+- **Los tres**: arriba una línea con qué hacer; asunto con el resultado; HTML simple para Gmail en el celular.
+- **Diario**: lunes a viernes y solo si falta algo que el cliente puede resolver. Fila de fuentes con punto verde o
+  rojo y, por faltante, qué hacer, desde cuándo y el responsable. Si falta lo mismo 3 días hábiles se avisa una
+  vez y después solo los lunes. Sin seguimiento de la tarde. Lo técnico va solo a `DESTINATARIOS_FALLA`.
+- **Lunes**: cuadro de cuatro filas (total, vencido, cambio) con barras y hasta tres nombres. Altas y bajas, en PDF.
+- **Miércoles**: sin anulaciones que se cancelan ni errores ya contestados; semáforo por banco (verde hasta 3 días
+  sin extracto, amarillo hasta 14, rojo más); semana contra semana y barras. Los movimientos van en el Excel.
+
+## Archivos
+- `clientes/navar/herramientas/avisos_nuevos.gs` (nuevo): el interruptor, los tres mails y las piezas del HTML.
+- `aviso_diario.gs`, `resumen_semanal.gs`, `cruce_semanal.gs`, `importar_cashflow.gs`: solo la conexión.
+- `lector/cruce_mail.py` (nuevo) y `lector/cruce_semanal.py`: bloque `nuevo` del .json y Excel "- detalle".
+- Pruebas: `lector/pruebas/probar_avisos_nuevos.cjs` y `lector/pruebas/test_cruce_mail.py`.
+
+## Decisiones
+- El nombre del responsable va en la propiedad `AVISO_RESPONSABLE`: el repo es público.
+- "Extracto hasta" no es el último movimiento: vale también el saldo leído en pantalla y la fecha del nombre
+  del archivo. Una cuenta quieta no está atrasada.
+- Las semanas anteriores se recalculan desde los Excel guardados con la misma regla de anulaciones.
+- El cambio del lunes compara los 20 de hoy con los 20 de la semana anterior: pueden no ser los mismos.
+- Si la notebook todavía no arma el bloque `nuevo`, el miércoles sale el mail de siempre.
+- Los feriados cuentan como hábiles, igual que en el aviso de siempre.
+
+## Para activar (con el sí de Thomas)
+1. Revisión de Astra, merge y subida a GitHub; `actualizar.ps1` en la notebook.
+2. Pegar en Apps Script `avisos_nuevos.gs` y los cuatro archivos tocados.
+3. Propiedades: `DESTINATARIOS_FALLA`, `AVISO_RESPONSABLE`.
+4. Menú finauto → "Probar los mails nuevos": llegan solo a `DESTINATARIOS_FALLA`.
+5. `AVISOS_NUEVOS` = `diario,lunes,miercoles`. Para volver atrás, vaciarla.

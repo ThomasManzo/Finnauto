@@ -73,8 +73,17 @@ function _mandarResumenSemanal_(ss, ahora) {
     var pdf = null, notaPdf = "";
     try { pdf = _pdfPrincipalesSemanal_(ss, dia); }
     catch (e) { notaPdf = "No se pudo adjuntar el PDF de la solapa: " + _textoSemanal_(e && e.message || e, 120); }
-    var r = _armarResumenSemanal_(dia, actual, anterior, notaPdf);
-    MailApp.sendEmail(DESTINATARIOS, r.asunto, r.cuerpo, pdf ? {attachments: [pdf]} : {});
+    var r;
+    if (typeof _usaMailNuevo_ === "function" && _usaMailNuevo_("lunes")) {          // avisos_nuevos.gs (tarea 160)
+      r = _armarLunesNuevo_(dia, actual, anterior);
+      var adjuntos = pdf ? [pdf] : [];
+      try { adjuntos.push(_pdfCambiosLunes_(dia, actual, anterior)); }
+      catch (e) { _registrar_("resumen_semanal", "", "ERROR", "sin el PDF de cambios: " + _textoSemanal_(e && e.message || e, 200)); }
+      _mandarHtml_(DESTINATARIOS, r.asunto, r, adjuntos);
+    } else {
+      r = _armarResumenSemanal_(dia, actual, anterior, notaPdf);
+      MailApp.sendEmail(DESTINATARIOS, r.asunto, r.cuerpo, pdf ? {attachments: [pdf]} : {});
+    }
     _registrar_("resumen_semanal", "", "ok", "mandado; foto del " + _ddmmSemanal_(dia) +
       (anterior ? " comparada con la del " + _ddmmSemanal_(anterior.dia) : " (primera foto)") + (pdf ? "" : "; sin PDF"));
     return r;

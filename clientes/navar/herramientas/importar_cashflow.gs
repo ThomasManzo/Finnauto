@@ -154,6 +154,7 @@ function onOpen() {
     .addItem("Ver el cruce semanal (sin mandar)", "cruceSemanalPrueba")       // cruce_semanal.gs
     .addItem("Instalar cruce semanal (miércoles 09:30)", "instalarCruceSemanal")
     .addItem("Quitar cruce semanal", "quitarCruceSemanal")
+    .addItem("Probar los mails nuevos (solo a finauto)", "probarMailsNuevos")   // avisos_nuevos.gs (tarea 160)
     .addSeparator()
     .addItem("Armar solapa Cash (Cash, Semanal, Mensual)", "armarCash")
     .addItem("Armar solapa Cash histórico", "armarCashHistorico")
