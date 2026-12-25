@@ -35,7 +35,7 @@ class ListaAdministracion(unittest.TestCase):
         ws.append(["Cód. proveedor", "Razón social", "Fecha de emisión", "Fecha de vencimiento",
                    "Total al vencimiento", "Total pendiente", "Nro. comprobante"])
         for cod, nro, emision, venc, total, pendiente in [
-            ("R", "1", "2028-01-01", "2028-02-01", 120, 100),
+            ("R", "1", "2025-01-01", "2025-02-01", 120, 100),  # deuda vieja: antes de la fecha del catálogo
             ("R", "2", "2030-01-31", "2030-02-05", 200, 200),
             ("N", "3", "2030-01-30", "2030-02-05", 500, 500),
             ("X", "4", "2030-01-31", "2030-02-05", 400, 400),
