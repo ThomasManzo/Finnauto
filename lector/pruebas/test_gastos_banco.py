@@ -55,3 +55,8 @@ def test_en_palabras():
     frases, revisar = G.en_palabras(G.comparar(d, dt.date(2026, 12, 16), {"Uno 123": FIN, "BBVA 9": FIN}), lambda c: "$ %d" % (c // 100))
     assert frases == ["Noviembre: cargados en Tango y coinciden: BBVA; Uno: en Tango faltan $ 30000.", "Diciembre: van $ 9000, se cargan juntos a principio de enero."]
     assert revisar == ["Uno"]
+
+
+def test_sin_ninguna_carga_en_tango_no_esta_cargado():
+    d = [gasto("Uno 123", NOV, 3000)]                 # menos que la tolerancia, pero en Tango no hay nada
+    assert estados(d)[("Uno", "2026-11")] == ("falta", 3000.0)

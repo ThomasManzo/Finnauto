@@ -34,16 +34,53 @@ import subprocess
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 BASE_REPO = os.path.abspath(os.path.join(AQUI, "..", "..", ".."))
+if BASE_REPO not in sys.path:
+    sys.path.insert(0, BASE_REPO)
 TRABAJO = os.path.join(BASE_REPO, "clientes", "navar", ".run", "tablero")
 TAMANO_MINIMO = 100 * 1024        # un tablero de verdad pesa cientos de KB; uno roto, casi nada
+LIMITE_EXTRAS = 12 * 60          # segundos: menos de la mitad de lo que el vigilante espera por el tablero
 
 
-def _correr(cmd):
-    r = subprocess.run(cmd, cwd=BASE_REPO, capture_output=True, text=True, encoding="utf-8", errors="replace")
+def _correr(cmd, entorno=None):
+    r = subprocess.run(cmd, cwd=BASE_REPO, env=dict(os.environ, **(entorno or {})), capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         ultima = (r.stderr.strip().splitlines() or r.stdout.strip().splitlines() or ["sin detalle"])[-1]
         raise RuntimeError("%s falló: %s" % (os.path.basename(cmd[1]), ultima[:300]))
     return r.stdout
+
+
+def agregar_extras(contrato, drive, hoy, trabajo):
+    """Días reales de cobro y fecha de cada extracto (tarea 165). Si algo falla o tarda, avisa y el tablero sale igual.
+
+    Corre como un programa aparte para poder cortarlo: el vigilante mata todo a los 30 minutos y nos quedaríamos sin
+    tablero. Las fotos de Tango ya leídas quedan en .run/fotos: si se corta, la próxima pasada sigue desde ahí.
+    """
+    import io
+    import json
+    try:
+        r = subprocess.run([sys.executable, os.path.join(BASE_REPO, "lector", "extras_tablero.py"), "--contrato", contrato, "--drive", drive,
+                            "--hoy", hoy.isoformat(), "--trabajo", trabajo, "--cache", os.path.join(os.path.dirname(TRABAJO), "fotos")],
+                           cwd=BASE_REPO, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=LIMITE_EXTRAS,
+                           env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+        if r.returncode == 0:
+            print(r.stdout.strip())
+            return
+        aviso = (r.stderr.strip().splitlines() or ["sin detalle"])[-1][:300]
+    except subprocess.TimeoutExpired:
+        aviso = "los días de cobro tardaron más de %d minutos; se siguen calculando en la próxima pasada" % (LIMITE_EXTRAS // 60)
+    except OSError as e:
+        aviso = str(e)
+    print("aviso: %s" % aviso)
+    try:                                  # sin el dato de hoy se usa el último guardado, si es de estos días
+        from lector import extras_tablero
+        with io.open(contrato, encoding="utf-8") as f:
+            c = json.load(f)
+        extras_tablero.usar_guardada(c, hoy, trabajo)
+        with io.open(contrato + ".parte", "w", encoding="utf-8") as f:
+            json.dump(c, f, ensure_ascii=False)
+        os.replace(contrato + ".parte", contrato)
+    except Exception as e:
+        print("aviso: %s" % e)
 
 
 def armar(archivo, destino, hoy, trabajo=TRABAJO):
@@ -57,8 +94,11 @@ def armar(archivo, destino, hoy, trabajo=TRABAJO):
         shutil.rmtree(salidas)
     _correr([sys.executable, os.path.join(BASE_REPO, "lector", "cash_limpio.py"), "--archivo", archivo,
              "--cliente", "navar", "--hoy", hoy.isoformat(), "--salida", contrato])
+    agregar_extras(contrato, os.path.dirname(os.path.abspath(destino)), hoy, trabajo)
     _correr([sys.executable, os.path.join(BASE_REPO, "finauto.py"), "--contrato", contrato,
-             "--cliente", "navar", "--salidas", salidas, "--sin-memoria"])
+             "--cliente", "navar", "--salidas", salidas, "--sin-memoria"],
+            # Una proyección por día (tarea 161). En Drive y no en la notebook: si se cambia la máquina, la historia queda.
+            {"FINAUTO_PROYECCIONES": os.path.join(destino, "fuente", "proyecciones")})
     nuevo = os.path.join(salidas, "finauto.html")
     if not os.path.isfile(nuevo) or os.path.getsize(nuevo) < TAMANO_MINIMO:
         raise RuntimeError("el tablero nuevo salió vacío o incompleto; queda el anterior")

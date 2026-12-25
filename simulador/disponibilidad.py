@@ -134,7 +134,7 @@ def cobros(contrato, hoy, hasta, unidad=None):
 
     lineas = [(k, v, True) for k, v in sorted(seguro.items(), key=lambda kv: -kv[1])]
     if drog_futuro:
-        lineas.append(("Cobranza a droguerias", drog_futuro, True))
+        lineas.append(("Cobranza de clientes", drog_futuro, True))
     if cartera:
         lineas.append(("Cheques en cartera", cartera, False))
     return lineas, drog_vencido
@@ -271,7 +271,7 @@ def puente(contrato, dias=45, unidad=None, minima=0.0, hoy=None,
            con_droguerias=VENCIDO, con_intercompany=False):
     hoy = hoy or hoy_de(contrato)
     hasta = (datetime.date(*map(int, hoy.split("-")))
-             + datetime.timedelta(days=dias)).isoformat()
+             + datetime.timedelta(days=dias - 1)).isoformat()   # hoy es el día 1, como en la proyección
 
     caja = float(contrato.get("caja_hoy") or 0)
     sin_efectivo = 0.0

@@ -12,8 +12,8 @@ PARA QUÉ
 
 LAS REGLAS
     1. ANULACIONES: dos movimientos sin par de la misma cuenta, por el mismo importe con signo
-       contrario, a 5 días o menos, donde uno dice que es una anulación o una reversa. No hay que
-       cargarlos. No se esconden: van a una solapa propia del Excel.
+       contrario, a 5 días o menos, donde uno dice que es una anulación o una reversa y comparten el
+       CUIT o algo del texto. Sin esa evidencia queda en la lista para cargar. No hay que cargarlos. No se esconden: van a una solapa propia del Excel.
     2. ERRORES YA CONTESTADOS: los comprobantes anotados en Cruce/errores_contestados.json (en Drive,
        porque son datos del cliente) no se vuelven a avisar. Formato:
          [{"comprobante": "0000000000123/0", "nota": "contestado el dd/mm"}]
@@ -40,6 +40,9 @@ from lector import cruce as cz
 from lector import gastos_banco
 
 ANULA = re.compile(r"\b(ANUL|REVERS|CONTRAAS)")
+# Palabras que aparecen en cualquier movimiento: compartirlas no prueba que sean la misma operación.
+COMUNES = {"DEBITO", "CREDITO", "DEB", "CRED", "TRANSFERENCIA", "TRANSF", "TRF", "INMED", "PROVEED", "PROVEEDORES", "PAGO", "PAGOS", "COBRO",
+           "CUENTA", "CTA", "CUOTA", "BCO", "BANCO", "CBU", "CUIT", "DEL", "LOS", "LAS", "POR", "CON", "SRL", "AUT", "AUTOMATICO"}
 DIAS_ANULACION = 5
 SEMANAS = 6                 # cuántas barras muestra el mail, contando esta semana
 CONTESTADOS = "errores_contestados.json"
@@ -52,6 +55,24 @@ def nombre_corto(cuenta):
     return "%s ··%s" % (banco, digitos[-4:]) if digitos else banco
 
 
+def _pistas(texto):
+    """Lo que distingue a una operación: nombres, números largos y "CUOTA 7"."""
+    t = cz._norm(texto)
+    palabras = {p for p in re.findall(r"[A-ZÑ]{3,}|\d{5,}", t) if p not in COMUNES and not ANULA.match(p)}
+    return palabras | {"CUOTA %d" % int(n) for n in re.findall(r"CUOTA\D{0,3}(\d+)", t)}
+
+
+def _misma_operacion(a, b):
+    """¿Hay evidencia de que uno anula al otro, además del importe? El mismo CUIT o algo en común en el texto."""
+    if a.get("cuit") and b.get("cuit"):
+        return a["cuit"] == b["cuit"]
+    pa, pb = _pistas(a["texto"]), _pistas(b["texto"])
+    cuotas = lambda p: {x for x in p if x.startswith("CUOTA ")}
+    if cuotas(pa) and cuotas(pb) and cuotas(pa) != cuotas(pb):
+        return False
+    return bool(pa & pb)
+
+
 def anulaciones(movimientos):
     """Posiciones de los movimientos que se cancelan de a dos. Cada uno: {cuenta, fecha, c, texto}."""
     usados = set()
@@ -59,7 +80,7 @@ def anulaciones(movimientos):
         if i in usados or not ANULA.search(cz._norm(a["texto"])):
             continue
         pares = [j for j, o in enumerate(movimientos) if j != i and j not in usados
-                 and o["cuenta"] == a["cuenta"] and o["c"] == -a["c"]
+                 and o["cuenta"] == a["cuenta"] and o["c"] == -a["c"] and _misma_operacion(a, o)
                  and abs((o["fecha"] - a["fecha"]).days) <= DIAS_ANULACION]
         if pares:
             # la anulación da vuelta algo que pasó antes: primero se busca para atrás
@@ -107,20 +128,24 @@ def errores_nuevos(informes, contestados, nombre_banco, plata):
 
 def _fecha_del_nombre(nombre, tope):
     """La última fecha que dice el nombre de un extracto, sin pasar de `tope`. None si no dice."""
-    m = re.search(r"(\d{4})-(\d{2})-(\d{2})", nombre)
-    if m:
-        partes = [(int(m.group(1)), int(m.group(2)), int(m.group(3)))]
+    iso = re.findall(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)", nombre)
+    if iso:
+        anios, mes, dia = [int(iso[-1][0])], int(iso[-1][1]), int(iso[-1][2])
     else:
-        partes = [(tope.year, int(mes), int(dia))
-                  for dia, mes in re.findall(r"(?<!\d)(\d{1,2})[.-](\d{1,2})(?!\d)", nombre)][-1:]
-    for anio, mes, dia in partes:
-        for a in (anio, anio - 1):          # "28.12" visto en enero es del año pasado
-            try:
-                f = datetime.date(a, mes, dia)
-            except ValueError:
-                return None
-            if f <= tope:
-                return f
+        # "16.12", "16.12.26" o "16-12-2026". En "16.12.1" el 1 es el número de archivo, no un año.
+        sueltas = re.findall(r"(?<!\d)(\d{1,2})[.-](\d{1,2})(?:[.-](20\d{2}|[2-9]\d)(?!\d))?(?!\d)", nombre)
+        if not sueltas:
+            return None
+        dia, mes, anio = int(sueltas[-1][0]), int(sueltas[-1][1]), sueltas[-1][2]
+        # Si dice el año, es ese. Si no, "28.12" visto en enero es del año pasado.
+        anios = [int(anio) % 100 + 2000] if anio else [tope.year, tope.year - 1]
+    for a in anios:
+        try:
+            f = datetime.date(a, mes, dia)
+        except ValueError:
+            return None
+        if f <= tope:
+            return f
     return None
 
 
@@ -129,28 +154,31 @@ def cobertura(drive, sheet, cuentas, ultimo_movimiento, hoy):
     hasta = {c: ultimo_movimiento.get(c) for c in cuentas}
     numero = {c: re.sub(r"\D", "", c.partition(" ")[2]) for c in cuentas}
 
-    def subir(num, fecha):
+    limpio = lambda x: " ".join(cz._norm(x).replace("_", " ").split())
+
+    def subir(num, fecha, banco=None):
         num = re.sub(r"\D", "", str(num or ""))
-        for c in cuentas:
-            if num and numero[c] == num and fecha <= hoy and (hasta[c] is None or fecha > hasta[c]):
-                hasta[c] = fecha
+        suyas = [c for c in cuentas if num and numero[c] == num and (banco is None or limpio(c).startswith(limpio(banco)))]
+        # El mismo número en dos bancos y sin saber de cuál es: no se le pone la fecha a ninguna.
+        if len(suyas) == 1 and fecha <= hoy and (hasta[suyas[0]] is None or fecha > hasta[suyas[0]]):
+            hasta[suyas[0]] = fecha
 
     wb = openpyxl.load_workbook(sheet, read_only=True, data_only=True)
     if "Saldos Bancarios" in wb.sheetnames:
         filas = wb["Saldos Bancarios"].iter_rows(values_only=True)
         enc = [str(x or "").strip() for x in next(filas, ())]
         if "Fecha" in enc and "Cuenta / Nro" in enc:
-            i, j = enc.index("Fecha"), enc.index("Cuenta / Nro")
+            i, j, k = enc.index("Fecha"), enc.index("Cuenta / Nro"), enc.index("Banco") if "Banco" in enc else None
             for r in filas:
                 f = cz._fecha(r[i])
                 if f:
-                    subir(r[j], f)
+                    subir(r[j], f, r[k] if k is not None else None)
     wb.close()
     # El resumen del lector dice qué cuenta trae cada archivo: "- `archivo` · cuenta 123 · ..."
     resumen = sheet.replace("para_pegar_bancos_", "resumen_bancos_").replace(".xlsx", ".md")
     if os.path.isfile(resumen):
         with io.open(resumen, encoding="utf-8") as f:
-            for m in re.finditer(r"^- `([^`]+)` · cuenta (\S+) · ", f.read(), re.M):
+            for m in re.finditer(r"^- `([^`]+)` · cuenta (.+?) · ", f.read(), re.M):
                 fecha = _fecha_del_nombre(os.path.splitext(m.group(1))[0], hoy)
                 if fecha:
                     subir(m.group(2), fecha)
@@ -212,7 +240,10 @@ def armar(d, drive, carpeta, meses, nombre_banco, plata):
     actual = _semana(d["hoy"], falta, meses)
     # Los gastos no se cuentan por renglón: se cargan juntos una vez por mes (lector/gastos_banco.py).
     gastos, revisar = gastos_banco.en_palabras(gastos_banco.comparar(d["detalle"], d["hoy"], hasta), plata)
-    excel = dict(d, falta=falta, anuladas=anuladas, errores=[{"texto": t} for t in errores],
+    # El Excel dice hasta dónde llega cada extracto igual que el mail, no la fecha del último movimiento.
+    hojas = [dict(b, extracto_hasta=hasta[c].isoformat() if hasta[c] else None, dias_sin_extracto=(d["hoy"] - hasta[c]).days if hasta[c] else None)
+             for b, c in zip(d["bancos"], d["cuentas"])]
+    excel = dict(d, bancos=hojas, falta=falta, anuladas=anuladas, errores=[{"texto": t} for t in errores],
                  detalle=[x for x in d["detalle"] if x.get("id") not in fuera])
     return excel, {"bancos": bancos, "semanas": semanas_anteriores(carpeta, d["hoy"]) + [actual],
                    "errores": errores, "anuladas": len(anuladas), "gastos": gastos, "gastos_revisar": revisar}

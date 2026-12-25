@@ -19,13 +19,20 @@ class Reglas(unittest.TestCase):
         self.assertEqual(cm.nombre_corto("Banco Uno".replace(" ", "") + " 001-234567/8"), "BancoUno ··5678")
 
     def test_anulaciones(self):
-        m = [mov(10, -500, "TRANSF"), mov(11, 500, "Anulacion de transferencia"),    # se cancelan
+        m = [mov(10, -500, "TRANSF UNO"), mov(11, 500, "Anulacion de transf UNO"),       # se cancelan
              mov(12, -700, "PAGO"), mov(12, 700, "COBRO"),                            # nadie dice que sea anulación
              mov(1, -900, "PAGO"), mov(20, 900, "REVERSA"),                           # muy lejos
              mov(15, -300, "PAGO", "X 2"), mov(15, 300, "ANUL PAGO", "X 1")]          # otra cuenta
         self.assertEqual(cm.anulaciones(m), {0, 1})
+        # mismo importe, pero nada dice que sea la misma operación: queda para cargar
+        self.assertEqual(cm.anulaciones([mov(10, -500, "TRANSF UNO"), mov(11, 500, "Anulacion de transf DOS")]), set())
+        self.assertEqual(cm.anulaciones([mov(10, -500, "DEBITO CUOTA 6"), mov(11, 500, "ANUL DEBITO CUOTA 7")]), set())
+        self.assertEqual(cm.anulaciones([mov(10, -500, "PRESTAMO 123 CUOTA 7"), mov(11, 500, "ANUL DEBITO CUOTA 7")]), {0, 1})
+        con = lambda cuit, *x: dict(mov(*x), cuit=cuit)
+        self.assertEqual(cm.anulaciones([con("1", 10, -500, "PAGO UNO"), con("2", 11, 500, "ANUL PAGO UNO")]), set())
+        self.assertEqual(len(cm.anulaciones([con("1", 10, -500, "PAGO"), con("1", 11, 500, "REVERSA")])), 2)
         # tres débitos iguales y dos anulaciones: queda uno para cargar
-        m = [mov(10, -5), mov(10, -5), mov(10, -5), mov(10, 5, "ANULACION"), mov(10, 5, "ANULACION")]
+        m = [mov(10, -5, "LUZ")] * 3 + [mov(10, 5, "ANULACION LUZ")] * 2
         self.assertEqual(len(cm.anulaciones(m)), 4)
 
     def test_errores_contestados_y_cancelados(self):
@@ -47,6 +54,10 @@ class Reglas(unittest.TestCase):
         hoy = dt.date(2027, 1, 4)
         self.assertEqual(cm._fecha_del_nombre("Banco 28.12.1", hoy), dt.date(2026, 12, 28))
         self.assertEqual(cm._fecha_del_nombre("Movimientos 2027-01-03", hoy), dt.date(2027, 1, 3))
+        self.assertEqual(cm._fecha_del_nombre("Banco 28.12.25", hoy), dt.date(2025, 12, 28))        # dice el año
+        self.assertEqual(cm._fecha_del_nombre("Estado 30-11 AL 12-12-2026", hoy), dt.date(2026, 12, 12))
+        self.assertEqual(cm._fecha_del_nombre("Del 2026-12-01 al 2026-12-16", hoy), dt.date(2026, 12, 16))
+        self.assertIsNone(cm._fecha_del_nombre("Banco 28.12.27", hoy))                              # futuro: no es del año anterior
         self.assertIsNone(cm._fecha_del_nombre("Banco 31.02", hoy))
         self.assertIsNone(cm._fecha_del_nombre("Resumen", hoy))
 
@@ -58,8 +69,10 @@ class Reglas(unittest.TestCase):
             wb.active.append(["Fecha", "Banco", "Cuenta / Nro"])
             wb.active.append([D(2026, 10, 6), "UNO", "11-1"])
             wb.save(sheet)
-            Path(t, "resumen_bancos_2026-10-07.md").write_text("- `Dos 30.09.xlsx` · cuenta 22/2 · 3 movimientos\n", encoding="utf-8")
+            Path(t, "resumen_bancos_2026-10-07.md").write_text("- `Dos 30.09.xlsx` · cuenta 22 / 2 · 3 movimientos\n- `X 05.10.xlsx` · cuenta 444 · 1 movimientos\n", encoding="utf-8")
             hasta = cm.cobertura(t, sheet, ["UNO 111", "DOS 222", "TRES 333"], {"UNO 111": dt.date(2026, 9, 1)}, dt.date(2026, 10, 7))
+            igual = cm.cobertura(t, sheet, ["CUATRO 444", "CINCO 444", "SEIS 111"], {}, dt.date(2026, 10, 7))
+            self.assertEqual(set(igual.values()), {None})            # número repetido, o de otro banco: no se adivina
             self.assertEqual(hasta, {"UNO 111": dt.date(2026, 10, 6), "DOS 222": dt.date(2026, 9, 30), "TRES 333": None})
 
 

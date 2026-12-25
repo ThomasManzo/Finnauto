@@ -78,6 +78,8 @@ def comparar(detalle, hoy, hasta):
             estado = "pendiente"
         elif llega[b] is None or (fin - llega[b]).days > 3:
             estado = "sin extracto"
+        elif not lineas[k] and dif > 0:
+            estado = "falta"              # por chico que sea: si en Tango no hay ninguna carga, no está cargado
         elif abs(dif) <= max(MINIMO, TOLERANCIA * banco):
             estado = "cargado"
         else:

@@ -380,7 +380,7 @@
     "tiene_refi": false,
     "nota_ritmo": "Una cobranza grande de un cliente y treinta dias de despachos parejos no es lo mismo, aunque sumen igual.",
     "nota_a_cobrar": "Las facturas a clientes son cuentas a cobrar: plata ya vendida y no cobrada. Recien es caja el dia que se acredita (o el dia de cobro del cheque, si pagan con cheque).",
-    "no_sabe_cobranza": "<b>Cuánto y cuándo entra la cobranza proyectada por kg.</b> Es el 67% de los ingresos previstos y es una estimacion: hasta que no haya historial de cobros reales por cliente, es el numero menos firme del tablero.",
+    "nota_cajas_juntas": "Las cajas en efectivo de las dos empresas se manejan como una sola: cada una por separado no muestra cuánto efectivo hay.",
     "comprobante": "factura"
   },
   "tango": {

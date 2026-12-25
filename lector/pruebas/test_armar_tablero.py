@@ -35,7 +35,7 @@ class ArmarTablero(unittest.TestCase):
 
     def correr_falso(self, html):
         """Reemplaza los dos programas de siempre: el segundo deja `html` como tablero."""
-        def falso(cmd):
+        def falso(cmd, entorno=None):
             if cmd[1].endswith("finauto.py"):
                 salidas = cmd[cmd.index("--salidas") + 1]
                 os.makedirs(salidas, exist_ok=True)

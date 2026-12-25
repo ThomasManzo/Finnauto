@@ -653,26 +653,26 @@ function _armarPeriodica_(ss, nombre, periodo) {
 
   // ---- descubierto: acordado · usado · disponible. Con extracto, banco por banco (un banco
   //      excedido no se compensa con otro en positivo); hacia adelante, sobre el total.
-  var rB = function (c) { return L(c) + primeraBanco + ":" + L(c) + ultimoBanco; };
   var rA = _colLetra_(colAcuerdo) + primeraBanco + ":" + _colLetra_(colAcuerdo) + ultimoBanco;
+  // Las cajas en efectivo no tienen descubierto (tarea 165): no cuentan como usado y van sumadas entre ellas,
+  // porque una paga gastos de la otra. Antes una caja en negativo figuraba como deuda con el banco.
   h.getRange(fila, 1).setValue("Descubierto acordado con los bancos");
   for (var c7 = 0; c7 < nCols; c7++) h.getRange(fila, 2 + c7).setFormula("=SUM(" + rA + ")");
   var filaAcordado = fila++;
   h.getRange(fila, 1).setValue("Descubierto usado (saldos en negativo)");
   // "real" acá = la columna termina antes del último extracto (banco por banco); si no, sobre el cierre estimado
   var esReal = function (c) { return F(c) + "-1<=$B$3"; };
-  for (var c8 = 0; c8 < nCols; c8++) h.getRange(fila, 2 + c8).setFormula("=IF(" + esReal(c8) + ",SUMPRODUCT((" + rB(c8) + "<0)*(-" + rB(c8) + ")),MAX(0,-" + L(c8) + filaCierre + "))");
+  for (var c8 = 0; c8 < nCols; c8++) h.getRange(fila, 2 + c8).setFormula("=IF(" + esReal(c8) + "," + _fxDescubiertoUsado_(bancos, L(c8), primeraBanco) + ",MAX(0,-" + L(c8) + filaCierre + "))");
   var filaUsado = fila++;
   h.getRange(fila, 1).setValue("Descubierto disponible (acordado − usado, banco por banco)").setFontWeight("bold");
   for (var c9 = 0; c9 < nCols; c9++) {
-    var porBanco = "(" + rA + "+(" + rB(c9) + "<0)*" + rB(c9) + ")";
-    h.getRange(fila, 2 + c9).setFormula("=IF(" + esReal(c9) + ",SUMPRODUCT((" + porBanco + ">0)*" + porBanco + "),MAX(0," + L(c9) + filaAcordado + "-" + L(c9) + filaUsado + "))").setFontWeight("bold");
+    h.getRange(fila, 2 + c9).setFormula("=IF(" + esReal(c9) + "," + _fxDescubiertoDisponible_(bancos, L(c9), primeraBanco, _colLetra_(colAcuerdo)) + ",MAX(0," + L(c9) + filaAcordado + "-" + L(c9) + filaUsado + "))").setFontWeight("bold");
   }
   var filaDispDesc = fila++;
   // con extracto: saldos en positivo + descubierto disponible banco por banco. Estimado: cierre + acordado
   // (puede dar negativo: es lo que falta aun usando todo el descubierto).
   h.getRange(fila, 1).setValue("Saldo disponible pagando toda la deuda (positivos + descubierto disponible)").setFontWeight("bold");
-  for (var c10 = 0; c10 < nCols; c10++) h.getRange(fila, 2 + c10).setFormula("=IF(" + esReal(c10) + ",SUMPRODUCT((" + rB(c10) + ">0)*" + rB(c10) + ")+" + L(c10) + filaDispDesc + "," + L(c10) + filaCierre + "+" + L(c10) + filaAcordado + ")").setFontWeight("bold");
+  for (var c10 = 0; c10 < nCols; c10++) h.getRange(fila, 2 + c10).setFormula("=IF(" + esReal(c10) + "," + _fxPositivos_(bancos, L(c10), primeraBanco) + "+" + L(c10) + filaDispDesc + "," + L(c10) + filaCierre + "+" + L(c10) + filaAcordado + ")").setFontWeight("bold");
   h.getRange(fila, 1, 1, colFuente).setBackground("#fce8e6");
   fila++;
   h.getRange(fila, 1).setValue("Saldo disponible pagando solo lo que sale sí o sí").setFontWeight("bold");
@@ -1154,8 +1154,8 @@ function armarInstrucciones() {
     ["Venció en el período y no se pagó", "Facturas de proveedores e impuestos con vencimiento en ese período que siguen impagos (solo en lo real). Es la parte de la operación que se financió NO pagando."],
     ["Resultado de la operación pagando lo que vencía", "Lo que hubiera quedado pagando todo lo que venció. Es el número honesto de la operación."],
     ["7 · Control del día (Cash) / Control de cierre (Cash Mensual)", "En días con extracto y meses cerrados compara el saldo real con el saldo anterior más los movimientos y dice de dónde sale la diferencia. REVISAR = hay una diferencia de $ 1 o más en Cash, o $ 1 M o más en Cash Mensual en bancos, transferencias internas o movimientos sin renglón. El efectivo se muestra aparte y no marca el mes: los préstamos entre cajas no se registran y no cierra al peso."],
-    ["Descubierto acordado · usado · disponible", "Acordado: lo que cada banco autorizó. Usado: los saldos en negativo. Disponible: acordado − usado, banco por banco (un banco excedido no se compensa con otro en positivo). Hacia adelante, sobre el total."],
-    ["Saldo disponible", "Saldos en positivo + descubierto disponible, en los dos escenarios. Negativo = no se cubre lo comprometido ni usando todo el descubierto: hay que elegir."],
+    ["Descubierto acordado · usado · disponible", "Acordado: lo que cada banco autorizó. Usado: los saldos en negativo de los bancos (una caja en efectivo no cuenta). Disponible: acordado − usado, banco por banco (un banco excedido no se compensa con otro en positivo). Hacia adelante, sobre el total."],
+    ["Saldo disponible", "Bancos en positivo + el efectivo de las cajas (sumadas entre ellas) + descubierto disponible, en los dos escenarios. Negativo = no se cubre lo comprometido ni usando todo el descubierto: hay que elegir."],
     ["6 · Atrasado hoy", "Stock por concepto y detalle por vencimiento original: cada importe va al día, semana o mes en que venció. Fuera de la curva; no cambia cierres. Antes/después de las fechas visibles se muestra aparte. Total menos repartido debe dar 0; si no, revisar fechas. Excluye vencido a cobrar y conserva los filtros del stock. Baja cuando la lista actualizada registra el pago; no basta el extracto. Se paga por decisión, en Plan."],
   ]);
 
@@ -1292,6 +1292,7 @@ function _colorearBancos_(h, bancos, margen, auxiliares, colAcuerdo, nCols, D, L
     // no pintaban (el rango arranca en la columna separadora) y esto además viaja al exportar.
     // Verde = le queda aire · rojo = excedido · ámbar = usó justo todo el acuerdo.
     h.getRange(r, 2, 1, nCols).setNumberFormat("#,##0;-#,##0;0");
+    if (b.caja) return;                 // el semáforo es del descubierto: una caja en efectivo no tiene (tarea 165)
     // El semáforo mira DOS cosas, así que va por formato condicional y no por formato de número:
     //   rojo    = el margen quedó negativo → se pasó del acuerdo
     //   ámbar   = el saldo del banco es negativo pero el acuerdo lo cubre → está usando el descubierto
@@ -1307,6 +1308,26 @@ function _colorearBancos_(h, bancos, margen, auxiliares, colAcuerdo, nCols, D, L
       .setFontColor("#b06000").setRanges([rango]).build());
   });
   h.setConditionalFormatRules(reglas);
+}
+
+// Las tres cuentas del descubierto, renglón por renglón. El banco i está en la fila primera + i de los saldos reales.
+function _sumaFilas_(bancos, cuales, termino) {
+  var partes = [];
+  bancos.forEach(function (b, i) { if (cuales(b)) partes.push(termino(i)); });
+  return partes.join("+") || "0";
+}
+function _esBanco_(b) { return !b.caja; }
+function _esCaja_(b) { return !!b.caja; }
+function _fxDescubiertoUsado_(bancos, col, primera) {
+  return _sumaFilas_(bancos, _esBanco_, function (i) { return "MAX(0,-N(" + col + (primera + i) + "))"; });
+}
+function _fxDescubiertoDisponible_(bancos, col, primera, colAcuerdo) {
+  return _sumaFilas_(bancos, _esBanco_, function (i) { return "MAX(0,N($" + colAcuerdo + (primera + i) + ")+MIN(0,N(" + col + (primera + i) + ")))"; });
+}
+function _fxPositivos_(bancos, col, primera) {
+  // Bancos en positivo + el efectivo de todas las cajas juntas, con su signo.
+  return _sumaFilas_(bancos, _esBanco_, function (i) { return "MAX(0,N(" + col + (primera + i) + "))"; }) +
+    "+" + _sumaFilas_(bancos, _esCaja_, function (i) { return "N(" + col + (primera + i) + ")"; });
 }
 
 function _bancos_(ss) {

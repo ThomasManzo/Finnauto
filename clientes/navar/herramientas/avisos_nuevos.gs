@@ -150,10 +150,13 @@ function _habilesEntre_(desde, hasta) {
 function _fechaExtractoNuevo_(nombre, tope) {
   var iso = _fechaNombreAviso_(nombre);
   if (iso) return iso <= tope ? iso : "";
-  var re = /(^|\D)(\d{1,2})[.\-](\d{1,2})(?!\d)/g, m, ultimo = null;
+  // "16.12", "16.12.26" o "16-12-2026". En "16.12.1" el 1 es el número de archivo, no un año.
+  var re = /(^|\D)(\d{1,2})[.\-](\d{1,2})(?:[.\-](20\d{2}|[2-9]\d)(?!\d))?(?!\d)/g, m, ultimo = null;
   while ((m = re.exec(nombre))) ultimo = m;
   if (!ultimo) return "";
-  for (var anio = Number(tope.slice(0, 4)), i = 0; i < 2; i++, anio--) {
+  // Si dice el año, es ese. Si no, "28.12" visto en enero es del año pasado.
+  var anio = ultimo[4] ? 2000 + Number(ultimo[4]) % 100 : Number(tope.slice(0, 4));
+  for (var i = 0; i < (ultimo[4] ? 1 : 2); i++, anio--) {
     var dia = anio + "-" + ("0" + ultimo[3]).slice(-2) + "-" + ("0" + ultimo[2]).slice(-2);
     var f = new Date(dia + "T12:00:00Z");
     if (isNaN(f) || f.toISOString().slice(0, 10) !== dia) return "";
@@ -174,7 +177,7 @@ function _estadoDiario_(ahora, datos) {
   var viva = valida(datos.ultimaPasada) && ahora - datos.ultimaPasada <= 60 * 60 * 1000;
   var PRENDER_NOTEBOOK = "fijarse que la notebook de finauto esté prendida y con internet";
   function poner(clave, nombre, estado, extra) {
-    fuentes.push(Object.assign({clave: clave, nombre: nombre, estado: estado, desde: "", accion: "", detalle: ""}, extra || {}));
+    fuentes.push(Object.assign({clave: clave, nombre: nombre, estado: estado, desde: "", accion: "", detalle: "", problema: ""}, extra || {}));
   }
 
   // --- Tango
@@ -184,13 +187,13 @@ function _estadoDiario_(ahora, datos) {
   });
   if (deHoy(parte) && parte.ok === parte.total && parte.total === TANGO_BAJADAS && !parte.fallas.length) poner("tango", "Tango", "ok");
   else if (!deHoy(parte)) {
-    if (!viva && !errores.Latido && !errores.TangoParte) poner("tango", "Tango", "falta", {desde: ultimoTango, accion: PRENDER_NOTEBOOK});
+    if (!viva && !errores.Latido && !errores.TangoParte) poner("tango", "Tango", "falta", {desde: ultimoTango, problema: "notebook", accion: PRENDER_NOTEBOOK});
     else poner("tango", "Tango", "tecnico", {desde: ultimoTango, detalle: errores.TangoParte || "la bajada no corrió hoy y la notebook está prendida"});
   } else {
     var sinServidor = parte.fallas.length && parte.fallas.every(function (f) {
       return /getaddrinfo|11001|10061|refused|ECONNREFUSED|timed? ?out|no se pudo conectar/i.test(f);
     });
-    if (sinServidor) poner("tango", "Tango", "falta", {desde: ultimoTango,
+    if (sinServidor) poner("tango", "Tango", "falta", {desde: ultimoTango, problema: "servidor",
       accion: "fijarse que el servidor de Tango esté prendido" +
         (Number(_fechaAviso_(ahora, "HH")) < TANGO_REINTENTA_HASTA ? "; después baja solo" : "")});
     else poner("tango", "Tango", "tecnico", {desde: ultimoTango,
@@ -211,23 +214,31 @@ function _estadoDiario_(ahora, datos) {
     if (NUEVO_BANCOS_CON_BOT.indexOf(clave) >= 0) {
       var p = partes[clave], error = errores[clave === "galicia" ? "GaliciaParte" : clave + "Parte"];
       if ((deHoy(p) && p.ok) || (hasta && hasta >= cierre)) poner(clave, nombre, "ok");
-      else if (!deHoy(p) && !viva && !error && !errores.Latido) poner(clave, nombre, "falta", {desde: hasta, accion: PRENDER_NOTEBOOK});
+      else if (!deHoy(p) && !viva && !error && !errores.Latido) poner(clave, nombre, "falta", {desde: hasta, problema: "notebook", accion: PRENDER_NOTEBOOK});
       else poner(clave, nombre, "tecnico", {desde: hasta, detalle: error || (deHoy(p) ? p.detalle : "el bot no corrió hoy y la notebook está prendida")});
       return;
     }
     if (errores.Extracto || errores.Drive) { poner(clave, nombre, "tecnico", {desde: hasta, detalle: errores.Extracto || errores.Drive}); return; }
     var raros = (datos.ilegibles || []).filter(function (x) { return x.banco === clave; });
-    // Un extracto subido cuenta hasta la fecha de su nombre; si no la dice, hasta el día en que se subió.
+    // Un extracto subido cuenta hasta la fecha de su nombre. Si no la dice, no se da por vigente: puede ser uno
+    // viejo. Cuenta recién cuando se leyeron sus movimientos, y mientras tanto se pide la fecha.
+    var sinFecha = null;
     entradas.forEach(function (f) {
       var ruta = String(f.ruta || "").replace(/\\/g, "/").toLowerCase();
       if (ruta.indexOf("bancos/" + clave + "/") !== 0 || !valida(f.fecha)) return;
       if (raros.some(function (x) { return x.archivo === f.nombre; })) return;
-      var subido = _diaAviso_(f.fecha), d = _fechaExtractoNuevo_(f.nombre, subido) || subido;
+      var subido = _diaAviso_(f.fecha), d = _fechaExtractoNuevo_(f.nombre, subido);
       if (d > hasta) hasta = d;
+      if (!d && (!sinFecha || subido > sinFecha.subido)) sinFecha = {nombre: f.nombre, subido: subido};
     });
     if (hasta && hasta >= cierre) { poner(clave, nombre, "ok"); return; }
     if (raros.length) {
       poner(clave, nombre, "tecnico", {desde: hasta, detalle: "no se pudo leer «" + raros[0].archivo + "» (" + raros[0].motivo + ")"});
+      return;
+    }
+    if (sinFecha && sinFecha.subido > hasta && sinFecha.subido >= cierre) {
+      poner(clave, nombre, "falta", {desde: hasta, extracto: true, problema: "sin fecha", accion: "poner en el nombre del archivo «" + sinFecha.nombre +
+        "» hasta qué día llega (por ejemplo, «" + nombre + " al " + _ddmmAviso_(cierre).replace("/", ".") + "»)"});
       return;
     }
     poner(clave, nombre, "falta", {desde: hasta, extracto: true, accion: "bajar el extracto del banco" +
@@ -240,8 +251,9 @@ function _estadoDiario_(ahora, datos) {
 
 function _ddmmAviso_(dia) { return dia.slice(8, 10) + "/" + dia.slice(5, 7); }
 
-// ¿Se manda hoy? memoria: {clave: {desde, primero, avisado}}. Una fuente que llega sale de la memoria;
-// si vuelve a faltar, o llega un extracto que no alcanza a ponerla al día, empieza de nuevo.
+// ¿Se manda hoy? memoria: {clave: {desde, problema, primero, avisado}}. Una fuente que llega sale de la memoria;
+// si vuelve a faltar, si cambia el problema (era la notebook y ahora es el servidor) o si llega un extracto que
+// no alcanza a ponerla al día, empieza de nuevo.
 //   - los lunes (o el primer día hábil de la semana) se manda siempre que falte algo;
 //   - lo que falta hace menos de 3 días hábiles se avisa cada día;
 //   - al tercer día se avisa una vez más, diciendo que pasa a los lunes, y se deja de repetir.
@@ -250,10 +262,12 @@ function _ritmoDiario_(hoy, faltan, memoria) {
   var nueva = {}, mandar = false, pasan = [], lunes = _esPrimerHabil_(hoy);
   faltan.forEach(function (f) {
     var antes = memoria[f.clave];
-    var x = antes && antes.desde === f.desde ? {desde: antes.desde, primero: antes.primero, avisado: antes.avisado}
-                                             : {desde: f.desde, primero: hoy, avisado: false};
+    var problema = f.problema || "", sigue = antes && antes.desde === f.desde && (antes.problema || "") === problema;
+    var x = {desde: f.desde, problema: problema, primero: sigue ? antes.primero : hoy, avisado: sigue ? antes.avisado : false};
     // Un extracto falta desde el día siguiente al último que llegó; lo demás, desde que se vio.
     var dias = f.extracto && f.desde ? _habilesEntre_(f.desde, _habilAnteriorNuevo_(hoy)) : _habilesEntre_(x.primero, hoy) + 1;
+    // Un problema que cambió se cuenta desde que cambió, aunque el extracto falte hace mucho.
+    if (antes && !sigue && antes.desde === f.desde) dias = 1;
     if (dias < NUEVO_DIAS_REPETIDO) mandar = true;
     else if (!x.avisado) { mandar = true; x.avisado = true; pasan.push(f.nombre); }
     nueva[f.clave] = x;
@@ -284,11 +298,11 @@ function _armarDiarioNuevo_(ahora, estado, responsable, pasanALunes) {
   faltan.forEach(function (f) {
     var g = grupos.filter(function (x) { return x.accion === f.accion; })[0];
     if (g) { g.nombres.push(f.nombre); if (f.desde < g.desde) g.desde = f.desde; }
-    else grupos.push({accion: f.accion, nombres: [f.nombre], desde: f.desde, extracto: f.extracto});
+    else grupos.push({accion: f.accion, nombres: [f.nombre], desde: f.desde, extracto: f.extracto, problema: f.problema});
   });
   var hacer = !grupos.length ? "Hoy no hay que hacer nada." : "Qué hacer hoy: " + (
-    faltan.every(function (f) { return f.extracto; }) ? "subir a Drive " + _queFalta_(faltan) + "." :
-    grupos.map(function (g) { return g.extracto ? "subir el extracto de " + g.nombres[0] : g.accion; }).join("; ") + ".");
+    faltan.every(function (f) { return f.extracto && !f.problema; }) ? "subir a Drive " + _queFalta_(faltan) + "." :
+    grupos.map(function (g) { return g.extracto && !g.problema ? "subir el extracto de " + g.nombres[0] : g.accion; }).join("; ") + ".");
   var titulo = sinLlegar ? "Llegó todo menos " + sinLlegar : "Llegó todo";
   var lineas = grupos.map(function (g) {
     var cuando = !g.desde ? "" : g.extracto ?
@@ -308,7 +322,7 @@ function _armarDiarioNuevo_(ahora, estado, responsable, pasanALunes) {
       _punto_(f.estado === "ok" ? "verde" : "rojo") + " " + _html_(f.nombre) + (f.estado === "ok" ? "" : " (falta)") + "</span>";
   }).join("");
   var html = _hoja_("Datos del " + _ddmmAviso_(estado.hoy), hacer,
-    _titulo_(titulo) + '<div style="font-size:15px;line-height:1.7">' + fila + "</div>" +
+    _subtituloMail_(titulo) + '<div style="font-size:15px;line-height:1.7">' + fila + "</div>" +
     lineas.map(function (l) {
       return '<div style="border-top:1px solid ' + NUEVO_COLOR.linea + ';padding:12px 0"><b>' + _html_(l.nombre) + "</b><br>" + _html_(l.accion) +
         [l.cuando, l.responsable].filter(Boolean).map(function (t) { return '<br><span style="color:' + NUEVO_COLOR.suave + '">' + _html_(t) + "</span>"; }).join("") + "</div>";
@@ -381,7 +395,7 @@ function _armarLunesNuevo_(dia, actual, anterior) {
         '<tr><td colspan="4" style="padding-bottom:8px">' + _barra_([[f.vencido / maximo, NUEVO_COLOR.rojo], [(f.total - f.vencido) / maximo, NUEVO_COLOR.barra]]) + "</td></tr>";
     }).join("") + "</table>" + _nota_("Barra: el total; en rojo, lo vencido. " + comparado);
   var html = _hoja_("Principales clientes y proveedores · " + _ddmmSemanal_(dia), hacer, cuadro +
-    (mirar.length ? _titulo_("Para mirar") + mirar.map(function (m) {
+    (mirar.length ? _subtituloMail_("Para mirar") + mirar.map(function (m) {
       return '<div style="padding:6px 0"><b>' + _html_(m.nombre) + "</b> · " + _html_(m.bloque) + "<br>" + _html_(m.motivo) + "</div>"; }).join("") : "") +
     _nota_("Datos según Tango. En los PDF adjuntos: los 20 de cada grupo, y las altas, bajas y cambios de la semana."));
   var texto = [hacer, ""].concat(filas.map(function (f) {
@@ -502,11 +516,11 @@ function _armarMiercolesNuevo_(datos) {
       _barra_([[s.cantidad / maximo, s === esta ? NUEVO_COLOR.tinta : NUEVO_COLOR.barra]]) + '</td><td width="34" align="right">' + s.cantidad + "</td></tr>";
   }).join("") + "</table>";
 
-  var html = _hoja_("Cruce banco-Tango · " + dia, hacer, (datos.aviso ? _nota_("Ojo: " + datos.aviso + ".") : "") + _titulo_("Bancos") + bancos +
-    _titulo_("Esta semana contra la anterior") + comparacion + _titulo_("Movimientos para cargar, por semana") + barras +
+  var html = _hoja_("Cruce banco-Tango · " + dia, hacer, (datos.aviso ? _nota_("Ojo: " + datos.aviso + ".") : "") + _subtituloMail_("Bancos") + bancos +
+    _subtituloMail_("Esta semana contra la anterior") + comparacion + _subtituloMail_("Movimientos para cargar, por semana") + barras +
     // Se cargan juntos una vez por mes: se compara el total, no renglón por renglón (lector/gastos_banco.py).
-    (gastos.length ? _titulo_("Gastos de los bancos") + gastos.map(function (g) { return '<div style="padding:4px 0">' + _html_(g) + "</div>"; }).join("") : "") +
-    (n.errores.length ? _titulo_("Posibles errores de carga") + n.errores.map(function (e) { return '<div style="padding:4px 0">' + _html_(e) + "</div>"; }).join("") : "") +
+    (gastos.length ? _subtituloMail_("Gastos de los bancos") + gastos.map(function (g) { return '<div style="padding:4px 0">' + _html_(g) + "</div>"; }).join("") : "") +
+    (n.errores.length ? _subtituloMail_("Posibles errores de carga") + n.errores.map(function (e) { return '<div style="padding:4px 0">' + _html_(e) + "</div>"; }).join("") : "") +
     _nota_("Cuenta lo que tiene más de " + datos.dias + " días en el banco y no está en Tango (empresa A), de " + esta.meses.join(" y ") + "." +
       (n.anuladas ? " No cuenta " + n.anuladas + " movimientos que se anulan entre sí: están en el Excel." : "") +
       " El detalle está en el Excel adjunto. Si algo ya está cargado o no corresponde, respondan este mail."));
@@ -533,7 +547,7 @@ function _plural_(n, uno, muchos) { return n + " " + (n === 1 ? uno : muchos); }
 
 function _punto_(color) { return '<span style="color:' + NUEVO_COLOR[color] + ';font-size:16px">●</span>'; }
 
-function _titulo_(texto) { return '<div style="font-size:17px;font-weight:bold;margin:22px 0 8px 0">' + _html_(texto) + "</div>"; }
+function _subtituloMail_(texto) { return '<div style="font-size:17px;font-weight:bold;margin:22px 0 8px 0">' + _html_(texto) + "</div>"; }
 
 function _nota_(texto) { return '<div style="font-size:12px;line-height:1.5;color:' + NUEVO_COLOR.suave + ';margin-top:10px">' + _html_(texto) + "</div>"; }
 

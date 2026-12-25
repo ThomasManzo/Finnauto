@@ -49,6 +49,7 @@ if BASE_REPO not in sys.path:
     sys.path.insert(0, BASE_REPO)
 
 from dashboard import datos as DATOS
+from dashboard import limpieza as LIMPIEZA
 
 
 CSS = """
@@ -787,6 +788,20 @@ function guardarEndosos(){
   catch (e) { }
 }
 
+// A quien se le puede endosar: los proveedores de verdad a los que se les debe en la vista elegida, primero
+// el que tiene mas vencido. Antes salia del catalogo, que en NAVAR no tiene nombres reales (tarea 161).
+function aQuienEndosar(){
+  return (actual().proveedores || []).slice().sort(function(a, b){ return b.vencido - a.vencido || b.total - a.total; })
+    .map(function(p){ return p.nombre; });
+}
+// Un endoso guardado hacia alguien que ya no figura (o hacia un nombre inventado de antes) no se cuenta.
+function limpiarEndosos(){
+  var hay = {};
+  D.unidades.forEach(function(u){ (D.datos[u].proveedores || []).forEach(function(p){ hay[p.nombre] = 1; }); });
+  Object.keys(ENDOSOS).forEach(function(id){ if (!hay[ENDOSOS[id]]) delete ENDOSOS[id]; });
+}
+limpiarEndosos();
+
 function resumenEndosos(){
   var por = {}, total = 0;
   var ch = (actual().a_cobrar || {}).cheques || [];
@@ -822,6 +837,16 @@ var V = D.vocab || {proveedor:'proveedor', proveedores:'proveedores', Proveedor:
 function actual(){ return D.datos[UNIDAD]; }
 
 // ---------------------------------------------------------------- capas
+// CUANDO ENTRA LA COBRANZA (tarea 165). Los clientes no pagan el dia que vence: se dice cuantos dias despues.
+function textoDemora(){
+  var x = D.demora_cobranza, e = x && x.empresas, us = e ? Object.keys(e).filter(function(u){ return UNIDAD === 'GRUPO' || u === UNIDAD; }) : [];
+  if (!us.length) return 'Las facturas están en su vencimiento: no se pudo calcular con cuántos días de atraso se cobran.';
+  return 'Cada factura está el día en que se espera la plata: ' + us.map(function(u){
+    return 'en ' + u + ', ' + e[u].dias + ' días después de vencer'; }).join(' y ') +
+    '. Es el promedio de lo cobrado en los últimos ' + x.ventana + ' días, con los cheques contados en su fecha. ' +
+    'Lo que venció hace más que eso no está sumado.';
+}
+
 function verPosicion(){
   var d = actual(), k = d.kpis, out = [];
 
@@ -863,6 +888,7 @@ function verPosicion(){
       celdas.forEach(function(c){
         var td = el('td'); td.textContent = c.t;
         if (c.rojo) td.style.color = 'var(--rojo)';
+        if (c.aviso){ td.appendChild(document.createTextNode(' ')); var av = el('span', 'chip mal', c.aviso); av.style.whiteSpace = 'nowrap'; td.appendChild(av); }
         if (negrita) td.style.fontWeight = '600';
         tr.appendChild(td);
       });
@@ -875,7 +901,8 @@ function verPosicion(){
       bc.appendChild(filaCuenta([
         {t: x.nombre + (x.es_caja ? ' (efectivo)' : '')}, {t: x.unidad},
         {t: pesos(real), rojo: real < 0}, {t: desc ? pesos(desc) : '—', rojo: desc > 0},
-        {t: pesos(x.saldo), rojo: x.saldo < 0}, {t: String(x.nota || '').replace(/^al /, '')}
+        {t: pesos(x.saldo), rojo: x.saldo < 0}, {t: String(x.nota || '').replace(/^al /, ''),
+         aviso: x.viejo ? (x.extracto ? 'viejo: ' : 'sin movimientos: ') + x.viejo + ' días' : ''}
       ]));
     });
     bc.appendChild(filaCuenta([
@@ -885,6 +912,10 @@ function verPosicion(){
     tc.appendChild(bc); cc.appendChild(tc);
     cc.appendChild(el('p', 'nota', 'Saldo real: la plata que hay en cada cuenta y en las cajas. Descubierto usado: ' +
       'lo que se le debe al banco por tener la cuenta en negativo. Neto = saldo real − descubierto usado.'));
+    if (d.cuentas.some(function(x){ return x.viejo && x.extracto; })) cc.appendChild(el('p', 'nota',
+      '<b>Viejo:</b> hace más de 5 días que no llega el extracto de esa cuenta. Los totales usan ese saldo hasta que llegue uno nuevo.'));
+    if (V.nota_cajas_juntas && d.cuentas.some(function(x){ return x.es_caja; })) cc.appendChild(el('p', 'nota',
+      V.nota_cajas_juntas + (UNIDAD === 'GRUPO' ? '' : ' Juntas hoy suman <b>' + pesos(d.efectivo_junto) + '</b>.')));
     out.push(cc);
   }
 
@@ -929,6 +960,7 @@ function verPosicion(){
     ci.appendChild(barrasApiladas(d.ingresos_dia));
     ci.appendChild(el('p', 'nota', dia(d.ingresos_dia.desde) + ' a ' + dia(d.ingresos_dia.hasta) +
       ' · Total: <b>' + pesos(d.ingresos_dia.total) + '</b>. Cero significa sin ingresos cargados para ese día.'));
+    ci.appendChild(el('p', 'nota', textoDemora()));
     var detalle = el('details');
     detalle.appendChild(el('summary', null, 'Ver importes por día y cheques aparte'));
     var tdia = el('table');
@@ -1261,7 +1293,7 @@ function verCobrar(){
         selA.appendChild(op);
       });
       selA.onchange = function(){
-        if (selA.value === 'E') ENDOSOS[x.id] = (D.droguerias || [''])[0];
+        if (selA.value === 'E') ENDOSOS[x.id] = aQuienEndosar()[0] || '';
         else delete ENDOSOS[x.id];
         guardarEndosos(); pintar();
       };
@@ -1270,7 +1302,7 @@ function verCobrar(){
       var tdB = el('td');
       if (dest){
         var selB = document.createElement('select');
-        (D.droguerias || []).forEach(function(n){
+        aQuienEndosar().forEach(function(n){
           var op = document.createElement('option');
           op.value = n; op.textContent = n;
           if (dest === n) op.selected = true;
@@ -1593,7 +1625,7 @@ function verProyeccion(){
     var cobra = masEntra > 1;
     var otra = (pic.items || []).filter(function(i){ return i.grupo === 'intercompany'; })
                                 .map(function(i){ return i.concepto.replace('Pago a ', ''); })[0]
-               || (UNIDAD === 'MAGA' ? 'Speedmed' : 'MAGA');
+               || 'la otra empresa';
     var cic = el('div', 'card');
     cic.style.borderLeft = '3px solid var(--violeta)';
     var lab = document.createElement('label');
@@ -1673,10 +1705,8 @@ function verProyeccion(){
   var sale = curva.reduce(function(a, x){ return a + x.sale; }, 0);
   var entra = curva.reduce(function(a, x){ return a + x.entra; }, 0);
   cg.appendChild(el('p', 'nota',
-    '<b>Que toma:</b> el comportamiento de los ultimos meses — cada tipo de movimiento ' +
-    'se repite con su propio ritmo. La deuda con ' + V.proveedores + ' NO se estima: ya tiene ' +
-    'fecha y monto en la planilla, por eso sus resumenes salen sin la marca de ' +
-    '“estimado”. En ' + VENTANA + ' dias entran ' + pesos(entra) + ' y salen ' +
+    '<b>Qué toma:</b> solo lo que ya está cargado con fecha: facturas a cobrar, ' + V.proveedores + ', cuotas, impuestos ' +
+    'y cheques propios. No estima ventas ni gastos nuevos. ' + textoDemora() + ' En ' + VENTANA + ' dias entran ' + pesos(entra) + ' y salen ' +
     pesos(sale) + '.'));
   out.push(cg);
 
@@ -1796,26 +1826,35 @@ function verHallazgos(){
   // "acertamos el 83% de los movimientos": es "el mes pasado te dije que el 14
   // quedabas corto, quedaste el 16". Sin esto, cada visita arranca de cero y lo
   // que se cobra es una foto, no una relacion.
+  /*si:comparacion*/
   var mem = D.memoria_tablero || {};
   var cm = el('div', 'card');
   cm.style.borderLeft = '3px solid var(--violeta)';
   cm.appendChild(el('div', null,
     '<span style="font-size:11.5px;text-transform:uppercase;letter-spacing:.09em;' +
     'font-weight:700;color:var(--tenue)">Lo que te dijimos la vez pasada</span>'));
-  if (mem.hay && (mem.frases || []).length){
-    var u = el('ul', 'limpia');
-    u.style.marginTop = '10px';
-    mem.frases.forEach(function(f){ u.appendChild(el('li', null, f)); });
-    cm.appendChild(u);
-    cm.appendChild(el('p', 'nota', 'Se compara contra la proyeccion guardada el ' +
-      mem.desde + '. Solo se juzga lo que ya vencio: una proyeccion a 45 dias ' +
-      'mirada a los 10 no se cumplio ni se incumplio.'));
+  var suyas = (mem.filas || []).filter(function(f){ return f.unidad === UNIDAD; });
+  if (suyas.length){
+    var tm0 = el('table');
+    tm0.innerHTML = '<tr><th>Lo dijimos</th><th>Para hoy</th><th>Hoy hay</th><th>Diferencia</th></tr>';
+    suyas.forEach(function(f){
+      var tr = el('tr');
+      tr.appendChild(el('td', null, '<b>' + (f.dias === 1 ? 'ayer' : 'hace ' + f.dias + ' dias') + '</b>' +
+        '<div class="resumen">el ' + dia(f.corte) + ', con ' + pesos(f.arranque) + ' en caja</div>'));
+      tr.appendChild(el('td', null, pesos(f.dicho)));
+      tr.appendChild(el('td', null, pesos(f.hay)));
+      tr.appendChild(el('td', f.diferencia < 0 ? 'neg' : 'pos', (f.diferencia > 0 ? '+' : '') + pesos(f.diferencia)));
+      tm0.appendChild(tr);
+    });
+    var wm0 = el('div', 'envuelve'); wm0.style.marginTop = '10px'; wm0.appendChild(tm0); cm.appendChild(wm0);
+    cm.appendChild(el('p', 'nota', 'Se guarda una proyeccion por dia (' + mem.guardadas + ' desde el ' + dia(mem.primera) +
+      '). Se compara lo que decia para el cierre de ayer contra la caja con la que arranca hoy. La diferencia es lo que no entro, ' +
+      'lo que no salio o lo que no estaba previsto. Un banco con el extracto atrasado tambien la mueve.'));
   } else {
-    cm.appendChild(el('p', 'nota', (mem.por_que || 'sin memoria todavia') +
-      '. Se guarda una foto cada vez que se actualiza el tablero; desde la ' +
-      'segunda, aca aparece si le acertamos.'));
+    cm.appendChild(el('p', 'nota', (mem.por_que || 'sin memoria todavia') + '.'));
   }
-  out.push(cm);
+  if (suyas.length || D.en_prueba) out.push(cm);
+  /*fin:comparacion*/
   if (!D.hallazgos.length) {
     out.push(el('div', 'card', 'No se encontró nada raro en los datos de este export.'));
   }
@@ -1833,7 +1872,7 @@ function verHallazgos(){
   (D.faltantes || []).forEach(function(f){ u.appendChild(el('li', null, f)); });
   if (V.no_sabe_cobranza) u.appendChild(el('li', null, V.no_sabe_cobranza));
   if (d.puente.cobranza_vencida) u.appendChild(el('li', null,
-    '<b>Si entra la cobranza que ya venció</b> (' + pesos(d.puente.cobranza_vencida) +
+    '<b>Si entra la cobranza ' + (D.demora_cobranza ? 'más atrasada' : 'que ya venció') + '</b> (' + pesos(d.puente.cobranza_vencida) +
     '). No está contada en ningún número de acá.'));
   if (d.puente.cheques) u.appendChild(el('li', null,
     '<b>Qué se hace con los cheques en cartera</b> (' + pesos(d.puente.cheques) +
@@ -1846,11 +1885,11 @@ function verHallazgos(){
   // LA MEMORIA: que se prometio antes y si se cumplio.
   // Es el activo de una asesoria recurrente. Sin esto cada visita arranca de
   // cero, y el motor es una promesa que nunca mostro un acierto.
-  out.push(el('h2', null, 'La memoria: que proyectamos antes'));
-  var cm = el('div', 'card');
-  if (!D.memoria || !D.memoria.snapshots.length){
-    cm.innerHTML = 'Todavia no hay ninguna proyeccion guardada para comparar.';
-  } else {
+  // Es otra foto, movimiento por movimiento, que no todos los clientes tienen: sin ninguna, no se muestra.
+  /*si:memoria*/
+  if (D.memoria && D.memoria.snapshots.length){
+    out.push(el('h2', null, 'La memoria: que proyectamos antes'));
+    var cm = el('div', 'card');
     var tm = el('table');
     tm.innerHTML = '<tr><th>Corte</th><th>Proyecta hasta</th><th>Movimientos</th>' +
                    '<th>Conciliada</th></tr>';
@@ -1866,10 +1905,10 @@ function verHallazgos(){
     });
     var wm = el('div', 'envuelve'); wm.appendChild(tm); cm.appendChild(wm);
     cm.appendChild(el('p', 'nota', 'Para conciliar una proyeccion hace falta el cash del ' +
-      'periodo que proyecta. Mientras no se concilie, el motor es una promesa: ' +
-      '<b>lo que se vende es "te lo dije y paso", no "el motor calcula bien".</b>'));
+      'periodo que proyecta.'));
+    out.push(cm);
   }
-  out.push(cm);
+  /*fin:memoria*/
   return out;
 }
 
@@ -2098,6 +2137,21 @@ def _detalle_debito(grupos, impuestos=False):
     return ''.join(partes)
 
 
+def _partes_que_no_van(paquete):
+    """Los pedazos de pantalla que este tablero no muestra: tampoco viaja su texto adentro del archivo."""
+    return [n for n, va in (("comparacion", paquete.get("en_prueba")),
+                            ("memoria", (paquete.get("memoria") or {}).get("snapshots"))) if not va]
+
+
+def _para_afuera(paquete):
+    """Lo que viaja en el archivo. La comparación contra lo proyectado se muestra solo en la versión de prueba hasta que
+    Thomas la vea (tarea 161): las proyecciones se guardan igual, y el día que se apruebe ya hay historia."""
+    d = {k: v for k, v in paquete.items() if k != "droguerias"}
+    if not d.get("en_prueba") and (d.get("memoria_tablero") or {}).get("filas"):
+        d["memoria_tablero"] = {"hay": False}
+    return d
+
+
 def render(paquete):
     import html as _h
     e = lambda t: _h.escape(str(t if t is not None else ""))
@@ -2109,7 +2163,7 @@ def render(paquete):
     A('<title>%s — finauto</title>' % e(paquete["cliente"]))
     A('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600'
       '&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">')
-    A('<style>%s</style>' % CSS)
+    A('<style>%s</style>' % LIMPIEZA.sin_comentarios_css(CSS))
     A('<div class="app">')
 
     # ---- la barra lateral: marca, cliente, empresa, solapas, pie
@@ -2138,6 +2192,8 @@ def render(paquete):
     A('<div class="cab"><div><h1 id="titulo">Posición</h1>'
       '<p class="sub">Tablero de decisión · %s</p></div>' % e(paquete["cliente"]))
     A('<div class="meta"><i></i>generado %s</div></div>' % e(_cuando(paquete)))
+    if paquete.get("en_prueba"):
+        A('<div class="card" style="border-left:3px solid var(--amarillo);margin-bottom:16px">Versión de prueba: el cliente todavía no la ve.</div>')
     A('<div id="capa"></div>')
     # Si el script no corre, quedan las empresas y sus detalles a la vista.
     A('<section id="debitos-sin-script">')
@@ -2154,11 +2210,11 @@ def render(paquete):
     A('</main>')
     A('</div>')
     A('<script>var D = %s;</script>'
-      % json.dumps(paquete, ensure_ascii=False).replace("</", "<\\/"))
-    A('<script>%s</script>' % (JS.replace('// ---------------------------------------------------------------- pintar',
+      % json.dumps(LIMPIEZA.datos(_para_afuera(paquete)), ensure_ascii=False).replace("</", "<\\/"))
+    A('<script>%s</script>' % LIMPIEZA.codigo(JS.replace('// ---------------------------------------------------------------- pintar',
         JS_CANCHADA + '\n// ---------------------------------------------------------------- pintar').replace(
         'hallazgos: verHallazgos}', 'hallazgos: verHallazgos, canchada: verCanchada}')
-        if (paquete.get('tablero') or {}).get('escenario_canchada') else JS))
+        if (paquete.get('tablero') or {}).get('escenario_canchada') else JS, _partes_que_no_van(paquete)))
     return "\n".join(H)
 
 
