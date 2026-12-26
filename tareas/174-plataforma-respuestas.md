@@ -1,4 +1,4 @@
-# 173 — Plataforma: el motor que contesta preguntas
+# 174 — Plataforma: el motor que contesta preguntas
 
 **Rama:** `tarea/plataforma-respuestas`, encima de la 172. **Quién:** Claude. No toca a ningún cliente.
 
