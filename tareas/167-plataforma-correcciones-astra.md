@@ -35,3 +35,7 @@ La programó Claude. Faltan sumar los puntos de las tareas 143 a 163 a medida qu
 3. «Cómo cerraría el mes» no se estima con un canal parado: usaba el ritmo de los otros solos.
 4. Un mes terminado decía «cierra» aunque un banco hubiera quedado en el medio. Ahora dice hasta dónde llega.
 5. Para estimar sueldos y demás, un mes cuenta como completo solo si llegaron bancos y cajas.
+
+## Una cotización mal publicada (26/12/2026)
+- La fuente pública publicó para el 24/12 un MEP con 20,8% entre compra y venta; en 450 días nunca había pasado de 3,6%. La caja en dólares salía mal.
+- Si la diferencia pasa del 10%, se usa la última cotización creíble y la cinta lo dice. El dato queda guardado como vino.
