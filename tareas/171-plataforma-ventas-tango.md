@@ -20,3 +20,13 @@ Cambia `ingestas/tango_live.py`, el perfil del cliente y el total de bajadas del
 ## Aceptación
 - Con exports reales: el total por mes coincide con el del archivo, y cada factura con su importe en «A cobrar» salvo IVA y percepciones.
 - Reimportar lo mismo no cambia nada. Un tramo nuevo no borra lo anterior a su primera fecha.
+
+## Qué hice
+- Lista nueva `Tango_ventas`, leída por el mismo importador. No agrega tablas a la base ni toca `ingestas/`.
+- `ventas.py` arma los cruces según lo que tenga el cliente. El control es una suma hecha por la base (`total_de_la_base`).
+- Una factura en negativo o una nota de crédito en positivo no se adivina: va aparte y se avisa.
+- Tango guarda seis decimales: se suma con todos y se redondea al mostrar.
+- Ensayo con exports reales de una empresa: 14 meses y 123 combinaciones de mes y vendedor iguales al archivo. De enero a agosto, iguales también a otro informe
+  de Tango (por renglón), por vendedor, cliente y mes.
+- Falta: probar con artículo y provincia reales, y con la segunda empresa. Recién se puede cuando exista la consulta.
+- 888 pruebas.
