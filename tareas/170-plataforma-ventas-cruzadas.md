@@ -16,3 +16,12 @@ después la IA solo tendrá que traducir la pregunta a ese pedido.
 ## Aceptación
 - Con la copia real, cada cruce suma lo mismo que «El mes», mes por mes, y coincide con una cuenta aparte hecha directo sobre el archivo.
 - Un pedido inventado en la dirección no rompe la pantalla ni muestra otra cosa que la pedida.
+
+## Qué hice
+- `datos/ventas.py`: `leer_pedido` revisa el pedido, `renglones` baja cada venta a sus productos, `cruzar` agrupa y `pantalla_ventas` presenta. No agrega tablas a la base.
+- En un paquete, el importe se reparte por precio × unidades y el centavo del redondeo queda en el último producto.
+- Los códigos viejos cuentan con el oficial, con la misma lista que usa Stock.
+- Con la copia real: 15 meses iguales a «El mes» y los 12 cruces cierran. Una cuenta aparte, hecha directo sobre los archivos de Mercado Libre y Tiendanube, coincide
+  en todas las combinaciones de producto, provincia, canal y mes, en pesos y en unidades.
+- «Sin provincia» en Mercado Libre son las ventas con entrega a acordar con el comprador.
+- 878 pruebas.
