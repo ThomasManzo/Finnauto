@@ -28,3 +28,10 @@ Si un reporte cambia un saldo que ya teníamos, se conserva el guardado y se avi
 
 ## Qué hice
 La programó Claude. Faltan sumar los puntos de las tareas 143 a 163 a medida que Astra las revise.
+
+**Revisión propia (26/12), mientras Astra no tenía cupo.** Claude releyó stock, cuentas, estimación, caja, bancos, categorías, cruce, buscador y respaldo afuera buscando el mismo tipo de error. Cinco arreglos, cada uno con su prueba:
+1. Si el respaldo del día fallaba por algo inesperado (disco lleno), la tanda se cortaba antes de mandar los avisos.
+2. Stock avisa si las ventas de un canal están viejas (hay menos de lo que dice) y si un contenedor figura recibido sin fecha de llegada: esas unidades no se sumaban en ningún lado y no se decía.
+3. «Cómo cerraría el mes» no se estima con un canal parado: usaba el ritmo de los otros solos.
+4. Un mes terminado decía «cierra» aunque un banco hubiera quedado en el medio. Ahora dice hasta dónde llega.
+5. Para estimar sueldos y demás, un mes cuenta como completo solo si llegaron bancos y cajas.
