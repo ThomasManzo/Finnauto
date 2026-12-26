@@ -30,4 +30,7 @@ Llamar a ninguna IA, abrir pantallas nuevas, escribir en la base (salvo el regis
 - Control: batería completa bien; «Ventas» igual que antes en 24 vistas; 607 pedidos distintos con datos reales sin roturas; examen, 23 de 24 preguntas
   con números iguales. La otra es de criterio: si un cheque en cartera con la fecha pasada se cuenta o va aparte, como en «Cuentas».
 - Los totales por renglón pueden diferir en un centavo del total: Tango manda importes con fracciones de centavo.
-- Falta: la revisión de Astra (va en la próxima tanda) y conectar la IA.
+- Revisión de cierre de Astra: pidió corregir cinco puntos acá y uno en el cruce, hechos con una prueba cada uno. Un nombre justo no se cambia por uno
+  parecido; no se compara contra un mes sin cargar; si antes fue negativo se dice cuánto era; las notas de crédito con el signo al revés no se cuentan; cada
+  cuenta lleva la fecha de su saldo; con dos cuentas en un mismo código de Tango, el cruce espera a la que llega menos lejos. 1.150 pruebas bien.
+- Falta: el OK de Thomas para unir y subir, y conectar la IA.
