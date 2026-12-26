@@ -88,6 +88,9 @@ grep. Al cerrar un paso, editar el renglón del tema en la tarjeta y anotar el d
   anota en "Qué hice". Al terminar, la haya programado quien la haya programado, **Astra 6.3 la revisa y cruzan ideas** (qué
   corregiría, qué haría distinto) antes de pedirle a Thomas el OK de merge. Astra usa el mismo cupo que Codex: si tampoco responde,
   la tarea espera en su rama hasta que vuelva el cupo. Sin la revisión de Astra no se mergea.
+- **Cuidar el cupo de ChatGPT** (Thomas, 26/12/2026; lo comparten todos los chats y Codex). Una revisión de Astra por tanda terminada, no por
+  tarea, y a lo sumo una de cierre: lo que marque y sea rebuscado queda como mejora, sin otra vuelta. Siempre con `herramientas/astra.sh`, que
+  manda los cambios adentro del pedido. Nada de tandas en paralelo. Las tareas chicas las programa Claude, no Codex.
 - Hay chats en paralelo (bancos, cruce banco ↔ Tango): antes de crear una consigna, mirar
   `tareas/` y tomar el número libre siguiente. Al terminar, borrar el worktree y la rama mergeada.
 - Nada sale a NAVAR sin validar los números antes (ver memoria del proyecto).
