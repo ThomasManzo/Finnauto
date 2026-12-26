@@ -78,11 +78,14 @@ function _borrarDisparadoresCruce_() {
 
 function _mandarCruceSemanal_(ahora) {
   var hoy = _hoyCruce_(ahora);
-  var falla = _propiedadCruce_("DESTINATARIOS_FALLA") || _propiedadCruce_("DESTINATARIOS_CRUCE");
+  var usaNuevo = typeof _usaMailNuevo_ === "function" && _usaMailNuevo_("miercoles");   // avisos_nuevos.gs (tarea 160)
+  // Con el mail nuevo, un error técnico no va nunca a la administración.
+  var falla = _propiedadCruce_("DESTINATARIOS_FALLA") || (usaNuevo ? "" : _propiedadCruce_("DESTINATARIOS_CRUCE"));
   try {
     var leido = _leerCruceSemanal_(hoy);
     var d = _decidirCruceSemanal_(leido && leido.datos, hoy);
     if (!d.mandar) {
+      if (!falla) throw new Error("no se mandó (" + d.motivo + ") y falta la propiedad DESTINATARIOS_FALLA para avisarlo");
       MailApp.sendEmail(falla, "Cruce banco-Tango: no se mandó el de hoy",
         "El cruce semanal de hoy no se mandó a la administración: " + d.motivo + ".\n\n" +
         "Revisar en la notebook el log clientes\\navar\\privado\\cruce_semanal.log.");
@@ -91,6 +94,14 @@ function _mandarCruceSemanal_(ahora) {
     }
     var destinatarios = _propiedadCruce_("DESTINATARIOS_CRUCE");
     if (!destinatarios) throw new Error("Falta la propiedad DESTINATARIOS_CRUCE en Configuración del proyecto.");
+    // Si la notebook todavía no arma los datos nuevos, sale el mail de siempre.
+    if (usaNuevo && leido.datos.nuevo) {
+      var n = _armarMiercolesNuevo_(leido.datos);
+      _mandarHtml_(destinatarios, n.asunto, n, leido.excelNuevo ? [leido.excelNuevo.getBlob()] : []);
+      _registrar_("cruce_semanal", leido.datos.nuevo.archivo, "ok", "mandado (mail nuevo)" +
+        (leido.excelNuevo ? "" : "; SIN Excel adjunto (no se encontró)"));
+      return n;
+    }
     var r = _armarCruceSemanal_(leido.datos);
     MailApp.sendEmail(destinatarios, r.asunto, r.cuerpo, leido.excel ? {attachments: [leido.excel.getBlob()]} : {});
     _registrar_("cruce_semanal", leido.datos.archivo, "ok", "mandado: " + leido.datos.falta_total.cantidad +
@@ -121,7 +132,8 @@ function _leerCruceSemanal_(hoy) {
   if (!elegido) return null;
   var datos = JSON.parse(elegido.archivo.getBlob().getDataAsString("UTF-8"));
   var excel = carpeta.getFilesByName(datos.archivo);
-  return {datos: datos, excel: excel.hasNext() ? excel.next() : null};
+  var nuevo = datos.nuevo ? carpeta.getFilesByName(datos.nuevo.archivo) : null;
+  return {datos: datos, excel: excel.hasNext() ? excel.next() : null, excelNuevo: nuevo && nuevo.hasNext() ? nuevo.next() : null};
 }
 
 

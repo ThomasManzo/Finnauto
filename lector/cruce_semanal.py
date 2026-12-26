@@ -9,6 +9,8 @@ PARA QUÉ
       · un Excel simple para la administración (no el Excel de trabajo del cruce), y
       · un .json con lo que tiene que decir el mail (lo manda cruce_semanal.gs desde la Sheet).
     No toca la Sheet.
+    Desde la tarea 160 deja además un segundo Excel ("... - detalle.xlsx") y el bloque "nuevo" del .json,
+    para el mail nuevo (lector/cruce_mail.py). Lo de siempre se sigue escribiendo igual.
 
 QUÉ DICE
     1. Por banco: hasta qué fecha llega su extracto y cuánto concilia cada mes. Un banco sin extracto
@@ -43,6 +45,7 @@ import openpyxl
 from openpyxl.styles import Font, Alignment, PatternFill
 
 from lector import cruce as cz
+from lector import cruce_mail
 from lector import cuotas_prestamos
 
 DIAS_PENDIENTE = 7          # lo más nuevo se espera: la administración carga con días de atraso
@@ -157,7 +160,7 @@ def armar(drive, cliente="navar", hoy=None, dias=DIAS_PENDIENTE):
     detalle = []
     for inf in informes:
         for b in inf["solo_banco"]:
-            detalle.append({"lado": "En el banco, falta en Tango", "fecha": b["fecha"], "cuenta": _nombre_banco(b["cuenta"]),
+            detalle.append({"id": id(b), "lado": "En el banco, falta en Tango", "fecha": b["fecha"], "cuenta": _nombre_banco(b["cuenta"]),
                             "tipo": b["categoria"], "concepto": b["texto"], "referencia": b.get("ref") or "",
                             "comprobante": "", "contraparte": b.get("contraparte", ""), "cuit": cz._cuit_lindo(b["cuit"]),
                             "importe": b["c"], "nota": b.get("pista", "")})
@@ -182,6 +185,8 @@ def armar(drive, cliente="navar", hoy=None, dias=DIAS_PENDIENTE):
         "control_ok": all(inf["control_ok"] for inf in informes),
         "fecha_de_emision": any(inf.get("fecha_de_emision") for inf in informes),
         "fuentes": [os.path.basename(sheet), os.path.basename(archivo_tango)],
+        # lo que necesita el mail nuevo (lector/cruce_mail.py)
+        "informes": informes, "sheet": sheet, "cuentas": cuentas, "ultimo_movimiento": extracto_hasta,
     }
 
 
@@ -234,6 +239,12 @@ def escribir_excel(d, ruta):
          [[b["fecha"], _nombre_banco(b["cuenta"]), b["texto"], b.get("ref") or "", cz._cuit_lindo(b["cuit"]),
            b["c"] / 100.0, b.get("desglose", ""), b.get("pista", "")] for b in d["falta"]],
          [12, 26, 50, 16, 16, 18, 70, 50], {"Fecha": "dd/mm/yyyy", "Importe": "#,##0.00"})
+
+    # solo en el Excel del mail nuevo: lo que se sacó de la lista, para que se pueda controlar
+    if d.get("anuladas"):
+        hoja("Se anulan entre sí", ["Fecha", "Banco", "Concepto (como lo escribe el banco)", "Importe"],
+             [[b["fecha"], _nombre_banco(b["cuenta"]), b["texto"], b["c"] / 100.0] for b in d["anuladas"]],
+             [12, 26, 60, 18], {"Fecha": "dd/mm/yyyy", "Importe": "#,##0.00"})
 
     hoja("Posibles errores", ["Qué vemos"], [[e["texto"]] for e in d["errores"]], [120])
 
@@ -289,6 +300,14 @@ def main(argv=None):
     d = armar(drive, a.cliente, hoy, a.dias)
     excel = escribir_excel(d, os.path.join(destino, "Cruce banco-Tango %s.xlsx" % hoy.isoformat()))
     datos = para_el_mail(d, excel)
+    # Lo nuevo es un agregado: si falla, el mail de siempre tiene que salir igual.
+    try:
+        d_nuevo, nuevo = cruce_mail.armar(d, drive, destino, datos["meses"], _nombre_banco, _plata)
+        nuevo["archivo"] = os.path.basename(escribir_excel(
+            d_nuevo, os.path.join(destino, "Cruce banco-Tango %s - detalle.xlsx" % hoy.isoformat())))
+        datos["nuevo"] = nuevo
+    except Exception as e:
+        print("AVISO: no se pudo armar el mail nuevo (%s: %s); queda el de siempre" % (type(e).__name__, e))
     ruta_json = os.path.join(destino, "cruce_semanal_%s.json" % hoy.isoformat())
     with io.open(ruta_json + ".tmp", "w", encoding="utf-8") as f:
         json.dump(datos, f, ensure_ascii=False, indent=1)

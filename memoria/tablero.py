@@ -49,7 +49,9 @@ if BASE_REPO not in sys.path:
 
 
 def _dir(cliente):
-    d = os.path.join(BASE_REPO, "clientes", cliente, "memoria")
+    # La carpeta de un cliente puede vivir afuera de esta máquina (tarea 161: en NAVAR va a Drive, para que
+    # la historia no se pierda si se cambia la notebook). La dice quien arma el tablero.
+    d = os.environ.get("FINAUTO_PROYECCIONES") or os.path.join(BASE_REPO, "clientes", cliente, "memoria")
     if not os.path.isdir(d):
         os.makedirs(d)
     return d
@@ -106,6 +108,42 @@ def snapshots(cliente):
 def leer(ruta):
     with io.open(ruta, encoding="utf-8") as f:
         return json.load(f)
+
+
+# Contra qué fotos se compara: la de hace una semana, dos semanas y un mes.
+PLAZOS = (1, 7, 14, 30)
+
+
+def comparar(cliente, paquete_hoy):
+    """Lo que se dijo que habría hoy, contra lo que hay (tarea 161).
+
+    La plata de hoy a la mañana es la de anoche: se compara la caja con la que arranca el tablero de hoy
+    contra lo que cada foto vieja decía para el cierre de AYER. Para cada plazo se usa la foto de esa fecha
+    o la más cercana anterior, hasta 3 días antes. Si no hay, ese plazo no se muestra: no se estima nada.
+    """
+    hoy = datetime.date.fromisoformat(paquete_hoy["fecha"])
+    fotos = {}
+    for ruta in snapshots(cliente):
+        s = leer(ruta)
+        if s["corte"] < paquete_hoy["fecha"]:
+            fotos[datetime.date.fromisoformat(s["corte"])] = s
+    ayer, filas, usadas = (hoy - datetime.timedelta(days=1)).isoformat(), [], set()
+    for plazo in PLAZOS:
+        corte = next((hoy - datetime.timedelta(days=plazo + k) for k in range(4)
+                      if hoy - datetime.timedelta(days=plazo + k) in fotos), None)
+        if not corte or corte in usadas:
+            continue
+        usadas.add(corte)
+        for u, viejo in fotos[corte]["unidades"].items():
+            d = paquete_hoy["datos"].get(u)
+            puntos = [p for p in viejo["curva"] if p["fecha"] <= ayer]
+            if not d or not puntos:
+                continue
+            dicho, hay = puntos[-1]["caja"], d["proyeccion"]["caja_inicial"]
+            filas.append({"unidad": u, "corte": corte.isoformat(), "dias": (hoy - corte).days, "arranque": viejo["caja_inicial"],
+                          "dicho": dicho, "hay": hay, "diferencia": hay - dicho,
+                          "vencido_antes": viejo.get("vencido"), "vencido_hoy": (d.get("kpis") or {}).get("vencido")})
+    return {"guardadas": len(fotos), "primera": min(fotos).isoformat() if fotos else None, "filas": filas}
 
 
 def conciliar(snap, paquete_hoy):

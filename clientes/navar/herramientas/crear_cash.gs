@@ -121,6 +121,8 @@ function armarCash() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   R = _rangos_(ss);
   if (!ss.getSheetByName("Plan")) armarPlan();
+  _hojaDiasDeCobro_(ss);                 // antes que las pantallas: sus fórmulas la miran
+  try { actualizarDiasDeCobro(); } catch (e) { Logger.log("días de cobro: " + (e && e.message || e)); }
   _armarControlDiario_(ss);
   _armarPeriodica_(ss, "Cash", "dia");
   _armarPeriodica_(ss, "Cash Semanal", "semana");
@@ -308,10 +310,78 @@ function _saldoBancoAl_(b, corte) {
   var base = "SUMIFS(" + R.salImp + "," + cond + "," + R.salFecha + "," + desde + ")";
   return base + (b.caja ? "+" + _movCaja_(b.caja, desde, corte) : "");
 }
-function _lista_(imp, fecha, extra, desde) {
+function _lista_(imp, fecha, extra, desde, demora) {
   // "desde" sólo se pasa para los renglones de AA: lo estimado de AA no puede pisar días que
   // ya tienen movimiento real de caja cargado.
-  return "SUMIFS(" + imp + "," + fecha + ",\">=\"&" + (desde || DESDE_EST) + "," + fecha + ",\"<\"&{F}" + extra + ")";
+  // "demora" (tarea 166) sólo se pasa para la cobranza: la celda con los días que tarda en entrar la plata
+  // después del vencimiento. En vez de mover cada factura, se busca en la lista esa misma cantidad de días antes.
+  var ini = desde || DESDE_EST, fin = "{F}";
+  if (demora) { ini = "(" + ini + "-" + demora + ")"; fin = "({F}-" + demora + ")"; }
+  return "SUMIFS(" + imp + "," + fecha + ",\">=\"&" + ini + "," + fecha + ",\"<\"&" + fin + extra + ")";
+}
+
+// ================================================================== días reales de cobro (tarea 166)
+// Los clientes no pagan el día que vence. La notebook calcula todos los días cuántos días después entra la
+// plata en cada empresa (lector/extras_tablero.py) y deja el dato en Tablero/fuente. Es el MISMO número que usa
+// el tablero web, así las dos proyecciones ponen la cobranza en el mismo día.
+// Si el dato falta o tiene más de 15 días, la columna B da 0 y la cobranza vuelve sola a su vencimiento.
+var HOJA_DEMORA = "Días de cobro", ARCHIVO_DEMORA = "demora_cobranza.json", VIGENCIA_DEMORA = 15;
+var FILA_DEMORA = { A: 5, AA: 6 };
+function _demora_(empresa) { return "'" + HOJA_DEMORA + "'!$B$" + FILA_DEMORA[empresa]; }
+
+// Crea la solapa si no está. Si ya está no la toca: los números los pone actualizarDiasDeCobro.
+function _hojaDiasDeCobro_(ss) {
+  var h = ss.getSheetByName(HOJA_DEMORA);
+  if (h) return h;
+  h = _hojaLimpia_(ss, HOJA_DEMORA, 6);
+  _titulo_(h, "DÍAS DE COBRO · " + _cliente_(ss) + " · cuántos días después del vencimiento entra la plata", 6);
+  h.getRange(2, 1).setValue("Promedio de lo cobrado en los últimos 90 días, pesado por importe. Se actualiza solo. Lo usan Cash, Cash Semanal, Cash Mensual y el tablero.").setFontStyle("italic").setFontColor("#5f6368");
+  h.getRange(4, 1, 1, 6).setValues([["Empresa", "Días que se suman al vencimiento", "Plazo pactado (días)", "Plazo real (días)", "Facturas miradas", "Calculado el"]]).setFontWeight("bold");
+  ["A", "AA"].forEach(function (e) {
+    var f = FILA_DEMORA[e];
+    h.getRange(f, 1).setValue(e);
+    h.getRange(f, 2).setFormula("=IF(ISNUMBER(F" + f + "),IF(TODAY()-F" + f + "<=" + VIGENCIA_DEMORA + ",N(G" + f + "),0),0)").setFontWeight("bold");
+    h.getRange(f, 6).setNumberFormat("dd/mm/yyyy");
+  });
+  h.getRange(4, 7).setValue("Días calculados");
+  h.hideColumns(7);                     // el dato tal como llega; en B queda 0 si es viejo
+  h.setColumnWidths(1, 6, 190);
+  _separadorLocal_(ss, h);
+  return h;
+}
+
+// Trae el último dato de Drive. La llama la importación de cada hora y también "Armar solapa Cash".
+function actualizarDiasDeCobro() {
+  var archivos = _carpetaFuente_().getFilesByName(ARCHIVO_DEMORA);      // tablero_web.gs
+  if (!archivos.hasNext()) {
+    // Drive contestó y el archivo no está: el tablero se quedó sin el dato y volvió al vencimiento. La planilla también.
+    // Si Drive falla, la línea de arriba tira error, no se llega acá y quedan los últimos días.
+    var h = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOJA_DEMORA);
+    if (h) h.getRange(FILA_DEMORA.A, 3, 2, 5).clearContent();
+    return false;
+  }
+  var dato = JSON.parse(archivos.next().getBlob().getDataAsString("UTF-8"));
+  return _escribirDiasDeCobro_(_hojaDiasDeCobro_(SpreadsheetApp.getActiveSpreadsheet()), dato);
+}
+function _escribirDiasDeCobro_(h, dato) {
+  var p = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dato && dato.fecha || ""));
+  if (!p || !dato.empresas) throw new Error("Días de cobro: el archivo no tiene la forma esperada");
+  Object.keys(FILA_DEMORA).forEach(function (e) {
+    var x = dato.empresas[e], f = FILA_DEMORA[e];
+    // Empresa sin dato: queda vacía y su cobranza va en el vencimiento. No se conserva el número anterior.
+    var ok = x && typeof x.dias === "number" && x.dias >= 0;
+    h.getRange(f, 3, 1, 5).setValues([ok ? [x.pactado, x.real, x.facturas, new Date(+p[1], +p[2] - 1, +p[3]), x.dias] : ["", "", "", "", ""]]);
+  });
+  return true;
+}
+
+// El cartel de arriba de Cash y Cash Semanal: dice con cuántos días se está estimando.
+function _fxCartelDemora_() {
+  var tramo = function (e) {
+    var c = _demora_(e);
+    return "\"" + e + " \"&IF(" + c + ">0,\"entra \"&" + c + "&\" días después del vencimiento\",\"en su vencimiento\")";
+  };
+  return "=\"cobranza estimada: \"&" + tramo("A") + "&\" · \"&" + tramo("AA") + "&\" (solapa " + HOJA_DEMORA + ")\"";
 }
 function _proy_(cat, distinto) {
   return "SUMIFS(" + R.movImp + "," + R.movFecha + ",\">=\"&" + DESDE_EST + "," + R.movFecha + ",\"<\"&{F}," + R.movTipo + ",\"Egreso\"," +
@@ -327,8 +397,8 @@ function _planMes_(tipo, auto, banco) {
 // fuente. En el mensual, "prom" = promedio de los 3 meses base × (1+inflación)^n.
 function _renglones_(periodo) {
   var mensual = periodo === "mes";
-  var cobA = _lista_(R.cobPend, R.cobVto, "," + R.cobEmp + ",\"A\"," + R.cobEstado + ",\"<>Cobrado\"," + R.cobObs + ",\"<>REVISAR*\"");
-  var cobAA = _lista_(R.cobPend, R.cobVto, "," + R.cobEmp + ",\"AA\"," + R.cobEstado + ",\"<>Cobrado\"," + R.cobObs + ",\"<>REVISAR*\"", DESDE_EST_AA);
+  var cobA = _lista_(R.cobPend, R.cobVto, "," + R.cobEmp + ",\"A\"," + R.cobEstado + ",\"<>Cobrado\"," + R.cobObs + ",\"<>REVISAR*\"", null, _demora_("A"));
+  var cobAA = _lista_(R.cobPend, R.cobVto, "," + R.cobEmp + ",\"AA\"," + R.cobEstado + ",\"<>Cobrado\"," + R.cobObs + ",\"<>REVISAR*\"", DESDE_EST_AA, _demora_("AA"));
   var chqT = _lista_(R.chqImp, R.chqFecha, "," + R.chqTipo + ",\"Terceros*\"," + R.chqEstado + ",\"En Cartera\"," + R.chqObs + ",\"<>REVISAR*\"");
   var pagA = _lista_(R.pagPend, R.pagVto, "," + R.pagEmp + ",\"A\"," + R.pagEstado + ",\"<>Pagado\"," + R.pagObs + ",\"<>REVISAR*\"");
   var pagAA = _lista_(R.pagPend, R.pagVto, "," + R.pagEmp + ",\"AA\"," + R.pagEstado + ",\"<>Pagado\"," + R.pagObs + ",\"<>REVISAR*\"", DESDE_EST_AA);
@@ -341,9 +411,9 @@ function _renglones_(periodo) {
 
   var ingresos = [
     { n: "Cobranza acreditada", real: _real_("Ingreso", "Cobranza Facturas"), est: mensual ? "" : cobA, como: "prom",
-      f: "real: transferencias y depósitos de clientes (extracto) + cobros en la caja de A (Tango); un depósito de la caja en el banco resta en la caja y suma en el banco: cuenta una vez · estimado: " + (mensual ? "promedio × inflación" : "facturas A que vencen en Tango") },
+      f: "real: transferencias y depósitos de clientes (extracto) + cobros en la caja de A (Tango); un depósito de la caja en el banco resta en la caja y suma en el banco: cuenta una vez · estimado: " + (mensual ? "promedio × inflación" : "facturas A de Tango, en su vencimiento más los días reales de cobro") },
     { n: "Cobranza AA (efectivo)", real: _real_("Ingreso", "Cobranza AA"), est: cobAA, como: "lista", lista: cobAA,
-      f: "real: recibos de AA en la tesorería de Tango (efectivo) · estimado: facturas AA que vencen en Tango" },
+      f: "real: recibos de AA en la tesorería de Tango (efectivo) · estimado: facturas AA de Tango, en su vencimiento más los días reales de cobro" },
     { n: "Cheques de clientes (depositados y descontados)", real: _real_("Ingreso", "Cheques") + "+" + _real_("Ingreso", "Descuento de Cheques"), est: mensual ? "" : chqT, como: "prom",
       f: "real: cheques depositados + venta de valores / descuento (extracto) · estimado: " + (mensual ? "promedio × inflación" : "cheques en cartera por fecha de cobro") },
     { n: "Sin identificar (tiene que ser 0)", real: _real_("Ingreso", "Otros"), est: "", como: "cero", f: "lo que el banco acreditó sin decir qué es" },
@@ -433,9 +503,11 @@ function _armarPeriodica_(ss, nombre, periodo) {
   h.getRange(5, 2).setFormula("=MAX(" + ["Tango AA*", "Tango caja A*"].map(function (o) {
     return "MAXIFS(" + R.movFecha + "," + R.movOrigen + ",\"" + o + "\")"; }).join(",") + ")").setNumberFormat("dd/mm/yyyy");
   h.getRange(5, 3).setValue("las cajas de A y AA salen de la tesorería de Tango; lo real de cada origen suma por su fecha, no por la del banco").setFontStyle("italic").setFontColor("#5f6368");
+  // En la fila 4: la C2 la usa el aviso del control.
+  if (!mensual) h.getRange(4, 3).setFormula(_fxCartelDemora_()).setFontStyle("italic").setFontColor("#5f6368");
   if (mensual) {
     h.getRange(4, 1).setValue("Inflación mensual (editable)"); h.getRange(4, 2).setValue(INFLACION_MENSUAL).setNumberFormat("0.0%").setBackground("#fff8e1");
-    h.getRange(4, 3).setValue("← cambiá este número y se recalcula lo estimado. Base: promedio de los 3 meses cerrados × (1 + inflación)^n; lo que tiene fecha va por su fecha; las cuotas y planes salen de la solapa Plan.").setFontStyle("italic").setFontColor("#5f6368");
+    h.getRange(4, 3).setValue("← cambiá este número y se recalcula lo estimado. Base: promedio de los 3 meses cerrados × (1 + inflación)^n; lo que tiene fecha va por su fecha; las cuotas y planes salen de la solapa Plan.").setNote("En las columnas futuras, la cobranza de AA entra en su vencimiento más los días de la solapa " + HOJA_DEMORA + ". La de A sale del promedio de lo cobrado, que ya trae la demora adentro.").setFontStyle("italic").setFontColor("#5f6368");
   }
 
   // ---- fechas de inicio de cada columna
@@ -653,26 +725,26 @@ function _armarPeriodica_(ss, nombre, periodo) {
 
   // ---- descubierto: acordado · usado · disponible. Con extracto, banco por banco (un banco
   //      excedido no se compensa con otro en positivo); hacia adelante, sobre el total.
-  var rB = function (c) { return L(c) + primeraBanco + ":" + L(c) + ultimoBanco; };
   var rA = _colLetra_(colAcuerdo) + primeraBanco + ":" + _colLetra_(colAcuerdo) + ultimoBanco;
+  // Las cajas en efectivo no tienen descubierto (tarea 165): no cuentan como usado y van sumadas entre ellas,
+  // porque una paga gastos de la otra. Antes una caja en negativo figuraba como deuda con el banco.
   h.getRange(fila, 1).setValue("Descubierto acordado con los bancos");
   for (var c7 = 0; c7 < nCols; c7++) h.getRange(fila, 2 + c7).setFormula("=SUM(" + rA + ")");
   var filaAcordado = fila++;
   h.getRange(fila, 1).setValue("Descubierto usado (saldos en negativo)");
   // "real" acá = la columna termina antes del último extracto (banco por banco); si no, sobre el cierre estimado
   var esReal = function (c) { return F(c) + "-1<=$B$3"; };
-  for (var c8 = 0; c8 < nCols; c8++) h.getRange(fila, 2 + c8).setFormula("=IF(" + esReal(c8) + ",SUMPRODUCT((" + rB(c8) + "<0)*(-" + rB(c8) + ")),MAX(0,-" + L(c8) + filaCierre + "))");
+  for (var c8 = 0; c8 < nCols; c8++) h.getRange(fila, 2 + c8).setFormula("=IF(" + esReal(c8) + "," + _fxDescubiertoUsado_(bancos, L(c8), primeraBanco) + ",MAX(0,-" + L(c8) + filaCierre + "))");
   var filaUsado = fila++;
   h.getRange(fila, 1).setValue("Descubierto disponible (acordado − usado, banco por banco)").setFontWeight("bold");
   for (var c9 = 0; c9 < nCols; c9++) {
-    var porBanco = "(" + rA + "+(" + rB(c9) + "<0)*" + rB(c9) + ")";
-    h.getRange(fila, 2 + c9).setFormula("=IF(" + esReal(c9) + ",SUMPRODUCT((" + porBanco + ">0)*" + porBanco + "),MAX(0," + L(c9) + filaAcordado + "-" + L(c9) + filaUsado + "))").setFontWeight("bold");
+    h.getRange(fila, 2 + c9).setFormula("=IF(" + esReal(c9) + "," + _fxDescubiertoDisponible_(bancos, L(c9), primeraBanco, _colLetra_(colAcuerdo)) + ",MAX(0," + L(c9) + filaAcordado + "-" + L(c9) + filaUsado + "))").setFontWeight("bold");
   }
   var filaDispDesc = fila++;
   // con extracto: saldos en positivo + descubierto disponible banco por banco. Estimado: cierre + acordado
   // (puede dar negativo: es lo que falta aun usando todo el descubierto).
   h.getRange(fila, 1).setValue("Saldo disponible pagando toda la deuda (positivos + descubierto disponible)").setFontWeight("bold");
-  for (var c10 = 0; c10 < nCols; c10++) h.getRange(fila, 2 + c10).setFormula("=IF(" + esReal(c10) + ",SUMPRODUCT((" + rB(c10) + ">0)*" + rB(c10) + ")+" + L(c10) + filaDispDesc + "," + L(c10) + filaCierre + "+" + L(c10) + filaAcordado + ")").setFontWeight("bold");
+  for (var c10 = 0; c10 < nCols; c10++) h.getRange(fila, 2 + c10).setFormula("=IF(" + esReal(c10) + "," + _fxPositivos_(bancos, L(c10), primeraBanco) + "+" + L(c10) + filaDispDesc + "," + L(c10) + filaCierre + "+" + L(c10) + filaAcordado + ")").setFontWeight("bold");
   h.getRange(fila, 1, 1, colFuente).setBackground("#fce8e6");
   fila++;
   h.getRange(fila, 1).setValue("Saldo disponible pagando solo lo que sale sí o sí").setFontWeight("bold");
@@ -1133,6 +1205,7 @@ function armarInstrucciones() {
     ["Cartera de Cheques", "LISTA: cheques de terceros en cartera y cheques propios entregados", "Tango → lector → importación automática", "el sistema"],
     ["Deuda Bancaria", "LISTA: A) cada línea con su capital · B) cronograma: cada cuota pendiente. 'Debito Automatico' dice si el banco la debita solo", "mapa de deuda + extractos → lector → importación automática", "el sistema · el capital, a mano si el banco no manda tabla"],
     ["Deuda Impositiva", "LISTA: cada deuda con ARCA / DGR / municipio, con vencimiento. 'Debito Automatico' = planes con débito en CBU", "planilla de impuestos → lector → importación automática", "el sistema"],
+    ["Días de cobro", "Cuántos días después del vencimiento entra la plata en A y en AA, según lo cobrado en 90 días. Corre la cobranza estimada", "fotos diarias de Tango → notebook → importación automática", "el sistema"],
     ["Registro", "Una fila por cada importación automática: cuándo, qué archivo, cuántas filas, o el error", "lo escribe el disparador", "nadie"],
   ]);
 
@@ -1154,15 +1227,15 @@ function armarInstrucciones() {
     ["Venció en el período y no se pagó", "Facturas de proveedores e impuestos con vencimiento en ese período que siguen impagos (solo en lo real). Es la parte de la operación que se financió NO pagando."],
     ["Resultado de la operación pagando lo que vencía", "Lo que hubiera quedado pagando todo lo que venció. Es el número honesto de la operación."],
     ["7 · Control del día (Cash) / Control de cierre (Cash Mensual)", "En días con extracto y meses cerrados compara el saldo real con el saldo anterior más los movimientos y dice de dónde sale la diferencia. REVISAR = hay una diferencia de $ 1 o más en Cash, o $ 1 M o más en Cash Mensual en bancos, transferencias internas o movimientos sin renglón. El efectivo se muestra aparte y no marca el mes: los préstamos entre cajas no se registran y no cierra al peso."],
-    ["Descubierto acordado · usado · disponible", "Acordado: lo que cada banco autorizó. Usado: los saldos en negativo. Disponible: acordado − usado, banco por banco (un banco excedido no se compensa con otro en positivo). Hacia adelante, sobre el total."],
-    ["Saldo disponible", "Saldos en positivo + descubierto disponible, en los dos escenarios. Negativo = no se cubre lo comprometido ni usando todo el descubierto: hay que elegir."],
+    ["Descubierto acordado · usado · disponible", "Acordado: lo que cada banco autorizó. Usado: los saldos en negativo de los bancos (una caja en efectivo no cuenta). Disponible: acordado − usado, banco por banco (un banco excedido no se compensa con otro en positivo). Hacia adelante, sobre el total."],
+    ["Saldo disponible", "Bancos en positivo + el efectivo de las cajas (sumadas entre ellas) + descubierto disponible, en los dos escenarios. Negativo = no se cubre lo comprometido ni usando todo el descubierto: hay que elegir."],
     ["6 · Atrasado hoy", "Stock por concepto y detalle por vencimiento original: cada importe va al día, semana o mes en que venció. Fuera de la curva; no cambia cierres. Antes/después de las fechas visibles se muestra aparte. Total menos repartido debe dar 0; si no, revisar fechas. Excluye vencido a cobrar y conserva los filtros del stock. Baja cuando la lista actualizada registra el pago; no basta el extracto. Se paga por decisión, en Plan."],
   ]);
 
   seccion("3 · Cada renglón: qué es lo real y qué es lo estimado");
   tabla(["Renglón", "REAL (columnas pasadas)", "ESTIMADO (columnas futuras)"], [
-    ["Cobranza acreditada", "transferencias y depósitos de clientes + cobros en la caja de A (Movimientos · Cobranza Facturas). El depósito de la caja en el banco resta en la caja: el cobro cuenta una sola vez", "diario/semanal: facturas A que vencen (Cuentas a Cobrar) · mensual: promedio × inflación"],
-    ["Cobranza AA (efectivo)", "recibos de AA en la tesorería de Tango (Movimientos · Cobranza AA, Origen Tango AA)", "facturas AA que vencen (Cuentas a Cobrar)"],
+    ["Cobranza acreditada", "transferencias y depósitos de clientes + cobros en la caja de A (Movimientos · Cobranza Facturas). El depósito de la caja en el banco resta en la caja: el cobro cuenta una sola vez", "diario/semanal: facturas A (Cuentas a Cobrar) en su vencimiento más los días reales de cobro (solapa Días de cobro) · mensual: promedio × inflación"],
+    ["Cobranza AA (efectivo)", "recibos de AA en la tesorería de Tango (Movimientos · Cobranza AA, Origen Tango AA)", "facturas AA (Cuentas a Cobrar) en su vencimiento más los días reales de cobro (solapa Días de cobro)"],
     ["Cheques de clientes", "cheques depositados + venta de valores / descuento (Movimientos · Cheques + Descuento de Cheques)", "diario/semanal: cheques en cartera por fecha de cobro · mensual: promedio × inflación"],
     ["Sin identificar", "lo que el banco acreditó sin decir qué es (Movimientos · Otros)", "tiene que ser 0"],
     ["Proveedores A", "pagos a proveedores, por banco y por la caja de A (Movimientos · Proveedores)", "diario/semanal: facturas A que vencen (Cuentas a Pagar) · mensual: el mayor entre eso y el promedio × inflación"],
@@ -1292,6 +1365,7 @@ function _colorearBancos_(h, bancos, margen, auxiliares, colAcuerdo, nCols, D, L
     // no pintaban (el rango arranca en la columna separadora) y esto además viaja al exportar.
     // Verde = le queda aire · rojo = excedido · ámbar = usó justo todo el acuerdo.
     h.getRange(r, 2, 1, nCols).setNumberFormat("#,##0;-#,##0;0");
+    if (b.caja) return;                 // el semáforo es del descubierto: una caja en efectivo no tiene (tarea 165)
     // El semáforo mira DOS cosas, así que va por formato condicional y no por formato de número:
     //   rojo    = el margen quedó negativo → se pasó del acuerdo
     //   ámbar   = el saldo del banco es negativo pero el acuerdo lo cubre → está usando el descubierto
@@ -1307,6 +1381,26 @@ function _colorearBancos_(h, bancos, margen, auxiliares, colAcuerdo, nCols, D, L
       .setFontColor("#b06000").setRanges([rango]).build());
   });
   h.setConditionalFormatRules(reglas);
+}
+
+// Las tres cuentas del descubierto, renglón por renglón. El banco i está en la fila primera + i de los saldos reales.
+function _sumaFilas_(bancos, cuales, termino) {
+  var partes = [];
+  bancos.forEach(function (b, i) { if (cuales(b)) partes.push(termino(i)); });
+  return partes.join("+") || "0";
+}
+function _esBanco_(b) { return !b.caja; }
+function _esCaja_(b) { return !!b.caja; }
+function _fxDescubiertoUsado_(bancos, col, primera) {
+  return _sumaFilas_(bancos, _esBanco_, function (i) { return "MAX(0,-N(" + col + (primera + i) + "))"; });
+}
+function _fxDescubiertoDisponible_(bancos, col, primera, colAcuerdo) {
+  return _sumaFilas_(bancos, _esBanco_, function (i) { return "MAX(0,N($" + colAcuerdo + (primera + i) + ")+MIN(0,N(" + col + (primera + i) + ")))"; });
+}
+function _fxPositivos_(bancos, col, primera) {
+  // Bancos en positivo + el efectivo de todas las cajas juntas, con su signo.
+  return _sumaFilas_(bancos, _esBanco_, function (i) { return "MAX(0,N(" + col + (primera + i) + "))"; }) +
+    "+" + _sumaFilas_(bancos, _esCaja_, function (i) { return "N(" + col + (primera + i) + ")"; });
 }
 
 function _bancos_(ss) {

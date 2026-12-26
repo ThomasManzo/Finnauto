@@ -165,7 +165,7 @@ def refinanciacion(contrato, unidad, hoy, dias=45):
     """La refi, aparte: es obligacion pero no tiene tolerancia de proveedor."""
     u = _unidad_real(unidad)
     hasta = (datetime.date.fromisoformat(hoy)
-             + datetime.timedelta(days=dias)).isoformat()
+             + datetime.timedelta(days=dias - 1)).isoformat()
     venc = fut = 0.0
     cuotas = []
     for x in contrato.get("deuda_droguerias", []):
@@ -194,7 +194,7 @@ def salidas(contrato, unidad, hoy, dias=15, tope=12):
     """
     u = _unidad_real(unidad)
     hasta = (datetime.date.fromisoformat(hoy)
-             + datetime.timedelta(days=dias)).isoformat()
+             + datetime.timedelta(days=dias - 1)).isoformat()
     filas = []
     for x in contrato.get("egresos_cashflow", []):
         if x.get("intercompany"):
@@ -224,7 +224,7 @@ def gastos_del_periodo(contrato, unidad, hoy, dias=45, tope=8, cliente="maga"):
     from simulador import disponibilidad as D
     u = _unidad_real(unidad)
     hasta = (datetime.date.fromisoformat(hoy)
-             + datetime.timedelta(days=dias)).isoformat()
+             + datetime.timedelta(days=dias - 1)).isoformat()
     # Se guarda el detalle ademas del total: sin eso la barra dice "cuanto" pero
     # no "de que", y la primera pregunta frente a una barra grande es de que
     # esta hecha.
@@ -388,9 +388,12 @@ def hallazgos(contrato):
     if venc:
         out.append({
             "titulo": "Cobranza que venció y no entró",
-            "cuerpo": ("Plata que te deben con fecha ya pasada. No está contada "
-                       "como segura en ningún número de este informe: si entra, "
-                       "todo mejora; darla por hecha sería engañarse."),
+            "cuerpo": ("Plata que te deben con fecha ya pasada. " + (
+                       "La que venció hace pocos días está en la proyección, porque los clientes pagan después del "
+                       "vencimiento; la más atrasada no está contada en ningún número."
+                       if (contrato.get("demora_cobranza") or {}).get("empresas") else
+                       "No está contada como segura en ningún número de este informe: si entra, todo mejora; "
+                       "darla por hecha sería engañarse.")),
             "monto": venc})
 
     # 5. Lo que el lector dejó afuera a propósito (filas "REVISAR:" de la planilla:
@@ -402,6 +405,27 @@ def hallazgos(contrato):
                         "monto": h.get("monto")})
     return out
 
+
+
+def con_dias_reales(contrato):
+    """Copia del contrato para proyectar: cada factura a cobrar, en la fecha en que se espera la plata (tarea 165).
+
+    Los clientes no pagan el día que vence. `demora_cobranza` trae cuántos días después entra la plata en cada empresa
+    (lector/extras_tablero.py). Se corre toda factura, también la vencida hace pocos días: es la que entra en estos.
+    La que venció hace más que la demora queda en el pasado y no se cuenta, como siempre.
+    Solo para lo que proyecta caja: vencido, a cobrar y calendario siguen con el vencimiento verdadero.
+    """
+    empresas = (contrato.get("demora_cobranza") or {}).get("empresas") or {}
+    if not empresas:
+        return contrato
+    lista = []
+    for x in contrato.get("cuentas_a_cobrar_droguerias", []):
+        demora = (empresas.get(x.get("unidad")) or {}).get("dias")
+        if demora and x.get("fecha"):
+            f = datetime.date.fromisoformat(x["fecha"][:10]) + datetime.timedelta(days=demora)
+            x = dict(x, fecha=f.isoformat())
+        lista.append(x)
+    return dict(contrato, cuentas_a_cobrar_droguerias=lista)
 
 
 def ingresos_por_dia(contrato, unidad, hoy, dias=30):
@@ -512,7 +536,7 @@ def a_cobrar(contrato, unidad, hoy, dias=45):
     """
     u = _unidad_real(unidad)
     hasta = (datetime.date.fromisoformat(hoy)
-             + datetime.timedelta(days=dias)).isoformat()
+             + datetime.timedelta(days=dias - 1)).isoformat()
     agg = defaultdict(lambda: {"vencido": 0.0, "por_vencer": 0.0, "que_es": ""})
     venc = fut = 0.0
 
@@ -644,8 +668,8 @@ PATEABLES = [
     # la verdad por defecto, y destildando el grupo se ve "si lo sigo pateando".
     ("vencido", "Deuda ya vencida (a regularizar)",
      "Ya vencio. Se cuenta el primer dia: si no se paga, la caja parece mejor de lo que es."),
-    ("droguerias", "Pago a droguerias",
-     "Se puede correr, pero el atraso se acumula y a las 2-3 semanas te bloquean la compra."),
+    ("droguerias", "Pago a proveedores",
+     "Se puede correr, pero el atraso se acumula."),
     ("refi", "Refinanciacion",
      "Se puede patear hasta el vencimiento del mes siguiente: 2 semanas."),
     ("socios", "Retiros de socios",
@@ -659,8 +683,7 @@ PATEABLES = [
     ("impuestos", "Impuestos y servicios",
      "Se puede correr unos dias, con recargo."),
     ("intercompany", "Pago a la otra empresa del grupo",
-     "Speedmed le factura a MAGA al costo y sin necesidad de que pague: hoy MAGA "
-     "solo transfiere cuando Speed necesita cubrir cheques."),
+     "Se transfiere cuando la otra empresa necesita cubrir cheques: no es una obligacion con fecha."),
     ("otros", "Otros egresos", ""),
 ]
 
@@ -1086,25 +1109,45 @@ def deuda_bancaria(contrato, unidad, hoy):
     }
 
 
-def cuentas_de_hoy(contrato, unidad):
+# Con más días que estos sin extracto, el saldo de un banco se marca como viejo.
+DIAS_SALDO_VIEJO = 5
+
+
+def clave_cuenta(saldo):
+    """Banco y número, como los busca lector/extras_tablero.py: dos bancos pueden tener el mismo número de cuenta."""
+    return "%s %s" % (str(saldo.get("banco") or "?").strip().replace(" ", "_"), str(saldo.get("cuenta") or "").strip())
+
+
+def cuentas_de_hoy(contrato, unidad, cajas_juntas=False):
     """La caja de hoy, cuenta por cuenta: cada banco (último saldo) y cada caja (arqueo + Tango).
+
+    Con `cajas_juntas`, en la vista del grupo las cajas en efectivo van en un solo renglón (tarea 165): si una paga
+    gastos de la otra y el pase no se anota, por separado no dicen cuánto efectivo hay.
+    `viejo` = días que tiene el dato de un banco, solo si pasa de DIAS_SALDO_VIEJO. Sin saber hasta cuándo llega el
+    extracto se usa el último movimiento y se dice así: puede ser una cuenta quieta.
 
     Suma lo mismo que «Caja de hoy»: son los mismos saldos. Sirve para ver dónde está la plata y de
     cuándo es cada dato (tarea 53).
     """
     out = []
+    hoy = datetime.date.fromisoformat(D.hoy_de(contrato))
+    extractos = contrato.get("extractos_hasta") or {}
     for s in contrato.get("saldos") or []:
         if unidad != GRUPO and _unidad_real(s.get("unidad")) != unidad:
             continue
         # "De cuándo es el dato": solo la fecha (pedido de Thomas, 08/10/2026). La caja ya es el
         # arqueo más los movimientos de Tango; el banco, su saldo al cierre de ese día.
-        nota = "al %s" % _dd(s.get("fecha"))
+        hasta = None if s.get("es_caja") else extractos.get(clave_cuenta(s))
+        fecha = max(str(s.get("fecha") or ""), hasta or "")
+        nota = "al %s" % _dd(fecha)
+        dias = (hoy - datetime.date.fromisoformat(fecha[:10])).days if len(fecha) >= 10 else 0
+        viejo = dias if dias > DIAS_SALDO_VIEJO and not s.get("es_caja") else None
         if s.get("es_caja"):
             nombre = s.get("nombre_caja") or s.get("banco")
         else:
             nombre = _NOMBRES_BANCO.get(_norm_banco(s.get("banco")), str(s.get("banco") or "Sin banco").title())
         out.append({"nombre": nombre, "unidad": s.get("unidad") or "", "saldo": float(s.get("saldo") or 0),
-                    "es_caja": bool(s.get("es_caja")), "nota": nota, "cuenta": str(s.get("cuenta") or "")})
+                    "es_caja": bool(s.get("es_caja")), "nota": nota, "viejo": viejo, "extracto": bool(hasta), "cuenta": str(s.get("cuenta") or "")})
     # Un banco con dos cuentas: se agregan los últimos números de cada una para distinguirlas.
     repetidos = {n for n in [x["nombre"] for x in out if not x["es_caja"]]
                  if sum(1 for y in out if y["nombre"] == n) > 1}
@@ -1112,6 +1155,11 @@ def cuentas_de_hoy(contrato, unidad):
         if x["nombre"] in repetidos and x["cuenta"]:
             x["nombre"] += " · cta. …" + x["cuenta"].replace(" ", "")[-4:]
         del x["cuenta"]
+    cajas = [x for x in out if x["es_caja"]]
+    if cajas_juntas and unidad == GRUPO and len(cajas) > 1:
+        out = [x for x in out if not x["es_caja"]]
+        out.append(dict(cajas[0], nombre="Cajas " + " y ".join(sorted(x["unidad"] for x in cajas)) + " juntas",
+                        unidad=" y ".join(sorted(x["unidad"] for x in cajas)), saldo=sum(x["saldo"] for x in cajas)))
     # Primero las cajas (la plata física), después los bancos por saldo.
     out.sort(key=lambda x: (not x["es_caja"], x["unidad"], -x["saldo"]))
     return out
@@ -1154,14 +1202,20 @@ def faltantes(contrato):
                    "los totales y las proyecciones no incluyen esa caja.")
     # La caja: que cuentas estan al dia y cuales siguen con la carga manual.
     hoy = D.hoy_de(contrato)
+    # Cuenta por cuenta (tarea 165): el promedio de la empresa tapaba al banco que quedó atrás.
+    for x in cuentas_de_hoy(contrato, GRUPO):
+        if x["viejo"] and (x["extracto"] or contrato.get("extractos_hasta")):
+            out.append(("<b>%s: el extracto llega hasta el %s</b> (hace %d días). La caja de hoy usa ese saldo." if x["extracto"] else
+                        "<b>%s: el último movimiento es del %s</b> (hace %d días) y no se sabe hasta cuándo llega el extracto.")
+                       % (x["nombre"], x["nota"].replace("al ", ""), x["viejo"]))
     viejos = OrderedDict()
     for s in contrato.get("saldos") or []:
         f = s.get("fecha")
-        if f and f < hoy:
+        if f and f < hoy and not contrato.get("extractos_hasta"):
             u = s.get("unidad") or "?"
             viejos[u] = max(viejos.get(u, ""), f)
     fs = (contrato.get("_origen") or {}).get("fecha_saldos")
-    if not viejos and fs and fs < hoy:
+    if not viejos and not contrato.get("extractos_hasta") and fs and fs < hoy:
         viejos["?"] = fs
     for u, f in viejos.items():
         dd = f[8:10] + "/" + f[5:7]
@@ -1235,16 +1289,10 @@ def _memoria_tablero(cliente, paquete):
     """
     try:
         from memoria import tablero as MT
-        rutas = [r for r in MT.snapshots(cliente)
-                 if paquete["fecha"] not in os.path.basename(r)]
-        if not rutas:
-            return {"hay": False,
-                    "por_que": "todavia no hay ninguna proyeccion guardada de "
-                               "otro dia contra la cual comparar"}
-        snap = MT.leer(rutas[-1])
-        c = MT.conciliar(snap, paquete)
-        return {"hay": True, "desde": snap["corte"],
-                "frases": MT.en_palabras(c), "unidades": c["unidades"]}
+        c = MT.comparar(cliente, paquete)
+        if not c["guardadas"]:
+            return {"hay": False, "por_que": "todavia no hay ninguna proyeccion guardada de otro dia contra la cual comparar"}
+        return dict(c, hay=bool(c["filas"]), por_que="las proyecciones guardadas son de hace mas de un mes")
     except Exception as e:
         return {"hay": False, "por_que": "no se pudo leer la memoria: %s" % e}
 
@@ -1379,7 +1427,9 @@ def armar(contrato, cliente="maga"):
     us = POS.unidades(contrato)
     unidades = [GRUPO] + us if len(us) > 1 else us
 
-    _, escen = POS.calcular(contrato, dias=45)
+    # Todo lo que proyecta caja usa los días reales de cobro; lo que muestra deuda, el vencimiento.
+    para_caja = con_dias_reales(contrato)
+    _, escen = POS.calcular(para_caja, dias=45)
     esc_por_unidad = {}
     for u in unidades:
         if u == GRUPO:
@@ -1393,29 +1443,30 @@ def armar(contrato, cliente="maga"):
     datos = {}
     for u in unidades:
         datos[u] = {
-            "kpis": kpis(contrato, u),
-            "cuentas": cuentas_de_hoy(contrato, u),
-            "puente": puente(contrato, u, 45, modo),
+            "kpis": kpis(para_caja, u),
+            "cuentas": cuentas_de_hoy(contrato, u, cajas_juntas=bool(vocab.get("nota_cajas_juntas"))),
+            "efectivo_junto": sum(x["saldo"] for x in cuentas_de_hoy(contrato, GRUPO) if x["es_caja"]),
+            "puente": puente(para_caja, u, 45, modo),
             "proveedores": proveedores(contrato, u, cliente, hoy),
             "salidas": salidas(contrato, u, hoy),
             "gastos": gastos_del_periodo(contrato, u, hoy, cliente=cliente),
             "escenarios": esc_por_unidad[u],
-            "retiro": retiro_por_ventana(contrato, u),
-            "ingresos_dia": ingresos_por_dia(contrato, u, hoy),
+            "retiro": retiro_por_ventana(para_caja, u),
+            "ingresos_dia": ingresos_por_dia(para_caja, u, hoy),
             "a_cobrar": a_cobrar(contrato, u, hoy),
             "calendario": calendario(contrato, u, hoy),
-            "proyeccion": proyeccion(contrato, u, hoy, modo=modo),
+            "proyeccion": proyeccion(para_caja, u, hoy, modo=modo),
             # El escenario "y ademas le pago a la otra empresa del grupo".
-            "proyeccion_ic": proyeccion(contrato, u, hoy, con_intercompany=True, modo=modo),
+            "proyeccion_ic": proyeccion(para_caja, u, hoy, con_intercompany=True, modo=modo),
             # Modo stock: cuanto del vencido se puede pagar en cada ventana.
-            "capacidad": capacidad_de_pago(contrato, u, hoy, cliente) if modo == STOCK else None,
+            "capacidad": capacidad_de_pago(para_caja, u, hoy, cliente) if modo == STOCK else None,
             # La deuda con los bancos como stock: por banco, vencido, proximos 30 dias, margen.
             "deuda_bancaria": deuda_bancaria(contrato, u, hoy),
             "deuda_impositiva_debito": deuda_impositiva_por_debito(contrato, u, hoy),
             # El plan minimo para cada ventana que ofrece el timeline.
             # Se precalculan porque el HTML no calcula plata: mover el slider
             # cambia de plan, no lo recalcula.
-            "planes": planes_por_ventana(contrato, u, hoy, cliente),
+            "planes": planes_por_ventana(para_caja, u, hoy, cliente),
             "refi": refinanciacion(contrato, u, hoy),
         }
 
@@ -1447,6 +1498,7 @@ def armar(contrato, cliente="maga"):
         "hallazgos": hallazgos(contrato),
         "faltantes": faltantes(contrato),
         "modo_vencido": modo,
+        "demora_cobranza": contrato.get("demora_cobranza"),
         "tablero": opciones_tablero(cliente),
         "memoria": memoria_del_cliente(cliente),
         # LO QUE DIJIMOS LA VEZ PASADA, contra lo que pasa hoy.

@@ -380,11 +380,13 @@
     "tiene_refi": false,
     "nota_ritmo": "Una cobranza grande de un cliente y treinta dias de despachos parejos no es lo mismo, aunque sumen igual.",
     "nota_a_cobrar": "Las facturas a clientes son cuentas a cobrar: plata ya vendida y no cobrada. Recien es caja el dia que se acredita (o el dia de cobro del cheque, si pagan con cheque).",
-    "no_sabe_cobranza": "<b>Cuánto y cuándo entra la cobranza proyectada por kg.</b> Es el 67% de los ingresos previstos y es una estimacion: hasta que no haya historial de cobros reales por cliente, es el numero menos firme del tablero.",
+    "nota_cajas_juntas": "Las cajas en efectivo de las dos empresas se manejan como una sola: cada una por separado no muestra cuánto efectivo hay.",
     "comprobante": "factura"
   },
   "tango": {
     "_ayuda": "Lo que usa lector/tango.py para convertir los exports de Tango Live en filas de la Sheet. Tango no tiene la 'Categoria' de la planilla: se asigna aca.",
+    "_deuda_vieja_ayuda": "Las facturas impagas que vencieron antes de esta fecha entran a la Sheet marcadas REVISAR y no suman. Es una fecha fija a proposito: se cambia a mano cuando la administracion revisa lo viejo, no sola al cambiar el anio.",
+    "deuda_vieja_antes_de": "2026-01-01",
     "categoria_pagos_por_empresa": {
       "_ayuda": "Categoria (columna de 'Cuentas a Pagar' de la Sheet) que reciben las facturas de proveedores de cada empresa cuando el proveedor no esta en categoria_por_proveedor. Tiene que existir en mapa_categorias.egresos.",
       "A": "Proveedores MP y Logist.",
