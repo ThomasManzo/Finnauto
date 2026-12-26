@@ -83,6 +83,34 @@ def agregar_extras(contrato, drive, hoy, trabajo):
         print("aviso: %s" % e)
 
 
+def dejar_demora(contrato, fuente):
+    """Deja en Drive los días de cobro que usa el tablero, para que la planilla corra su cobranza igual (tarea 166).
+
+    Si el tablero se quedó sin el dato, se saca el archivo: la planilla tiene que volver al vencimiento, como él.
+    """
+    import io
+    import json
+    ruta = os.path.join(fuente, "demora_cobranza.json")
+    try:
+        with io.open(contrato, encoding="utf-8") as f:
+            demora = json.load(f).get("demora_cobranza")
+        if not demora:
+            if os.path.isfile(ruta):
+                os.remove(ruta)
+            return
+        texto = json.dumps(demora, sort_keys=True)
+        if os.path.isfile(ruta):
+            with io.open(ruta, encoding="utf-8") as f:
+                if f.read() == texto:
+                    return                # sin cambios: no se vuelve a subir en cada pasada
+        os.makedirs(fuente, exist_ok=True)
+        with io.open(ruta + ".parte", "w", encoding="utf-8") as f:
+            f.write(texto)
+        os.replace(ruta + ".parte", ruta)
+    except (OSError, ValueError) as e:
+        print("aviso: días de cobro para la planilla: %s" % e)
+
+
 def armar(archivo, destino, hoy, trabajo=TRABAJO):
     """Arma el tablero en `trabajo` y, si está bien, lo deja en `destino` (la carpeta Tablero)."""
     if not os.path.isfile(archivo):
@@ -95,6 +123,7 @@ def armar(archivo, destino, hoy, trabajo=TRABAJO):
     _correr([sys.executable, os.path.join(BASE_REPO, "lector", "cash_limpio.py"), "--archivo", archivo,
              "--cliente", "navar", "--hoy", hoy.isoformat(), "--salida", contrato])
     agregar_extras(contrato, os.path.dirname(os.path.abspath(destino)), hoy, trabajo)
+    dejar_demora(contrato, os.path.join(destino, "fuente"))
     _correr([sys.executable, os.path.join(BASE_REPO, "finauto.py"), "--contrato", contrato,
              "--cliente", "navar", "--salidas", salidas, "--sin-memoria"],
             # Una proyección por día (tarea 161). En Drive y no en la notebook: si se cambia la máquina, la historia queda.

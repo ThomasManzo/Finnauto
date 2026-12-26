@@ -177,3 +177,21 @@ def test_lo_no_aprobado_no_viaja_ni_como_texto():
     assert "vez pasada" in limpieza.codigo(app.JS, app._partes_que_no_van({"en_prueba": True}))
     with pytest.raises(ValueError):
         limpieza.codigo("var a = 1;", ["comparacion"])
+
+
+# ---- tarea 166: los mismos días de cobro, para las pantallas de la planilla
+def test_los_dias_de_cobro_quedan_para_la_planilla(tmp_path, capsys):
+    demora = {"fecha": "2026-03-17", "ventana": 90, "empresas": {"A": {"dias": 12, "pactado": 20.0, "real": 32.0, "facturas": 30}}}
+    c, fuente = tmp_path / "c.json", tmp_path / "fuente"
+    ruta = fuente / "demora_cobranza.json"
+    c.write_text(json.dumps({"demora_cobranza": demora}))
+    AT.dejar_demora(str(c), str(fuente))
+    assert json.loads(ruta.read_text(encoding="utf-8")) == demora
+    antes = ruta.stat().st_mtime_ns
+    AT.dejar_demora(str(c), str(fuente))
+    assert ruta.stat().st_mtime_ns == antes                          # igual: no se reescribe
+    c.write_text("{}")
+    AT.dejar_demora(str(c), str(fuente))
+    assert not ruta.exists()                                         # el tablero volvió al vencimiento: la planilla también
+    AT.dejar_demora(str(tmp_path / "no existe"), str(fuente))
+    assert "aviso" in capsys.readouterr().out                        # si falla, avisa y sigue

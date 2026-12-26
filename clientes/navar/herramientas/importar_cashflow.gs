@@ -198,6 +198,11 @@ function importarLoNuevo() {
     }
   });
   if (!hubo) Logger.log("importarLoNuevo: nada nuevo");
+  // Tarea 166: los días reales de cobro que usan las pantallas del cash. No cuenta como dato nuevo (el tablero
+  // ya los tiene: los calcula él). Si falla, quedan los últimos.
+  if (typeof actualizarDiasDeCobro === "function") {
+    try { actualizarDiasDeCobro(); } catch (e) { Logger.log("días de cobro: " + (e && e.message || e)); }
+  }
   // Tarea 52: si entró algo, copia en Excel para que la notebook rearme el tablero. Si falla, la
   // importación ya quedó hecha: el tablero se rearma con la próxima (y la página avisa si queda viejo).
   if (hubo && typeof _extenderHistorico_ === "function") {
