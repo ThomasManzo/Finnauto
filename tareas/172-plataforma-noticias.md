@@ -27,3 +27,8 @@ Thomas pidió que la cinta de Inicio corra con noticias, además del dólar, las
 ## Límites
 - El filtro es por palabras: alguna noticia floja puede pasar. Se ajusta en `SIRVE` y `SOBRA`.
 - Ámbito ofrece los canales para publicarlos, pero no se encontró un texto que hable de uso comercial. Conviene avisarles por mail antes de vender la plataforma.
+
+## Correcciones de Astra (26/12)
+- No sigue redirecciones a otro sitio, y cada canal tiene 20 segundos en total: uno que contesta de a poco no frena el respaldo ni los avisos.
+- Un canal roto (o una fecha imposible) no frena a los demás. Si llega una página de error, quedan los titulares anteriores.
+- Con el teclado la cinta queda quieta y muestra entera la noticia elegida.
