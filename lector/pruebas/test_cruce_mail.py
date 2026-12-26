@@ -31,6 +31,8 @@ class Reglas(unittest.TestCase):
         con = lambda cuit, *x: dict(mov(*x), cuit=cuit)
         self.assertEqual(cm.anulaciones([con("1", 10, -500, "PAGO UNO"), con("2", 11, 500, "ANUL PAGO UNO")]), set())
         self.assertEqual(len(cm.anulaciones([con("1", 10, -500, "PAGO"), con("1", 11, 500, "REVERSA")])), 2)
+        self.assertEqual(cm.anulaciones([con("1", 10, -500, "DEBITO CUOTA 6"), con("1", 11, 500, "ANUL DEBITO CUOTA 7")]), set())     # mismo CUIT, otra cuota
+        self.assertEqual(cm.anulaciones([con("1", 10, -500, "PRESTAMO 11 CUOTA 7"), con("1", 11, 500, "ANUL PRESTAMO 22 CUOTA 7")]), set())
         # tres débitos iguales y dos anulaciones: queda uno para cargar
         m = [mov(10, -5, "LUZ")] * 3 + [mov(10, 5, "ANULACION LUZ")] * 2
         self.assertEqual(len(cm.anulaciones(m)), 4)
@@ -73,6 +75,10 @@ class Reglas(unittest.TestCase):
             hasta = cm.cobertura(t, sheet, ["UNO 111", "DOS 222", "TRES 333"], {"UNO 111": dt.date(2026, 9, 1)}, dt.date(2026, 10, 7))
             igual = cm.cobertura(t, sheet, ["CUATRO 444", "CINCO 444", "SEIS 111"], {}, dt.date(2026, 10, 7))
             self.assertEqual(set(igual.values()), {None})            # número repetido, o de otro banco: no se adivina
+            # El mismo número en dos bancos: el resumen dice de cuál es cada archivo.
+            Path(t, "resumen_bancos_2026-10-07.md").write_text("### CUATRO · 1 movimientos\n- `X 05.10.xlsx` · cuenta 444 · 1 movimientos\n### SIETE · 1 movimientos\n- `Y 06.10.xlsx` · cuenta 555 · 1 movimientos\n", encoding="utf-8")
+            por_banco = cm.cobertura(t, sheet, ["CUATRO 444", "CINCO 444", "OCHO 555"], {}, dt.date(2026, 10, 7))
+            self.assertEqual(por_banco, {"CUATRO 444": dt.date(2026, 10, 5), "CINCO 444": None, "OCHO 555": None})
             self.assertEqual(hasta, {"UNO 111": dt.date(2026, 10, 6), "DOS 222": dt.date(2026, 9, 30), "TRES 333": None})
 
 

@@ -1204,26 +1204,25 @@ def faltantes(contrato):
     hoy = D.hoy_de(contrato)
     # Cuenta por cuenta (tarea 165): el promedio de la empresa tapaba al banco que quedó atrás.
     for x in cuentas_de_hoy(contrato, GRUPO):
-        if x["viejo"] and (x["extracto"] or contrato.get("extractos_hasta")):
+        if x["viejo"]:
             out.append(("<b>%s: el extracto llega hasta el %s</b> (hace %d días). La caja de hoy usa ese saldo." if x["extracto"] else
                         "<b>%s: el último movimiento es del %s</b> (hace %d días) y no se sabe hasta cuándo llega el extracto.")
                        % (x["nombre"], x["nota"].replace("al ", ""), x["viejo"]))
     viejos = OrderedDict()
     for s in contrato.get("saldos") or []:
         f = s.get("fecha")
-        if f and f < hoy and not contrato.get("extractos_hasta"):
+        if f and f < hoy and s.get("es_caja") and not contrato.get("extractos_hasta"):     # los bancos ya se dijeron arriba, uno por uno
             u = s.get("unidad") or "?"
             viejos[u] = max(viejos.get(u, ""), f)
     fs = (contrato.get("_origen") or {}).get("fecha_saldos")
-    if not viejos and not contrato.get("extractos_hasta") and fs and fs < hoy:
+    if not viejos and not contrato.get("saldos") and fs and fs < hoy:
         viejos["?"] = fs
     for u, f in viejos.items():
         dd = f[8:10] + "/" + f[5:7]
         if u == "?":
             out.append("<b>La caja de hoy es la del %s.</b> Los saldos de banco se cargaron ese día." % dd)
         elif f < (datetime.date.fromisoformat(hoy) - datetime.timedelta(days=5)).isoformat():
-            out.append("<b>La caja de %s es la del %s.</b> Sigue con la carga manual de la planilla vieja, "
-                       "sin extracto de banco." % (_unidad_real(u), dd))
+            out.append("<b>La caja de %s es la del %s.</b> No hay un cierre más nuevo." % (_unidad_real(u), dd))
     return out
 
 

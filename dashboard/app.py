@@ -2147,7 +2147,7 @@ def _para_afuera(paquete):
     """Lo que viaja en el archivo. La comparación contra lo proyectado se muestra solo en la versión de prueba hasta que
     Thomas la vea (tarea 161): las proyecciones se guardan igual, y el día que se apruebe ya hay historia."""
     d = {k: v for k, v in paquete.items() if k != "droguerias"}
-    if not d.get("en_prueba") and (d.get("memoria_tablero") or {}).get("filas"):
+    if not d.get("en_prueba") and "memoria_tablero" in d:      # siempre: si la lectura falla, el error trae rutas de la máquina
         d["memoria_tablero"] = {"hay": False}
     return d
 

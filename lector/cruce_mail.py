@@ -64,12 +64,15 @@ def _pistas(texto):
 
 def _misma_operacion(a, b):
     """¿Hay evidencia de que uno anula al otro, además del importe? El mismo CUIT o algo en común en el texto."""
+    pa, pb = _pistas(a["texto"]), _pistas(b["texto"])
+    # Primero lo que las distingue: el mismo banco o proveedor (mismo CUIT) cobra muchas cuotas del mismo importe.
+    cuotas = lambda p: {x for x in p if x.startswith("CUOTA ")}
+    prestamo = lambda x: set(re.findall(r"PRESTAMO\D{0,6}(\d+)", cz._norm(x["texto"])))
+    for x, y in ((cuotas(pa), cuotas(pb)), (prestamo(a), prestamo(b))):
+        if x and y and x != y:
+            return False
     if a.get("cuit") and b.get("cuit"):
         return a["cuit"] == b["cuit"]
-    pa, pb = _pistas(a["texto"]), _pistas(b["texto"])
-    cuotas = lambda p: {x for x in p if x.startswith("CUOTA ")}
-    if cuotas(pa) and cuotas(pb) and cuotas(pa) != cuotas(pb):
-        return False
     return bool(pa & pb)
 
 
@@ -178,10 +181,15 @@ def cobertura(drive, sheet, cuentas, ultimo_movimiento, hoy):
     resumen = sheet.replace("para_pegar_bancos_", "resumen_bancos_").replace(".xlsx", ".md")
     if os.path.isfile(resumen):
         with io.open(resumen, encoding="utf-8") as f:
-            for m in re.finditer(r"^- `([^`]+)` · cuenta (.+?) · ", f.read(), re.M):
-                fecha = _fecha_del_nombre(os.path.splitext(m.group(1))[0], hoy)
+            banco = None
+            for linea in f:
+                titulo = re.match(r"### (.+?) · \d+ movimientos", linea)      # de qué banco son los archivos que siguen
+                if linea.startswith("#"):
+                    banco = titulo.group(1) if titulo else None
+                m = re.match(r"- `([^`]+)` · cuenta (.+?) · ", linea)
+                fecha = _fecha_del_nombre(os.path.splitext(m.group(1))[0], hoy) if m else None
                 if fecha:
-                    subir(m.group(2), fecha)
+                    subir(m.group(2), fecha, banco)
     return hasta
 
 
@@ -202,8 +210,10 @@ def semanas_anteriores(carpeta, hoy):
         enc = list(next(filas))
         col = {k: next(i for i, e in enumerate(enc) if str(e or "").startswith(k))
                for k in ("Fecha", "Banco", "Concepto", "Importe")}
+        cuit = next((i for i, e in enumerate(enc) if str(e or "").strip() == "CUIT"), None)     # con la misma regla que el cruce de hoy
         movs = [{"fecha": cz._fecha(r[col["Fecha"]]), "cuenta": r[col["Banco"]], "texto": str(r[col["Concepto"]] or ""),
-                 "c": cz._centavos(r[col["Importe"]])} for r in filas if r[col["Fecha"]]]
+                 "c": cz._centavos(r[col["Importe"]]), "cuit": re.sub(r"\D", "", str(r[cuit] or "")) if cuit is not None else ""}
+                for r in filas if r[col["Fecha"]]]
         wb.close()
         fuera = anulaciones(movs)
         quedan = [m for i, m in enumerate(movs) if i not in fuera]

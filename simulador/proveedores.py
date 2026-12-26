@@ -205,7 +205,7 @@ def semanas_de_atraso(filas_vencidas, hoy):
 def analizar(contrato, proveedores, caja, unidad=None, hoy=None, dias=21):
     hoy = hoy or datetime.date.today()
     agg = deuda_por_proveedor(contrato, proveedores, unidad, hoy)
-    hasta = hoy + datetime.timedelta(days=dias)
+    hasta = hoy + datetime.timedelta(days=dias - 1)      # hoy es el día 1, igual que en la proyección
 
     out = []
     for clave, d in agg.items():
@@ -261,7 +261,7 @@ def cobros_de_la_semana(contrato, unidad, hoy, dias):
     Solo cuenta lo que tiene efecto CAJA. Un cheque endosado o una nota de
     credito bajan deuda pero no sirven para pagarle a otro.
     """
-    hasta = (hoy + datetime.timedelta(days=dias)).isoformat()
+    hasta = (hoy + datetime.timedelta(days=dias - 1)).isoformat()
     h = hoy.isoformat()
     total, detalle = 0.0, defaultdict(float)
     for x in contrato.get("cobros_previstos", []):
@@ -321,7 +321,7 @@ def obligaciones_rigidas(contrato, cat_tipos, unidad, hoy, dias):
     Por eso lo rigido se resta ANTES de repartir entre droguerias: es piso, no
     una opcion mas del reparto.
     """
-    hasta = (hoy + datetime.timedelta(days=dias)).isoformat()
+    hasta = (hoy + datetime.timedelta(days=dias - 1)).isoformat()
     h = hoy.isoformat()
     total, detalle = 0.0, defaultdict(float)
     for m in contrato.get("movimientos", []):
@@ -347,7 +347,7 @@ def cheques_endosables(contrato, hoy, dias):
     (entra plata) o endosar (baja deuda con una drogueria). El estado que trae
     la planilla es lo esperado, no lo decidido.
     """
-    hasta = (hoy + datetime.timedelta(days=dias)).isoformat()
+    hasta = (hoy + datetime.timedelta(days=dias - 1)).isoformat()
     h = hoy.isoformat()
     out = []
     for c in contrato.get("cartera_cheques", []):

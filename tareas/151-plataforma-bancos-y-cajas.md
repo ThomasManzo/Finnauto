@@ -8,8 +8,7 @@ La plataforma lee esos mismos archivos: no vuelve a interpretar extractos ni toc
 
 ## Regla
 - Cada solapa es una **foto completa**: entra entera o no entra; lo que ya no está, se da de baja y queda en el historial. La columna ID se ignora: se renumera cada día.
-- **Frenos:** vacío; foto más vieja que la última guardada; fecha futura; bajas por encima de 15 y 2% en bancos, de 60 y 10% en cajas (en cajas se corrigen comprobantes de Tango todo el tiempo:
-  medido en 77 días, la mayor fue de 59).
+- **Frenos:** vacío; foto más vieja que la última guardada; fecha futura; bajas por encima de 15 y 2% en bancos, de 60 y 10% en cajas (en cajas se corrigen comprobantes de Tango todo el tiempo).
 - **Saldo de un banco:** el último del extracto. **Saldo de una caja:** el último cierre cargado a mano más sus movimientos posteriores. Sin cierre no se inventa: «Falta el saldo de Caja X».
 - Dos solapas nuevas en el Excel de cargas a mano: `Cierres_caja` (cuenta, fecha, saldo) y `Descubiertos` (cuenta, importe): lo acordado con cada banco.
 - El descubierto **no es plata propia**: nunca se suma a la caja. Al lado del saldo se dice cuánto queda hasta el límite, banco por banco.
