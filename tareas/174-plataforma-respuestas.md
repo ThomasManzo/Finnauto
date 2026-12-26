@@ -23,3 +23,11 @@ Con el examen de 30 preguntas (privado): cada número tiene que ser igual, al ce
 
 ## No hacer
 Llamar a ninguna IA, abrir pantallas nuevas, escribir en la base (salvo el registro de accesos), tocar `ingestas/` o `lector/`.
+
+## Qué hice (26/12/2026, Claude)
+- `datos/respuestas.py` (motor y catálogo de 14 medidas), comando `preguntar`, 15 pruebas y su parte en `plataforma/LEEME.md`.
+- `ventas.py`: separé de la pantalla la parte que junta y controla (`reunir`, `nombrar`), para que pantalla y motor usen la misma cuenta.
+- Control: batería completa bien; «Ventas» igual que antes en 24 vistas; 607 pedidos distintos con datos reales sin roturas; examen, 23 de 24 preguntas
+  con números iguales. La otra es de criterio: si un cheque en cartera con la fecha pasada se cuenta o va aparte, como en «Cuentas».
+- Los totales por renglón pueden diferir en un centavo del total: Tango manda importes con fracciones de centavo.
+- Falta: la revisión de Astra (va en la próxima tanda) y conectar la IA.
