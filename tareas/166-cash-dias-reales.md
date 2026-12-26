@@ -1,7 +1,7 @@
 # 166 — Cash, Semanal y Mensual con los días reales de cobro
 
 **Pedido de Thomas (26/12/2026):** pasar también las tres pantallas de la planilla a los días reales, para que coincidan con el
-tablero (tarea 165). **Se le muestra antes de instalar.** Rama `tarea/cash-dias-reales`, sale de `tarea/instalacion-navar`.
+tablero (tarea 165). Vio los números antes y dio el **OK para instalar** el mismo día. Rama `tarea/cash-dias-reales`, sale de `tarea/instalacion-navar`.
 
 ## Qué hace
 - `armar_tablero.py` deja los días de cobro que usa el tablero en `Tablero/fuente/demora_cobranza.json`.
