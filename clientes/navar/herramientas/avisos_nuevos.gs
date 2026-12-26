@@ -148,7 +148,8 @@ function _habilesEntre_(desde, hasta) {
 
 // La fecha que dice el nombre de un extracto subido a mano ("Banco al 16.12.xlsx"), sin pasar de `tope`.
 function _fechaExtractoNuevo_(nombre, tope) {
-  var iso = _fechaNombreAviso_(nombre);
+  // "Del 2026-12-01 al 2026-12-16" llega hasta la última.
+  var isos = nombre.match(/(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/g) || [], iso = isos.map(function (x) { return _fechaNombreAviso_(x); }).filter(Boolean).pop();
   if (iso) return iso <= tope ? iso : "";
   // "16.12", "16.12.26" o "16-12-2026". En "16.12.1" el 1 es el número de archivo, no un año.
   var re = /(^|\D)(\d{1,2})[.\-](\d{1,2})(?:[.\-](20\d{2}|[2-9]\d)(?!\d))?(?!\d)/g, m, ultimo = null;
@@ -251,7 +252,7 @@ function _estadoDiario_(ahora, datos) {
 
 function _ddmmAviso_(dia) { return dia.slice(8, 10) + "/" + dia.slice(5, 7); }
 
-// ¿Se manda hoy? memoria: {clave: {desde, problema, primero, avisado}}. Una fuente que llega sale de la memoria;
+// ¿Se manda hoy? memoria: {clave: {desde, problema, primero, avisado, cambio}}. Una fuente que llega sale de la memoria;
 // si vuelve a faltar, si cambia el problema (era la notebook y ahora es el servidor) o si llega un extracto que
 // no alcanza a ponerla al día, empieza de nuevo.
 //   - los lunes (o el primer día hábil de la semana) se manda siempre que falte algo;
@@ -266,8 +267,8 @@ function _ritmoDiario_(hoy, faltan, memoria) {
     var x = {desde: f.desde, problema: problema, primero: sigue ? antes.primero : hoy, avisado: sigue ? antes.avisado : false};
     // Un extracto falta desde el día siguiente al último que llegó; lo demás, desde que se vio.
     var dias = f.extracto && f.desde ? _habilesEntre_(f.desde, _habilAnteriorNuevo_(hoy)) : _habilesEntre_(x.primero, hoy) + 1;
-    // Un problema que cambió se cuenta desde que cambió, aunque el extracto falte hace mucho.
-    if (antes && !sigue && antes.desde === f.desde) dias = 1;
+    // Un problema que cambió se cuenta desde que cambió, aunque el extracto falte hace mucho: ese día y los que siguen.
+    if (antes && antes.desde === f.desde && (!sigue || antes.cambio)) { x.cambio = true; dias = _habilesEntre_(x.primero, hoy) + 1; }
     if (dias < NUEVO_DIAS_REPETIDO) mandar = true;
     else if (!x.avisado) { mandar = true; x.avisado = true; pasan.push(f.nombre); }
     nueva[f.clave] = x;

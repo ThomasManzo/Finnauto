@@ -13,6 +13,7 @@ QUÉ DEVUELVE, por banco y mes
     falta            pasó el día 10 del mes siguiente y en Tango hay menos que en el banco
     de mas           en Tango hay más que en el banco
     pendiente        el mes no terminó o recién termina: se cargan juntos, todavía no falta nada
+    sin carga        en Tango no hay ninguna línea, aunque en el banco los gastos se compensen y den cero
     sin extracto     el extracto no llega a fin de mes: no se puede comparar
 """
 
@@ -74,12 +75,14 @@ def comparar(detalle, hoy, hasta):
         fin = datetime.date(anio, m, calendar.monthrange(anio, m)[1])
         banco, tango = -cobro[k] / 100.0, -cargado[k] / 100.0
         dif = round(banco - tango, 2)
-        if hoy <= fin + datetime.timedelta(days=DIA_DE_CARGA) and dif > 0:
+        if hoy <= fin + datetime.timedelta(days=DIA_DE_CARGA) and (dif > 0 or not lineas[k]):
             estado = "pendiente"
         elif llega[b] is None or (fin - llega[b]).days > 3:
             estado = "sin extracto"
-        elif not lineas[k] and dif > 0:
-            estado = "falta"              # por chico que sea: si en Tango no hay ninguna carga, no está cargado
+        elif not lineas[k]:
+            # Si en Tango no hay ninguna carga, no está cargado: ni por ser poco, ni porque en el banco los gastos y sus
+            # devoluciones se compensen y el total dé cero.
+            estado = "falta" if dif > 0 else "sin carga"
         elif abs(dif) <= max(MINIMO, TOLERANCIA * banco):
             estado = "cargado"
         else:
@@ -112,10 +115,14 @@ def en_palabras(filas, plata):
         for x in de("de mas"):
             partes.append("%s: en Tango hay %s más que en el banco" % (x["banco"], plata(round(-x["diferencia"] * 100))))
             revisar.append(x["banco"])
+        for x in de("sin carga"):
+            partes.append("%s: en Tango no hay ninguna carga; en el banco los gastos y sus devoluciones se compensan" % x["banco"])
+            revisar.append(x["banco"])
         if de("sin extracto"):
             partes.append("falta el extracto para comparar: %s" % _lista([x["banco"] for x in de("sin extracto")]))
-        if de("pendiente"):
+        if round(sum(x["en_banco"] for x in de("pendiente")) * 100) > 0:
             partes.append("van %s, se cargan juntos a principio de %s" % (
                 plata(round(sum(x["en_banco"] for x in de("pendiente")) * 100)), MESES[int(mes[5:]) % 12]))
-        frases.append("%s: %s." % (MESES[int(mes[5:]) - 1].capitalize(), "; ".join(partes)))
+        if partes:
+            frases.append("%s: %s." % (MESES[int(mes[5:]) - 1].capitalize(), "; ".join(partes)))
     return frases, sorted(set(revisar))

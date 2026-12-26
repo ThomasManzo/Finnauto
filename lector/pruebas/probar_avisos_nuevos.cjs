@@ -124,6 +124,12 @@ const estadoDe = (e, clave) => e.fuentes.find(x => x.clave === clave);
   memoria = null;
   eq([dia('2026-10-19', con('notebook')), dia('2026-10-20', con('notebook')), dia('2026-10-21', con('notebook')), dia('2026-10-22', con('notebook')),
     dia('2026-10-23', con('servidor'))], [[true, 0], [true, 0], [true, 1], [false, 0], [true, 0]]);
+  // Y si lo que cambió es un extracto que falta hace mucho, sigue contando desde el cambio los días siguientes.
+  const ext = problema => [{...extracto('2026-10-02')[0], problema}];
+  memoria = {prueba: {desde: '2026-10-02', problema: '', primero: '2026-10-06', avisado: true}};
+  eq([dia('2026-10-20', ext('sin fecha')), dia('2026-10-21', ext('sin fecha')), dia('2026-10-22', ext('sin fecha')), dia('2026-10-23', ext('sin fecha'))],
+    [[true, 0], [true, 0], [true, 1], [false, 0]]);
+  eq(ctx._fechaExtractoNuevo_('Del 2026-10-01 al 2026-10-16.xlsx', '2026-10-20'), '2026-10-16');
 }
 
 // ---- los feriados no son hábiles

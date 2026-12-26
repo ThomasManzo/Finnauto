@@ -36,7 +36,7 @@ CAJAS = {"A": ["CAJA CONTADO"], "AA": ["CAJA DIRECTORIO", "CAJA CONTADO"]}
 
 def demora_de(filas, hoy):
     """De las facturas cobradas en la ventana: días promedio entre el vencimiento y la plata, pesados por importe."""
-    desde = hoy - datetime.timedelta(days=VENTANA)
+    desde = hoy - datetime.timedelta(days=VENTANA - 1)      # hoy es el día 1 de los 90
     filas = [f for f in filas if f["pactado"] is not None and desde <= f["cobro"] <= hoy]
     facturas = len({f["factura"] for f in filas})        # una factura cobrada en tres pagos es una, no tres
     if facturas < MINIMO:

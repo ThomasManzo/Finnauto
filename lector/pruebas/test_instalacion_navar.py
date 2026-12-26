@@ -195,3 +195,30 @@ def test_los_dias_de_cobro_quedan_para_la_planilla(tmp_path, capsys):
     assert not ruta.exists()                                         # el tablero volvió al vencimiento: la planilla también
     AT.dejar_demora(str(tmp_path / "no existe"), str(fuente))
     assert "aviso" in capsys.readouterr().out                        # si falla, avisa y sigue
+
+
+# ---- tarea 173: segunda vuelta de Astra
+def test_un_error_de_la_memoria_no_sale_del_tablero():
+    x = {"memoria_tablero": {"hay": False, "por_que": "no se pudo leer: C:/carpeta/privada/x.json"}}
+    assert app._para_afuera(x) == {"memoria_tablero": {"hay": False}}
+
+
+def test_las_ventanas_cuentan_a_hoy_como_dia_uno():
+    import datetime
+    from lector import extras_tablero as X
+    from simulador import proveedores as PV
+    hoy = datetime.date(2026, 3, 31)
+    cobro = lambda n, dias: {"factura": n, "cobro": hoy - datetime.timedelta(days=dias), "pactado": 10, "real": 20, "importe": 100, "c": 100, "monto": 100}
+    filas = [cobro(n, 89) for n in range(X.MINIMO)]
+    assert X.demora_de(filas, hoy)["facturas"] == X.MINIMO
+    assert X.demora_de([cobro(n, 90) for n in range(X.MINIMO)], hoy) is None
+    c = {"cobros_previstos": [{"fecha": "2026-04-06", "importe": 5}, {"fecha": "2026-04-07", "importe": 7}]}
+    assert PV.cobros_de_la_semana(c, None, hoy, 7)[0] == 5
+
+
+def test_sin_cobertura_se_avisa_cada_cuenta_vieja():
+    from dashboard import datos
+    s = lambda banco, cuenta, f: {"banco": banco, "cuenta": cuenta, "fecha": f, "saldo": 1, "unidad": "A"}
+    c = {"generado": "2026-03-31T08:00:00", "saldos": [s("UNO", "1", "2026-03-30"), s("DOS", "2", "2026-03-01")]}
+    textos = [t for t in datos.faltantes(c) if "último movimiento" in t]
+    assert len(textos) == 1 and "Dos" in textos[0]

@@ -10,7 +10,7 @@ Los Excel ya los baja `ingestas/tango_live.py`; acá se leen esos mismos archivo
 - Cada archivo es la **foto completa** de una lista de una empresa en un día: `<empresa> <lista> <AAAA-MM-DD>.xlsx`. Entra entera o no entra.
 - Lo que ya no está en la foto nueva se cobró, se pagó o cambió de estado: se da de baja solo y queda en el historial.
 - **Frenos:** archivo vacío; una foto más vieja que la última guardada; en facturas, si desaparece más del 40% (y más de 15). En cheques no hay tope: depositar o endosar casi
-  toda la cartera en un día es normal. Medido sobre tres meses de fotos: la mayor caída normal en facturas fue de 26%; en cheques, de 90%.
+  toda la cartera en un día es normal.
 - Un comprobante puede tener varios vencimientos: la identidad es empresa + número interno + vencimiento. En cheques, empresa + número interno.
 - Se guarda todo como vino. Las reglas se aplican **al mostrar**, y lo que no suma se dice aparte:
   - pendiente de $1 o menos: resto de redondeo, no se muestra; negativo: saldo a favor, a revisar;

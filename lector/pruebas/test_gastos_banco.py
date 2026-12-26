@@ -60,3 +60,13 @@ def test_en_palabras():
 def test_sin_ninguna_carga_en_tango_no_esta_cargado():
     d = [gasto("Uno 123", NOV, 3000)]                 # menos que la tolerancia, pero en Tango no hay nada
     assert estados(d)[("Uno", "2026-11")] == ("falta", 3000.0)
+
+
+def test_si_en_el_banco_se_compensan_tampoco_esta_cargado():
+    d = [gasto("Uno 123", NOV, 30000), gasto("Uno 123", NOV, -30000, "DEVOLUCION IVA")]
+    assert estados(d)[("Uno", "2026-11")] == ("sin carga", 0.0)
+    plata = lambda c: "$ %d" % (c // 100)
+    frases, revisar = G.en_palabras(G.comparar(d, dt.date(2026, 12, 16), {"Uno 123": FIN}), plata)
+    assert "no hay ninguna carga" in frases[0] and revisar == ["Uno"]
+    # antes del 10 todavía no falta nada, y no se escribe "van $ 0"
+    assert G.en_palabras(G.comparar(d, dt.date(2026, 12, 9), {"Uno 123": FIN}), plata) == ([], [])
