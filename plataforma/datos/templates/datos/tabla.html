@@ -4,6 +4,7 @@
 {% block cabecera %}<h1>{{ tabla.titulo }}</h1><a class="lk" href="{% url 'tablas' cliente.codigo %}">Todas las tablas</a>{% if not error %}<a class="bt" href="{% url 'excel' cliente.codigo tabla.codigo %}?{{ parametros }}">Bajar Excel</a>{% endif %}{% endblock %}
 {% block contenido %}
 {% if tabla.nota %}<p class="alerta">{{ tabla.nota }}</p>{% endif %}
+{% if con_extractos %}<p class="alerta"><a href="{% url 'extractos' cliente.codigo %}">Los extractos cargados a mano están aparte</a></p>{% endif %}
 <form class="filtros" method="post" action="{% url 'nueva_busqueda' cliente.codigo %}">{% csrf_token %}<input type="hidden" name="tabla" value="{{ tabla.codigo }}">
 {% if con_busqueda %}<label>{% if tabla.buscar %}Buscar{% else %}Buscar un importe{% endif %} <input name="texto" value="{{ texto }}" maxlength="100"></label>{% endif %}
 {% if tabla.fecha %}<label>Desde <input type="date" name="desde" value="{{ request.GET.desde }}"></label><label>Hasta <input type="date" name="hasta" value="{{ request.GET.hasta }}"></label>{% endif %}

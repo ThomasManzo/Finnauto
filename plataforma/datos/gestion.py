@@ -390,6 +390,10 @@ def leer_dia(texto, que, desde, hasta, fuera):
     return dia
 
 
+def limpiar_nombre(nombre, si_no):
+    return ''.join(c for c in unicodedata.normalize('NFC', nombre.replace('\\', '/').split('/')[-1]) if c.isprintable() and c not in '"<>')[-150:].strip() or si_no
+
+
 def leer_archivo(archivo):
     """Se mira el contenido y no el nombre: un archivo cualquiera puede llamarse «factura.pdf»."""
     if archivo.size > MEGAS * 1024 * 1024:
@@ -398,8 +402,7 @@ def leer_archivo(archivo):
     tipo = next((t for firma, t in FIRMAS if contenido.startswith(firma)), None)
     if tipo is None:
         raise ValidationError('El archivo tiene que ser PDF, JPG o PNG.')
-    nombre = ''.join(c for c in unicodedata.normalize('NFC', archivo.name.replace('\\', '/').split('/')[-1]) if c.isprintable() and c not in '"<>')[-150:].strip() or 'comprobante'
-    return dict(nombre=nombre, tipo=tipo, contenido=contenido, sha256=hashlib.sha256(contenido).hexdigest())
+    return dict(nombre=limpiar_nombre(archivo.name, 'comprobante'), tipo=tipo, contenido=contenido, sha256=hashlib.sha256(contenido).hexdigest())
 
 
 class Gestion:

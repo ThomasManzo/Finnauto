@@ -7,6 +7,6 @@
   {% if avisos %}<ul class="pend">{% for a in avisos %}{% include 'datos/inicio_aviso.html' %}{% endfor %}</ul>
     {% if avisos_resto %}<details class="mas"><summary>Ver {{ avisos_mas }} más</summary><ul class="pend">{% for a in avisos_resto %}{% include 'datos/inicio_aviso.html' %}{% endfor %}</ul></details>{% endif %}
   {% else %}<p class="suave">Nada pendiente por ahora.</p>{% endif %}</section>
-{% for g in cajas %}{% include 'datos/inicio_caja.html' %}{% empty %}<section><h2>Caja</h2><p class="suave">Este cliente todavía no tiene cuentas con saldo.</p></section>{% endfor %}
+{% for g in cajas %}{% include 'datos/inicio_caja.html' %}{% empty %}<section><h2>Caja</h2><p class="suave">Este cliente todavía no tiene cuentas con saldo.</p>{% if 'extractos' in pantallas %}<p><a class="bt p" href="{% url 'extractos' cliente.codigo %}">Cargar un extracto</a></p>{% endif %}</section>{% endfor %}
 {% if pagos %}{% include 'datos/inicio_pagos.html' %}{% endif %}
 {% endblock %}

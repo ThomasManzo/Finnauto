@@ -605,7 +605,7 @@ sirve una vez y vence en 3 días. Para quien se la olvida, `clave` da un link nu
 .venv/bin/python manage.py usuario_cliente baja --cliente comercio-ejemplo --usuario persona
 ```
 
-- `dueno`: Inicio, Cash flow, Por pagar, Por cobrar, Pagos y cobros, Bancos y Tango, El mes, Ventas, Stock y Conexiones.
+- `dueno`: Inicio, Cash flow, Por pagar, Por cobrar, Extractos, Pagos y cobros, Bancos y Tango, El mes, Ventas, Stock y Conexiones.
 - `operativo`: Pagos y cobros, Bancos y Tango, Stock y Conexiones. No ve saldos, caja ni ventas del mes.
 - Tablas, Historial, Buscar y las descargas son solo del equipo de finauto. Qué ve cada rol está en `PANTALLAS`, en `datos/acceso.py`.
 - Si el usuario ya existe en otro cliente, el alta frena: con `--es-la-misma-persona` se le suma este cliente y entra con la contraseña que ya tiene.
@@ -626,6 +626,14 @@ La otra mitad (tarea 178), con el mismo motor. Junta las facturas y los cheques 
 - **El resto es retención o descuento:** salda la factura y a la caja va lo que entró. También está en los pagos.
 - Lo vencido no se cuenta como ingreso hasta ponerle otra fecha. Los cheques con fecha pasada van en «Cheques para revisar», sin sumar.
 - Falta: pagar con un cheque propio.
+
+### Extractos
+
+Se entra desde Inicio, en «Dónde está la plata» (tarea 179). Se sube el PDF o el Excel del banco, se mira qué trae y se aprieta **Cargar**. Se puede **Quitar**.
+- `conectores/extracto.py` lo lee en un proceso aparte con los lectores de siempre (`lector/extractos.py`). Si la cuenta no cierra, no entra.
+- Queda en la tabla `Extracto` y se suma al leer (`extractos.sumar`, desde `bancos.datos`). No se escribe sobre las listas: la bajada siguiente no lo borra ni lo repite.
+- Un movimiento es el mismo si coinciden cuenta, día e importe, contando cuántos hay. El saldo de un día que está en los dos lados es el del que trae más movimientos.
+- Un banco que ya entra conectado (`Cuenta`) no se carga a mano.
 
 ### Pantalla interna de finauto
 

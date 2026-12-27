@@ -29,7 +29,11 @@ def nombre_banco(banco):
 
 
 def datos(cliente, solapa):
-    return m.Carga.objects.filter(cliente=cliente, solapa=solapa).order_by('fecha', 'pk').values_list('datos', flat=True)
+    filas = m.Carga.objects.filter(cliente=cliente, solapa=solapa).order_by('fecha', 'pk').values_list('datos', flat=True)
+    if solapa in ('Banco_saldos', 'Banco_movimientos'):
+        from .extractos import sumar  # Usa funciones de acá.
+        return sumar(cliente, solapa, filas)
+    return filas
 
 
 def de_bancos(cliente, hoy):

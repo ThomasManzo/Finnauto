@@ -247,9 +247,11 @@ def meses_cruzables(fuentes):
 
 
 def ultima_lista(cliente):
-    """La última importación que cambia el cruce. Las demás no obligan a emparejar de nuevo."""
-    return m.Corrida.objects.filter(Q(fuente__in=(BANCO, 'Banco_saldos')) | Q(fuente__startswith=TESORERIA) | Q(fuente__startswith=CHEQUES), cliente=cliente,
-                                    estado='ok', es_control=False).order_by('-pk').values_list('pk', flat=True).first()
+    """La última importación que cambia el cruce, con los extractos cargados a mano. Las demás no obligan a emparejar de nuevo."""
+    from .extractos import version
+    ultima, cargados = m.Corrida.objects.filter(Q(fuente__in=(BANCO, 'Banco_saldos')) | Q(fuente__startswith=TESORERIA) | Q(fuente__startswith=CHEQUES), cliente=cliente,
+                                    estado='ok', es_control=False).order_by('-pk').values_list('pk', flat=True).first(), version(cliente)
+    return f'{ultima}+{cargados}' if ultima and cargados else ultima
 
 
 def resultados(cliente, hoy, pedido=None):

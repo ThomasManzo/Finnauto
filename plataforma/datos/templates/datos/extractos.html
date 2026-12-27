@@ -1,0 +1,15 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Extractos{% endblock %}
+{% block cabecera %}<a class="lk" href="{% url 'inicio' cliente.codigo %}">← Inicio</a><h1>Extractos</h1>{% endblock %}
+{% block contenido %}
+{% include 'datos/hecho.html' %}
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if puede %}<form method="post" enctype="multipart/form-data" class="datos carga sola" data-directo>{% csrf_token %}
+  <label class="soltar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5M7.5 9.5 12 5l4.5 4.5M5 16v3h14v-3"/></svg><b data-nombre>Elegí el extracto o arrastralo</b><small>PDF o Excel de BBVA, Corrientes, Galicia, Macro o Nación</small><input type="file" name="archivo" accept=".pdf,.xls,.xlsx" required></label>
+  <button class="bt p" data-sin-js>Leer</button></form>{% endif %}
+{% if cargados %}<section><div class="sh"><h2>Cargados</h2></div>
+<table class="pagos"><thead class="saltar"><tr><th>Hasta</th><th>Cuenta</th><th>Saldo</th></tr></thead><tbody>{% for f in cargados %}<tr>
+  <td class="cuando">{{ f.x.hasta|date:'j M'|lower }}</td>
+  <th scope="row"><span class="bco">{% include 'datos/logo.html' with c=f.c %}<span><a href="{% url 'extracto' cliente.codigo f.x.pk %}">{{ f.c.entidad }}</a><small class="mono">{{ f.c.numero }}</small><small>Desde el {{ f.x.desde|date:'d/m/Y' }} · sumó {{ f.x.agrego }} movimiento{{ f.x.agrego|pluralize }} · lo cargó {{ f.x.creado_por.get_username }}</small></span></span></th>
+  <td class="num{% if f.negativo %} rojo{% endif %}">{{ f.saldo }}</td></tr>{% endfor %}</tbody></table></section>{% endif %}
+{% endblock %}

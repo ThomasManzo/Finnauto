@@ -593,6 +593,28 @@ class Adjunto(SobrePago):
         indexes = [models.Index(fields=('cliente', 'origen', 'clave'), name='adjunto_pago')]
 
 
+class Extracto(HechoAca):
+    """Un extracto del banco subido a mano. Sin `cargado_en` es una vista previa: se leyó y todavía no se sumó a nada."""
+    nombre = models.CharField(max_length=150)
+    sha256 = models.CharField(max_length=64)
+    contenido = models.BinaryField()
+    banco = models.CharField(max_length=40)
+    cuenta = models.CharField(max_length=60, blank=True)
+    con_numero = models.BooleanField(default=True)  # Si no se sabe de qué cuenta es, la elige la persona.
+    desde = models.DateField()
+    hasta = models.DateField()
+    saldo = dinero()
+    # Con los mismos campos que las listas `Banco_movimientos` y `Banco_saldos`.
+    movimientos = models.JSONField()
+    saldos = models.JSONField()
+    agrego = models.PositiveIntegerField(default=0)  # Cuántos no estaban al cargarlo.
+    cargado_en = models.DateTimeField(null=True)
+    borrado_en = models.DateTimeField(null=True)
+
+    class Meta:
+        indexes = [models.Index(fields=("cliente", "cargado_en"), name="extracto_cliente")]
+
+
 class Marca(SobrePago):
     class Tipo(models.TextChoices):
         PAGO = "pago", "Pagado"

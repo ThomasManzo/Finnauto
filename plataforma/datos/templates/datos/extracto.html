@@ -1,0 +1,22 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Extracto de {{ c.entidad }}{% endblock %}
+{% block cabecera %}<a class="lk" href="{% url 'extractos' cliente.codigo %}">← Extractos</a><span class="aire"></span>{% endblock %}
+{% block contenido %}
+<div class="extracto"><h1 class="bco">{% include 'datos/logo.html' %}<span>{{ c.entidad }}</span></h1>
+<p class="suave">{% if c.numero %}<span class="mono">{{ c.numero }}</span> · {% endif %}del {{ x.desde|date:'d/m/Y' }} al {{ x.hasta|date:'d/m/Y' }} {% if x.cargado_en %}<span class="chip verde">Cargado</span>{% elif nueva %}<span class="chip ambar">Cuenta nueva</span>{% endif %}</p>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<div class="kpis"><article class="kpi"><h2>Saldo al {{ x.hasta|date:'d/m' }}</h2><p class="gr plata{% if negativo %} rojo{% endif %}">{{ saldo.corto }}</p><small class="plata">{{ saldo.exacto }}</small></article>
+<article class="kpi"><h2>Entró</h2><p class="gr plata">{{ entro.corto }}</p><small class="plata">{{ entro.exacto }}</small></article><article class="kpi"><h2>Salió</h2><p class="gr plata">{{ salio.corto }}</p><small class="plata">{{ salio.exacto }}</small></article>
+<article class="kpi"><h2>{% if x.cargado_en %}Movimientos sumados{% else %}Movimientos nuevos{% endif %}</h2><p class="gr">{% if x.cargado_en %}{{ x.agrego }}{% else %}{{ hay.nuevos|length }}{% endif %}</p><small>{% if hay.estaban %}{{ hay.estaban }} ya estaba{{ hay.estaban|pluralize:'n' }}{% else %}de {{ x.movimientos|length }}{% endif %}</small></article></div>
+{% if hueco %}<p class="alerta">Faltan movimientos entre el {{ hueco.desde|date:'d/m/Y' }} y el {{ hueco.hasta|date:'d/m/Y' }}, por <span class="plata">{{ hueco.texto }}</span>.</p>{% endif %}
+{% if puede %}<form method="post" class="datos seguir">{% csrf_token %}
+  {% if x.cargado_en %}<button class="bt" name="accion" value="quitar">Quitar</button>
+  {% elif nada %}<p><span class="chip verde">Ya estaba todo cargado</span></p>
+  {% else %}{% if not x.con_numero %}{% if conocidas %}<label>De qué cuenta es<select name="cuenta" class="campo">{% if not cuenta %}<option value="">Elegir</option>{% endif %}{% for n in conocidas %}<option value="{{ n }}"{% if n == cuenta %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label><label>Otra cuenta<input name="otra" class="campo dato" maxlength="40" autocomplete="off"{% if puesta and puesta not in conocidas %} value="{{ puesta }}"{% endif %}></label>
+    {% else %}<label>Número de cuenta<input name="cuenta" class="campo dato" maxlength="40" required autocomplete="off" value="{{ puesta|default_if_none:'' }}"></label>{% endif %}{% endif %}
+  {% if not frena %}<button class="bt p" name="accion" value="cargar">Cargar</button>{% endif %}{% endif %}
+  <a class="lk" href="{% url 'extracto_archivo' cliente.codigo x.pk %}">Bajar el archivo</a></form>{% endif %}
+<section><div class="sh"><h2>Movimientos</h2></div><div class="rec"><table><thead><tr><th>Día</th><th>Concepto</th><th class="oc">Categoría</th><th class="num">Importe</th></tr></thead><tbody>
+{% for d in filas %}{% include 'datos/extracto_fila.html' %}{% endfor %}</tbody></table></div>
+{% if resto %}<details class="mas"><summary>Ver {{ resto|length }} más</summary><div class="rec"><table><thead class="saltar"><tr><th>Día</th><th>Concepto</th><th>Categoría</th><th>Importe</th></tr></thead><tbody>{% for d in resto %}{% include 'datos/extracto_fila.html' %}{% endfor %}</tbody></table></div></details>{% endif %}</section></div>
+{% endblock %}
