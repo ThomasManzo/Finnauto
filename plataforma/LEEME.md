@@ -605,7 +605,7 @@ sirve una vez y vence en 3 días. Para quien se la olvida, `clave` da un link nu
 .venv/bin/python manage.py usuario_cliente baja --cliente comercio-ejemplo --usuario persona
 ```
 
-- `dueno`: Inicio, Cash flow, Pagos y cobros, Bancos y Tango, El mes, Ventas, Stock y Conexiones.
+- `dueno`: Inicio, Cash flow, Por pagar, Por cobrar, Pagos y cobros, Bancos y Tango, El mes, Ventas, Stock y Conexiones.
 - `operativo`: Pagos y cobros, Bancos y Tango, Stock y Conexiones. No ve saldos, caja ni ventas del mes.
 - Tablas, Historial, Buscar y las descargas son solo del equipo de finauto. Qué ve cada rol está en `PANTALLAS`, en `datos/acceso.py`.
 - Si el usuario ya existe en otro cliente, el alta frena: con `--es-la-misma-persona` se le suma este cliente y entra con la contraseña que ya tiene.
@@ -618,6 +618,14 @@ La primera pantalla donde se hace algo y no solo se mira (tarea 177). Junta lo q
 - Los archivos (PDF, JPG o PNG, hasta 10 MB) viven en la base, así entran en el respaldo. El tipo se mira en el contenido.
 - Guarda el dueño del cliente o quien tenga el permiso `administrar_todos_los_clientes`. El operativo no ve la pantalla.
 - **La base no se puede rehacer de cero sin perder lo marcado:** cada marca apunta a la clave del renglón. Hay que importar siempre sobre la misma base.
+
+### Por cobrar
+La otra mitad (tarea 178), con el mismo motor. Junta las facturas y los cheques en cartera de Tango, lo cargado a mano y lo que Mercado Pago tiene con fecha de liberación (eso se ve, no se marca).
+- **Marcar cobrado** suma a la caja, hoy, hasta que el saldo de esa cuenta sea de ese día o posterior.
+- **Con un cheque:** la factura queda cobrada y aparece el cheque con su fecha. Si después llega por Tango, es uno solo. Para deshacer la factura, primero se deshace lo marcado en el cheque.
+- **El resto es retención o descuento:** salda la factura y a la caja va lo que entró. También está en los pagos.
+- Lo vencido no se cuenta como ingreso hasta ponerle otra fecha. Los cheques con fecha pasada van en «Cheques para revisar», sin sumar.
+- Falta: pagar con un cheque propio.
 
 ### Pantalla interna de finauto
 

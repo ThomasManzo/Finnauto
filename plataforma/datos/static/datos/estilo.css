@@ -247,6 +247,7 @@ tbody tr:hover > * { background: #F1EEE5; }
 .soltar:hover, .soltar.encima, .soltar:focus-within { border-color: var(--bordo); background: var(--panel); } .soltar svg { width: 34px; height: 34px; fill: none; stroke: var(--bordo); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 .soltar b { color: var(--tinta); font-weight: 600; font-size: 15.5px; overflow-wrap: anywhere; } .soltar input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
 .campos { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 16px; } .campos .ancho { grid-column: 1 / -1; }
+.datos:not(:has(option[value="cheque"]:checked)) [data-cheque], [data-resto][hidden] { display: none; } .paso .tilde { grid-column: 1 / -1; }
 .datos .tilde { display: flex; align-items: center; gap: 10px; color: var(--tinta); font-size: 15px; font-weight: 500; min-height: 30px; } .tilde input { width: 18px; height: 18px; accent-color: var(--bordo); }
 .aviso { border-left: 3px solid #C28A1C; padding: 4px 0 4px 18px; color: var(--tinta); font-weight: 400; } .aviso p { padding: 12px 0; } .aviso p .bt { margin-top: 8px; }
 dialog { border: 0; padding: 0; background: var(--fondo); color: var(--tinta); width: min(600px, 100vw); max-width: none; height: 100dvh; max-height: none; margin: 0 0 0 auto; box-shadow: -20px 0 60px rgba(27, 26, 23, .18); }

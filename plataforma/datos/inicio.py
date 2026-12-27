@@ -15,7 +15,7 @@ from .bancos import acuerdos_por_vencer, cuentas_propias, normalizar, sin_repeti
 from .compromisos import con_fecha, hay_listas
 from .cruce import aviso_guardado, tiene_cruce
 from .cuentas import resumen_inicio, tiene_tango
-from .gestion import COMPROBANTE, Marcas, por_su_cuenta
+from .gestion import COMPROBANTE, Marcas, por_cobrar, por_su_cuenta
 from .estado_bajadas import FUENTES, panel_bajadas
 from .resumen import CANALES, MESES, bajada_entera, cubierto, limite_cobertura, nombre_mes, pantalla_mes, sin_huecos
 from .resumen_mes import resumen_ventas
@@ -293,6 +293,20 @@ def avisos_tango(cliente, tango, hoy):
     return avisos
 
 
+def avisos_cobros(cliente, hoy):
+    """Lo que los clientes deben y ya venció, y los cheques que hay que mirar. Uno de cada uno: pueden ser decenas."""
+    filas, avisos = [f for f in por_cobrar(cliente, hoy) if f['moneda'] == 'ARS'], []
+    vencido, cheques = [f for f in filas if f['cuando'] < hoy and not f['aparte']], [f for f in filas if f['aparte']]
+    for suyos, chip, bajada in ((vencido, 'Por cobrar', f"{len(vencido)} comprobante{'s' * (len(vencido) != 1)} vencido{'s' * (len(vencido) != 1)} de clientes"),
+                                (cheques, 'Revisar', f"{len(cheques)} cheque{'s' * (len(cheques) != 1)} con fecha pasada en cartera")):
+        if suyos:
+            suma = plata(importe(sum(f['importe'] for f in suyos), 'ARS')['corto'])
+            viejo = min(f['cuando'] for f in suyos)
+            avisos.append(dict(orden=(1, viejo), titulo=format_html('{}: {}', bajada, suma), detalle=f'El más viejo es del {dia_y_mes(viejo)} de {viejo.year}.', chip=chip, cabeza=suma, bajada=bajada,
+                enlace=reverse('cobros', args=[cliente.codigo]), accion='Ver por cobrar'))
+    return avisos
+
+
 def avisos_caja(cliente, hoy, previsto):
     """El día que falta plata y los acuerdos de descubierto que se vencen."""
     from .caja_futura import DIAS, mas_justo  # Esa pantalla usa funciones de esta.
@@ -476,7 +490,7 @@ def pantalla_inicio(cliente, interno=True):
     fuentes = panel_bajadas([dict(id=cliente.pk, nombre=cliente.nombre)])[0]['fuentes']
     lista_pagos, contenedores = pagos(cliente, hoy), contenedores_en_camino(cliente)
     tango = resumen_inicio(cliente, hoy) if tiene_tango(cliente) else None
-    avisos = por_resolver(cliente, fuentes, lista_pagos, contenedores, hoy, avisos_caja(cliente, hoy, dias) + avisos_tango(cliente, tango, hoy) + avisos_listas(cliente, hoy) + avisos_cruce(cliente, hoy), interno)
+    avisos = por_resolver(cliente, fuentes, lista_pagos, contenedores, hoy, avisos_caja(cliente, hoy, dias) + avisos_tango(cliente, tango, hoy) + avisos_cobros(cliente, hoy) + avisos_listas(cliente, hoy) + avisos_cruce(cliente, hoy), interno)
 
     ultima = m.Venta.objects.filter(cliente=cliente, fecha__date__lte=hoy).aggregate(fecha=Max('fecha'))['fecha']
     mes, datos, cinta = None, None, cinta_publica(cliente, hoy)

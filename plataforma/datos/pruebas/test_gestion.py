@@ -496,5 +496,5 @@ class GestionPrueba(TestCase):
         self.pagar(f, '300', queda='300')
         r = self.client.get('/c/a/cuentas/')
         self.assertEqual(r.context['pagar']['exacto'], '$ 0,00')
-        self.assertContains(r, 'que ya marcaste como pagado')
+        self.assertContains(r, 'que ya marcaste como <a class="lk" href="/c/a/pagos/?ver=pagado">pagado</a>')
         self.assertContains(self.client.get('/c/a/pagos/?ver=pagado'), 'Falta cargarlo en Tango')
