@@ -367,7 +367,7 @@ class ArranquePrueba(TransactionTestCase):
             self.assertEqual(estado, 200)
             self.assertIn('immutable', encabezados['Cache-Control'])
         letras = re.findall(r'url\("?(letras/[^")]+)', self.pedir(puerto, estilo)[1].decode())
-        self.assertEqual(len(letras), 2)
+        self.assertEqual(len(letras), 4)
         for letra in letras:
             self.assertEqual(self.pedir(puerto, '/static/datos/' + letra)[0], 200)
         estado, pagina, _ = self.pedir(puerto, '/no-existe/')

@@ -1,4 +1,4 @@
-"""«Caja»: los próximos 30 días con lo que ya tiene fecha e importe. Las ventas que todavía no pasaron van aparte, en `estimacion.py`.
+"""«Caja»: los próximos 30 días con lo que ya tiene fecha e importe. Las ventas que todavía no pasaron no se cuentan.
 
 Parte del mismo saldo que Inicio, suma lo que Mercado Pago ya tiene con fecha de liberación y resta lo que falta pagar.
 Con Tango suma las facturas y los cheques el día que vencen, con las mismas reglas que «Cuentas». Lo vencido a cobrar no se cuenta: no tiene fecha cierta.
@@ -16,8 +16,7 @@ from . import models as m
 from .cargas import normalizar
 from .compromisos import DIA_GASTOS, buscar_repetida, nombre_simple, para_la_caja, vigente
 from .cuentas import COBRAR, DIAS_FOTO, NOMBRES, PAGAR, PROPIOS, TERCEROS, fotos, pendientes, tiene_tango
-from .estimacion import con_ventas_nuevas
-from .inicio import cajas, dia_y_mes, dolares, en_palabras, linea, pagos, plata
+from .inicio import cajas, dia_corto, dia_y_mes, dolares, pagos, plata
 from .tablas import importe, mostrar
 
 DIAS = 30
@@ -26,6 +25,8 @@ DEMORA_CLIENTES = 15
 SUBA = Decimal('1.10')
 MONEDA = 'ARS'
 CENTAVO = Decimal('0.01')
+TIPOS = {'mp': 'Mercado Pago', COBRAR: 'Clientes', TERCEROS: 'Cheques de terceros', PAGAR: 'Proveedores', PROPIOS: 'Cheques propios', 'bancos': 'Préstamos', 'gastos_bancarios': 'Gastos bancarios',
+         'gastos': 'Gastos fijos', 'honorarios': 'Honorarios y dividendos'}
 
 
 def sin_liberar(cliente, hoy, moneda):
@@ -218,25 +219,35 @@ def por_semana(dias):
         if not semanas or d['fecha'].weekday() == 0:
             semanas.append([])
         semanas[-1].append(d)
-    nombres = ((PAGAR, 'Proveedores'), (PROPIOS, 'Cheques propios'), ('sueldos', 'Sueldos, estimado'), ('impuestos', 'Impuestos'), ('impuestos estimado', 'Impuestos, estimado'),
-        ('comisiones', 'Comisiones, estimado'), ('gastos_bancarios', 'Gastos bancarios, estimado'), ('honorarios', 'Honorarios y dividendos, estimado'), ('bancos', 'Cuotas de préstamos'), ('deudas', 'Deudas'), ('contenedores', 'Contenedores'), ('gastos', 'Gastos fijos'))
-    filas = []
-    for s in semanas:
-        por_tipo = defaultdict(Decimal)
-        for e in (e for d in s for e in d['eventos'] if e['pesos'] < 0):
-            por_tipo[e['tipo'] + (' estimado' if e.get('estimado') and e['tipo'] == 'impuestos' else '')] += e['pesos']
-        filas.append(dict(desde=s[0]['fecha'], hasta=s[-1]['fecha'], empieza=mostrar(s[0]['empieza'], 'n', MONEDA), termina=mostrar(s[-1]['termina'], 'n', MONEDA),
-            negativo=s[-1]['termina'] < 0, entra=mostrar(sum(d['entra'] for d in s), 'n', MONEDA), sale=mostrar(sum(d['sale'] for d in s), 'n', MONEDA),
-            detalle=[(nombre, mostrar(por_tipo[t], 'n', MONEDA)) for t, nombre in nombres if por_tipo[t]]))
-    return filas
+    return [dict(desde=s[0]['fecha'], hasta=s[-1]['fecha'], nombre=rango(s[0]['fecha'], s[-1]['fecha'], dias[0]['fecha']), empieza=s[0]['empieza'], termina=s[-1]['termina'],
+                 entra=sum((d['entra'] for d in s), Decimal(0)), sale=sum((d['sale'] for d in s), Decimal(0)), eventos=[e for d in s for e in d['eventos']]) for s in semanas]
 
 
-def que_sale(tipos):
-    """«Proveedores, cheques propios y sueldos»: solo lo que hay."""
-    nombres = [n for t, n in ((PAGAR, 'proveedores, con lo vencido incluido'), (PROPIOS, 'cheques propios'), ('bancos', 'cuotas de préstamos'), ('impuestos', 'impuestos'),
-                              ('sueldos', 'sueldos'), ('comisiones', 'comisiones'), ('gastos_bancarios', 'gastos bancarios'), ('honorarios', 'honorarios'), ('a mano', 'lo cargado a mano')) if t in tipos or t == 'a mano' and tipos & {'deudas', 'contenedores', 'gastos'}]
-    texto = '; '.join(nombres[:-1]) + (' e ' if nombres[-1:] == ['impuestos'] else ' y ') * (len(nombres) > 1) + ''.join(nombres[-1:])
-    return texto[:1].upper() + texto[1:]
+def rango(desde, hasta, hoy):
+    if desde == hasta:
+        return 'Hoy' if desde == hoy else dia_corto(desde)
+    return f'{desde.day} al {dia_corto(hasta)}' if desde.month == hasta.month else f'{dia_corto(desde)} al {dia_corto(hasta)}'
+
+
+def entero(valor):
+    """En la tabla por semana, sin centavos: el importe exacto de cada cosa está en «Día por día»."""
+    redondo = valor.quantize(Decimal(1), ROUND_HALF_UP)
+    return mostrar(redondo, 'n').removesuffix(',00') if redondo else '—'
+
+
+def renglones(semanas):
+    """La tabla: ingresos y egresos por semana, y de qué es cada uno. Lo que ya venció va aparte de lo que vence esa semana."""
+    grupos = []
+    for clave, nombre, signo in (('entra', 'Ingresos', 1), ('sale', 'Egresos', -1)):
+        por_tipo = defaultdict(lambda: [Decimal(0)] * len(semanas))
+        for n, s in enumerate(semanas):
+            for e in s['eventos']:
+                if (e['pesos'] > 0 or e['tipo'] == 'mp') == (signo > 0):
+                    por_tipo[e['tipo'], bool(e.get('estimado')), bool(e['atrasado'] and e['tipo'] == PAGAR)][n] += e['pesos'] * signo
+        hijos = [dict(nombre=TIPOS.get(tipo, tipo.capitalize()) + ' vencidos' * vencido, estimado=estimado, valores=[entero(v) for v in valores], total=entero(sum(valores)), suma=sum(valores))
+                 for (tipo, estimado, vencido), valores in por_tipo.items()]
+        grupos.append(dict(clave=clave, nombre=nombre, valores=[entero(s[clave] * signo) for s in semanas], total=entero(sum(s[clave] for s in semanas) * signo), hijos=sorted(hijos, key=lambda h: -h['suma'])))
+    return grupos
 
 
 def mas_justo(dias):
@@ -296,10 +307,10 @@ def reunir(cliente, hoy):
     return dict(grupos=grupos, grupo=grupo, oficial=oficial, tasa=oficial.venta if oficial else None, hasta=hasta, eventos=eventos, tango=tango, otros=otros)
 
 
-def peor_dia(cliente, hoy):
-    """El día más justo de «Caja», para avisarlo en Inicio. None si no se puede armar la cuenta."""
+def previsto(cliente, hoy):
+    """Los días de «Cash flow» tal como están, para el gráfico y los avisos de Inicio. None si no se puede armar la cuenta."""
     r = reunir(cliente, hoy)
-    return mas_justo(proyectar(r['grupo']['total'], r['eventos'], r['tasa'], hoy)[0]) if r else None
+    return proyectar(r['grupo']['total'], r['eventos'], r['tasa'], hoy)[0] if r else None
 
 
 def pantalla_caja(cliente, pedidos=()):
@@ -327,11 +338,9 @@ def pantalla_caja(cliente, pedidos=()):
     base, _ = proyectar(grupo['total'], eventos, tasa, hoy)
     dias, afuera = proyectar(grupo['total'], eventos, tasa, hoy, elegidos) if elegidos else (base, _)
     justo, final = mas_justo(dias), dias[-1]
-    grafico = linea([(d['fecha'], d['termina']) for d in dias], [d['termina'] for d in base])
-    for punto, d in zip(grafico['dias'], dias):
-        punto['texto'] = mostrar(d['termina'], 'n', MONEDA)
-    marca = grafico['dias'][(justo['fecha'] - hoy).days]
-    antes = linea([(d['fecha'], d['termina']) for d in base], [d['termina'] for d in dias])['tramos'] if elegidos else []
+    semanas = por_semana(dias)
+    antes = por_semana(base) if elegidos else [None] * len(semanas)
+    grafico = [dict(nombre=s['nombre'], empieza=float(s['empieza']), termina=float(s['termina']), entra=float(s['entra']), sale=float(s['sale']), antes=float(a['termina']) if a else None) for s, a in zip(semanas, antes)]
     detalle = [dict(fecha=d['fecha'], termina=mostrar(d['termina'], 'n', MONEDA), negativo=d['termina'] < 0, filas=[dict(
         quien=e['quien'], concepto=e['concepto'], texto=mostrar(e['pesos'], 'n', MONEDA), entra=e['pesos'] > 0,
         original=mostrar(abs(e['importe']), 'n', e['moneda']) if e['moneda'] != MONEDA else '',
@@ -345,17 +354,15 @@ def pantalla_caja(cliente, pedidos=()):
             concepto=f"{f['concepto']}, del {f['fecha']:%d/%m}: hay un débito parecido el {f['debito']['fecha']:%d/%m}" + ', que también puede ser de otro vencimiento' * bool(f['debito'].get('dudoso'))) for f in otros['parecen']]))
     comparacion = ''
     if elegidos:
-        comparacion = format_html('Sin estos cambios quedarían {}, y el día más justo tendría {}.',
+        comparacion = format_html('Sin estos cambios quedarían {}, y el peor día tendría {}.',
             plata(importe(base[-1]['termina'], MONEDA)['corto']), plata(importe(mas_justo(base)['termina'], MONEDA)['corto']))
     for e in otros['explicacion'] if otros else ():
         if not e.get('falta'):
             e.update({k: importe(e[k], MONEDA)['corto'] for k in ('valor', 'minimo', 'maximo')})
-    con_ventas = not tango or m.Venta.objects.filter(cliente=cliente).exists()
-    return dict(hoy=hoy, hasta=hasta, tango=tango, otros=otros, que_sale=que_sale({e['tipo'] for d in dias for e in d['eventos'] if e['pesos'] < 0}) if otros else '', con_ventas=con_ventas, tipos={e['tipo'] for e in eventos}, saldo=importe(grupo['total'], MONEDA), cuentas=grupo['cuentas'], ojo=datos_a_mirar(tango, otros, grupo['faltan'], grupo['cuentas'], grupo['dobles'], [e for e in eventos if e.get('parecida')]),
+    return dict(hoy=hoy, hasta=hasta, hasta_corto=dia_corto(hasta), tango=tango, otros=otros, tipos={e['tipo'] for e in eventos}, saldo=importe(grupo['total'], MONEDA), ojo=datos_a_mirar(tango, otros, grupo['faltan'], grupo['cuentas'], grupo['dobles'], [e for e in eventos if e.get('parecida')]),
         entra=importe(sum(d['entra'] for d in dias), MONEDA), sale=importe(sum(d['sale'] for d in dias), MONEDA), queda=importe(final['termina'], MONEDA),
-        justo=dict(importe(justo['termina'], MONEDA), fecha=justo['fecha'], cuando=en_palabras((justo['fecha'] - hoy).days), x=marca['x'], y=marca['y']),
-        grafico=grafico, antes=antes, comparacion=comparacion, tono='baja' if justo['termina'] < 0 else '', semanas=por_semana(dias), detalle=detalle, casos=casos, elegidos=elegidos, no_estan=que_no_esta(tango, otros), hay_casos=bool(elegidos),
-        afuera=aparte,
+        justo=dict(importe(justo['termina'], MONEDA), fecha=justo['fecha'], cuando='hoy' if justo['fecha'] == hoy else dia_corto(justo['fecha'])),
+        grafico=grafico, comparacion=comparacion, semanas=[dict(s, empieza_texto=entero(s['empieza']), termina_texto=entero(s['termina'])) for s in semanas], renglones=renglones(semanas),
+        detalle=detalle, casos=casos, elegidos=elegidos, no_estan=que_no_esta(tango, otros), hay_casos=bool(elegidos), afuera=aparte,
         oficial=oficial and dict(valor=mostrar(oficial.venta, 'n', MONEDA), fecha=oficial.fecha), con_dolares=any(e['moneda'] == 'USD' for e in eventos),
-        nuevas=con_ventas_nuevas(cliente, hoy, dias, DEMORA if 'mp' in elegidos else 0) if con_ventas else None,
         otras=[g['moneda'] for g in grupos if g['moneda'] != MONEDA and g['total'] is not None])

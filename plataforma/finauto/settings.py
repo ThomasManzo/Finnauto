@@ -180,3 +180,5 @@ DATABASES = {"default": configurar_base()}
 
 # Títulos de Ámbito en la cinta de Inicio. Apagado, la plataforma no le pide nada al medio.
 FINAUTO_NOTICIAS = os.environ.get('FINAUTO_NOTICIAS') == '1'
+# Carpeta de esta máquina con el logo de cada cliente (<codigo>.png). Vacía: se ve la inicial.
+LOGOS_CLIENTES = os.environ.get('FINAUTO_LOGOS', '').strip()

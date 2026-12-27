@@ -305,19 +305,24 @@ class TangoPrueba(Base):
     def test_inicio_caja_menu_y_tablas(self):
         r = self.ver()
         self.assertNotContains(r, '/c/a/cuentas/')
-        self.assertContains(r, 'Falta pagar')
+        self.assertNotIn('A pagar', [n['nombre'] for n in r.context['numeros']])
         self.assertNotIn('Tango', self.ver('tablas/').content.decode())
         self.foto(PAGAR, [self.fila(PAGAR, 1, -5, 2_500_000)])
         r = self.ver()
-        self.assertContains(r, 'A pagar en Tango')
-        self.assertContains(r, '$ 2.500.000,00')
+        self.assertEqual({n['nombre']: n['importe']['exacto'] for n in r.context['numeros'] if n['importe']}, {'Vencido con proveedores': '$ 2.500.000,00', 'A pagar': '$ 2.500.000,00'})
         self.assertNotContains(r, 'Falta pagar')
         self.deuda(HOY)
         self.assertContains(self.ver(), 'Falta pagar, cargado a mano')
-        self.assertContains(self.ver('caja/'), 'lo que falta cobrar y pagar en Tango')
+        self.assertContains(self.ver('caja/'), 'Ver lo que falta cobrar y pagar en Tango')
         self.assertContains(self.ver('tablas/'), 'Comprobantes a pagar')
         self.assertContains(self.ver('tablas/tango-a-pagar/'), 'Proveedor inventado')
         self.assertNotContains(self.ver('', 'b'), 'Tango')
+
+    def test_si_falta_la_lista_de_una_empresa_lo_vencido_tambien_lo_dice(self):
+        self.foto(PAGAR, [self.fila(PAGAR, 1, 5, 100)])
+        self.foto(COBRAR, [self.fila(COBRAR, 1, 5, 40)], empresa='AA')
+        numeros = {n['nombre']: n for n in self.ver().context['numeros']}
+        self.assertEqual((numeros['Vencido con proveedores']['importe']['exacto'], numeros['Vencido con proveedores']['incompleto']), ('$ 0,00', 'Falta la lista de AA.'))
 
     def en_la_caja(self):
         from datos.caja_futura import de_tango

@@ -1,7 +1,7 @@
 {% extends "datos/base.html" %}
 {% block titulo %}Ingresar{% endblock %}
 {% block ingreso %}
-<section class="caja entrar"><h1>Ingresar</h1>
+<section class="entrar"><h1>Ingresar</h1>
 <form method="post">
   {% csrf_token %}
   {{ form.non_field_errors }}

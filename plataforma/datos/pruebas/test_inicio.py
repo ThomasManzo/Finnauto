@@ -3,6 +3,7 @@ import re
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
@@ -10,13 +11,13 @@ from zoneinfo import ZoneInfo
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.contrib.staticfiles import finders
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from datos import models as m
 from datos.templatetags.colores import tono
 from datos.caja_mensual import caja_mes_a_mes
 from datos.estado_bajadas import FUENTES
-from datos.inicio import cajas, comparar_ventas, corto, linea, por_resolver
+from datos.inicio import LOGOS, cajas, comparar_ventas, corto, por_resolver, reconocer
 from datos.tablas import importe
 
 ZONA = ZoneInfo('America/Argentina/Buenos_Aires')
@@ -77,9 +78,9 @@ class InicioPrueba(TestCase):
         r = self.ver()
         self.assertContains(r, 'Este cliente todavía no tiene cuentas con saldo')
         self.assertContains(r, 'Nada pendiente por ahora')
-        self.assertNotContains(r, 'class="marco"')
-        for opcion in ('ventas', 'pagos'):
-            self.ver(f'?primero={opcion}')
+        self.assertNotContains(r, 'data-grafico')
+        self.assertEqual([(n['nombre'], n['importe']) for n in r.context['numeros']], [('Caja', None)])
+        self.assertContains(r, 'Sin dato')
 
     def test_caja_suma_repite_y_no_inventa(self):
         g, mp = self.cuenta(), self.cuenta('Mercado Pago')
@@ -97,8 +98,8 @@ class InicioPrueba(TestCase):
         self.assertEqual(grupo['repetidos'], 6)
         r = self.ver()
         self.assertContains(r, '$ 490')
-        self.assertContains(r, 'Saldo del 20/12/2026')
-        self.assertNotContains(r, 'que 30 días antes')
+        self.assertContains(r, '20 dic</td>')
+        self.assertNotContains(r, 'en 30 días')
 
     def test_caja_monedas_cuenta_sin_saldo_y_cero(self):
         self.saldo(self.cuenta(), HOY, 0)
@@ -107,7 +108,7 @@ class InicioPrueba(TestCase):
         pesos, dolares = sorted(cajas(self.a, HOY), key=lambda g: g['moneda'])
         self.assertEqual((pesos['total'], pesos['faltan'], dolares['total']), (0, ['Mercado Pago'], 70))
         r = self.ver()
-        for texto in ('$ 0,00<', 'Falta el saldo de Mercado Pago', 'US$ 70,00<', 'Caja en dólares al 22 de diciembre'):
+        for texto in ('$ 0,00<', 'Falta el saldo de Mercado Pago', 'US$ 70,00<', 'Caja en dólares'):
             self.assertContains(r, texto)
 
     def test_caja_negativa_y_linea(self):
@@ -115,19 +116,31 @@ class InicioPrueba(TestCase):
         self.saldo(g, HOY - timedelta(days=1), 100)
         self.saldo(g, HOY, -100)
         r = self.ver()
-        self.assertContains(r, 'grande plata rojo')
-        # El cero queda en el medio: la línea baja de punta a punta y se escribe el más alto y el más bajo.
-        self.assertContains(r, 'y1="50.00" y2="50.00"')
-        self.assertContains(r, 'Más alto: <strong class="plata">$ 100,00</strong>, 21 dic')
-        self.assertContains(r, 'Más bajo: <strong class="plata">-$ 100,00</strong>, 22 dic')
+        self.assertContains(r, 'class="gr plata rojo" title="-$ 100,00"')
+        grupo, = r.context['cajas']
+        self.assertEqual(self.pasado(grupo)[-2:], [('2026-12-21', 100.0), ('2026-12-22', -100.0)])
 
-    def test_linea_no_inventa_dias(self):
-        serie = [(HOY, None if v is None else Decimal(v)) for v in (None, 10, 5, None, 0, None)]
-        grafico = linea(serie)
-        self.assertEqual([len(t['borde'].split()) for t in grafico['tramos']], [2, 2])  # El día suelto se repite: es un punto.
-        self.assertEqual([d['y'] for d in grafico['dias']], [None, '100.00', '50.00', None, '0.00', None])
-        self.assertEqual(grafico['cero'], '100.00')
-        self.assertEqual((linea([(HOY, None)])['tramos'], linea([(HOY, Decimal(0))])['cero']), ([], '100.00'))
+    def pasado(self, grupo):
+        """Del recorrido que se dibuja, lo que ya pasó: hasta «hoy» inclusive."""
+        return grupo['recorrido']['puntos'][:grupo['recorrido']['hoy'] + 1]
+
+    def test_el_recorrido_no_inventa_dias(self):
+        self.saldo(self.cuenta(), HOY - timedelta(days=5), 70)
+        self.saldo(self.cuenta('Mercado Pago'), HOY - timedelta(days=3), 30)
+        grupo, = self.ver().context['cajas']
+        # Antes de tener los dos saldos no hay un total. Después del último, se repite y lo dice.
+        self.assertEqual(self.pasado(grupo)[-6:], [('2026-12-17', None), ('2026-12-18', None)] + [(f'2026-12-{d}', 100.0) for d in (19, 20, 21, 22)])
+        self.assertEqual([(d['texto'], d['repite']) for d in grupo['dias'][:5]], [('$ 100,00', True)] * 4 + [('Sin dato', False)])
+        self.assertEqual((grupo['recorrido']['saldo'], self.ver().context['numeros'][0]['nombre']), ('19 dic', 'Caja al 19 dic'))
+
+    def test_lo_previsto_sigue_desde_hoy_y_es_lo_de_cash_flow(self):
+        self.saldo(self.cuenta(), HOY, 1000)
+        self.deuda(HOY - timedelta(days=1), importe='100')     # Vencida: se resta hoy, pero hoy se dibuja el saldo que hay.
+        self.deuda(HOY + timedelta(days=4), importe='250')
+        grupo, = self.ver().context['cajas']
+        puntos, hoy = grupo['recorrido']['puntos'], grupo['recorrido']['hoy']
+        self.assertEqual((puntos[hoy], puntos[hoy + 1], puntos[-1]), (('2026-12-22', 1000.0), ('2026-12-23', 900.0), ('2027-01-21', 650.0)))
+        self.assertEqual(self.client.get('/c/a/caja/').context['queda']['exacto'], grupo['previsto'][-1]['texto'])
 
     def test_comparacion_con_30_dias_antes_y_mep(self):
         g = self.cuenta()
@@ -136,8 +149,8 @@ class InicioPrueba(TestCase):
         for dia, venta in ((HOY - timedelta(days=1), 1000), (HOY, 1100)):
             m.Cotizacion.objects.create(cliente=self.a, origen='ejemplo', tipo='mep', fecha=dia, compra=venta - 10, venta=venta, fuente='Inventada')
         r = self.ver()
-        self.assertContains(r, '<span class="plata">$ 5,2 millones</span> más que 30 días antes, el 22 de noviembre')
-        self.assertContains(r, 'US$ 5.636')
+        self.assertContains(r, '<span class="plata">$ 5,2 M</span> más en 30 días')
+        self.assertContains(r, 'title="$ 6.200.000,00"')
         self.assertContains(r, 'subió 10,0%')
 
     def test_cotizacion_sola_o_vieja(self):
@@ -154,8 +167,7 @@ class InicioPrueba(TestCase):
             m.Cotizacion.objects.create(cliente=self.a, origen='ejemplo', tipo='mep', fecha=dia, compra=compra, venta=venta, fuente='Inventada')
         r = self.ver()
         self.assertContains(r, 'Dólar MEP al 21/12')
-        self.assertContains(r, 'el del 22/12 vino mal y no se usa')
-        self.assertContains(r, 'US$ 1.000')
+        self.assertContains(r, '$ 1.000,00')
         self.assertNotContains(r, '1.200,00')
         for compra, venta in ((1100, 1050), (0, 1010), (-5, 1010), (0, 0)):   # Al revés, en cero o negativa.
             with self.subTest(compra=compra):
@@ -167,28 +179,28 @@ class InicioPrueba(TestCase):
             self.deuda(HOY + timedelta(days=dias), acreedor=f'Proveedor {dias}')
         self.deuda(HOY, pagada=True, acreedor='Pagado')
         self.deuda(None, acreedor='Sin vencimiento')
-        r = self.ver('?primero=pagos')
+        r = self.ver()
         self.assertEqual([a['grave'] for a in r.context['avisos']], [True, True, True, False])
         titulos = ' '.join(a['titulo'] for a in r.context['avisos'])
         self.assertIn('Proveedor 7', titulos)
         self.assertNotIn('Proveedor 8', titulos)
         self.assertContains(r, 'Venció ayer, el 21 de diciembre')
-        self.assertContains(r, 'Vencida ayer')
+        self.assertEqual([(a['chip'], str(a['cabeza'])) for a in r.context['avisos']][:2], [('Vencido', '<span class="plata">$ 100,00</span>'), ('Vence hoy', '<span class="plata">$ 100,00</span>')])
         self.assertEqual((r.context['pagos_total'], [s['exacto'] for s in r.context['pagos_sumas']]), (6, ['$ 600,00']))
         self.assertEqual(r.context['pagos'][-1]['quien'], 'Sin vencimiento')
         self.assertNotContains(r, 'Pagado')
 
-    def test_avisos_se_cortan_en_cinco(self):
-        for n in range(7):
+    def test_avisos_se_cortan_en_seis(self):
+        for n in range(8):
             self.deuda(HOY + timedelta(days=3), acreedor=f'Proveedor {n}')
         r = self.ver()
-        self.assertEqual((len(r.context['avisos']), r.context['avisos_mas']), (5, 2))
-        self.assertContains(r, '<summary>Y 2 más</summary>')
-        # Los urgentes se ven todos, aunque sean más de cinco.
-        for n in range(6):
+        self.assertEqual((len(r.context['avisos']), r.context['avisos_mas'], len(r.context['avisos_resto'])), (6, 2, 2))
+        self.assertContains(r, '<summary>Ver 2 más</summary>')
+        # Los urgentes se ven todos, aunque sean más de seis.
+        for n in range(7):
             self.deuda(HOY, acreedor=f'Urgente {n}')
         r = self.ver()
-        self.assertEqual(([a['grave'] for a in r.context['avisos']], r.context['avisos_mas']), ([True] * 6, 7))
+        self.assertEqual(([a['grave'] for a in r.context['avisos']], r.context['avisos_mas']), ([True] * 7, 8))
 
     def test_contenedores(self):
         base = dict(proveedor='X', llegada_real=None, estado='en camino')
@@ -203,8 +215,6 @@ class InicioPrueba(TestCase):
         self.assertEqual([str(a['titulo']) for a in r.context['avisos']],
                          ['Contenedor P: <span class="plata">US$ 50,00</span>', 'Contenedor ATRASADO: pasó la fecha de llegada'])
         self.assertContains(r, 'Estaba previsto hace 2 días')
-        self.assertContains(r, '2 contenedores')
-        self.assertEqual(r.context['llegada'], HOY)
 
     def test_fuentes_agrupadas(self):
         fuentes = [SimpleNamespace(nombre=f'Fuente {n}', color=c, motivo='Motivo')
@@ -220,12 +230,17 @@ class InicioPrueba(TestCase):
         self.venta(date(2026, 12, 4), 70, estado='cancelada')
         self.venta(date(2026, 12, 22), 80)
         self.importado()
-        inicio = self.ver('?primero=ventas').context['ventas_mes']
+        r = self.ver()
+        numeros = {n['nombre']: n for n in r.context['numeros']}
         mes = {i['tecnico']: i['valor'] for i in self.client.get('/c/a/mes/?mes=2026-12').context['arriba']}
-        for nombre, tecnico in (('ventas', 'venta_sin_canceladas_ni_devueltas'), ('neto', 'neto_cobrado_total'), ('publicidad', 'publicidad_mes')):
-            self.assertEqual(inicio[nombre]['exacto'], mes[tecnico])
+        for nombre, tecnico in (('Venta bruta', 'venta_sin_canceladas_ni_devueltas'), ('Ventas menos gastos operativos', 'neto_cobrado_total')):
+            self.assertEqual(numeros[nombre]['importe']['exacto'], mes[tecnico])
         # Hoy no entra en la comparación, tampoco lo vendido en noviembre después del 21.
-        self.assertEqual(inicio['comparacion'], '50% más que en noviembre, del 1 al 21.')
+        self.assertEqual(r.context['ventas_mes']['comparacion'], '50% más que en noviembre, del 1 al 21.')
+        self.assertEqual((numeros['Venta bruta']['pie'], numeros['Venta bruta']['tono']), ('1 al 22 dic · 50% más que en noviembre, del 1 al 21', 'sube'))
+        # Si la comparación deja un canal afuera, también lo dice arriba.
+        self.venta(date(2026, 11, 6), 1000, canal='tiendanube', estado='paid')
+        self.assertEqual({n['nombre']: n.get('pie') for n in self.ver().context['numeros']}['Venta bruta'], '1 al 22 dic · 50% más que en noviembre, del 1 al 21, sin contar Tiendanube')
 
     def comparar(self):
         return comparar_ventas(self.a, date(2026, 12, 1), HOY, HOY)
@@ -304,27 +319,22 @@ class InicioPrueba(TestCase):
     def test_caja_un_solo_saldo_y_dias_repetidos(self):
         g = self.cuenta()
         self.saldo(g, HOY, 100)
-        r = self.ver()
-        self.assertContains(r, 'últimos 30 días: hay saldo de 1<')
-        self.assertNotContains(r, 'Más bajo')
+        self.assertEqual([v for _, v in self.pasado(self.ver().context['cajas'][0]) if v is not None], [100.0])
         self.saldo(g, HOY - timedelta(days=30), 80)                # El día 31 solo sirve para comparar: no está en el gráfico.
         self.assertEqual(cajas(self.a, HOY)[0]['repetidos'], 29)
         self.saldo(g, HOY - timedelta(days=60), 70)
         self.assertEqual(cajas(self.a, HOY)[0]['repetidos'], 29)
-        r = self.ver()
-        self.assertContains(r, 'últimos 30 días<')
-        self.assertContains(r, 'Con un saldo repetido', count=29)
+        self.assertContains(self.ver(), 'saldo repetido', count=29)
 
     def test_falta_pagar_avisa_lo_dudoso_y_junta_monedas(self):
         self.deuda(HOY + timedelta(days=20), moneda='ars')
         self.deuda(HOY + timedelta(days=20), importe='50', fecha_pago='2026-12-10')
         self.deuda(HOY + timedelta(days=20), importe='1', concepto=None)
         self.carga('Contenedor_pagos', id='P', fecha='2026-12-20', contenedor='C1', concepto='saldo', moneda='USD', importe='30', estado='previsto')
-        for vista in ('', '?primero=pagos'):
-            r = self.ver(vista)
-            self.assertEqual([s['exacto'] for s in r.context['pagos_sumas']], ['$ 151,00', 'US$ 30,00'])
-            self.assertContains(r, 'Incluye <span class="plata">$ 50,00</span> de deudas con fecha de pago cargada')
-            self.assertContains(r, 'Incluye <span class="plata">US$ 30,00</span> de pagos previstos para una fecha que ya pasó')
+        r = self.ver()
+        self.assertEqual([s['exacto'] for s in r.context['pagos_sumas']], ['$ 151,00', 'US$ 30,00'])
+        self.assertContains(r, 'Incluye <span class="plata">$ 50,00</span> de deudas con fecha de pago cargada')
+        self.assertContains(r, 'Incluye <span class="plata">US$ 30,00</span> de pagos previstos para una fecha que ya pasó')
 
     def test_el_logo_conserva_el_cliente(self):
         self.assertContains(self.ver(codigo='b'), '<a class="logo" href="/c/b/"')
@@ -346,13 +356,8 @@ class InicioPrueba(TestCase):
             self.assertNotContains(r, ajeno)
         self.assertContains(r, '&lt;b&gt;malo')
 
-    def test_cookie_y_registro(self):
-        self.assertNotIn('ver_primero', self.ver('?primero=cualquiera').cookies)
-        r = self.ver('?primero=pagos')
-        self.assertTrue(r.cookies['ver_primero']['httponly'])
-        self.assertEqual(self.ver().context['primero'], 'pagos')
-        self.client.cookies['ver_primero'] = '"><script>'
-        self.assertEqual(self.ver().context['primero'], 'caja')
+    def test_no_guarda_nada_en_el_navegador_y_registra(self):
+        self.assertEqual(set(self.ver('?primero=pagos').cookies) - {'csrftoken'}, set())
         self.assertTrue(m.RegistroAcceso.objects.filter(cliente=self.a, accion='consulta').exists())
 
     def test_formatos(self):
@@ -374,10 +379,9 @@ class InicioPrueba(TestCase):
         self.deuda(HOY)
         self.importado()
         r = self.ver()
-        self.assertContains(r, 'class="cambio baja"><span class="plata">$ 60</span> menos que 30 días antes')
-        self.assertContains(r, 'class="cambio sube">50% más que en noviembre')
-        self.assertContains(r, 'caja resolver urgente')
-        self.assertContains(r, 'class="linea baja"')
+        self.assertContains(r, 'class="flecha baja"><span class="plata">$ 60,00</span> menos en 30 días')
+        self.assertContains(r, 'class="flecha sube">1 al 3 dic · 50% más que en noviembre')
+        self.assertContains(r, 'class="pe grave"')
         self.assertContains(r, f'class="cuantos">{r.context["avisos_total"]}<')
 
     def test_un_solo_aviso_por_contenedor(self):
@@ -390,7 +394,7 @@ class InicioPrueba(TestCase):
         self.assertEqual((aviso['grave'], len(aviso['lineas']), [a for _, a in aviso['enlaces']]),
                          (False, 3, ['Ver los contenedores', 'Ver el pago']))
         self.assertEqual(r.context['avisos_total'], 1)
-        for texto in ('Pasó la fecha de llegada: se esperaba', '<span class="plata">US$ 50,00</span>: Saldo. Está previsto hoy'):
+        for texto in ('Pasó la fecha de llegada: se esperaba', 'US$ 50,00: Saldo. Está previsto hoy'):
             self.assertContains(r, texto)
 
     def test_por_liberar_va_al_lado_y_no_se_suma(self):
@@ -403,7 +407,7 @@ class InicioPrueba(TestCase):
         self.assertEqual((grupo['total'], [l['corto'] for l in grupo['liberar']]), (100, ['$ 7,5 M']))
         del_mes, = [i for i in self.client.get('/c/a/mes/?mes=2026-12').context['arriba'] if i['tecnico'] == 'mp_a_liberar']
         self.assertEqual(grupo['liberar'][0]['exacto'], del_mes['valor'])
-        self.assertContains(r, 'No está sumado en la caja')
+        self.assertEqual({n['nombre']: n['importe']['exacto'] for n in r.context['numeros'] if n['importe']}['Por liberar'], del_mes['valor'])
 
     def movimiento(self, cuenta, dia, monto, saldo, orden=1, **datos):
         n = m.Movimiento.objects.count()
@@ -483,16 +487,8 @@ class InicioPrueba(TestCase):
         grupo, = r.context['cajas']
         self.assertEqual([(l['cuenta'], l['sin_dato'], l.get('exacto')) for l in grupo['liberar']], [('dos', True, None), ('uno', False, '$ 0,00')])
         self.assertContains(r, 'Falta el saldo de esta cuenta')
+        self.assertEqual([(n['nombre'], n['importe'] and n['importe']['exacto']) for n in r.context['numeros']][-2:], [('Por liberar · dos', None), ('Por liberar · uno', '$ 0,00')])
         self.assertContains(self.client.get('/c/a/mes/?mes=2026-12'), '<span> · uno</span>')
-
-    def test_lo_repetido_va_punteado(self):
-        serie = [(HOY + timedelta(days=n), Decimal(n)) for n in range(4)]
-        partes = linea(serie, repite={HOY + timedelta(days=2)})['tramos'][0]['partes']
-        self.assertEqual([(p['repite'], len(p['borde'].split())) for p in partes], [(False, 2), (True, 2), (False, 2)])
-        g = self.cuenta()
-        self.saldo(g, HOY - timedelta(days=5), 5)
-        self.saldo(g, HOY, 5)
-        self.assertContains(self.ver(), 'class="repite"')
 
     def test_todo_viejo_se_avisa(self):
         self.saldo(self.cuenta(), HOY - timedelta(days=9), 5)
@@ -504,7 +500,7 @@ class InicioPrueba(TestCase):
         self.saldo(self.cuenta('Mercado Pago'), HOY, 10)
         r = self.client.get('/c/a/mes/?mes=2026-12')
         (moneda, filas), = r.context['destacados']
-        self.assertEqual((moneda, filas[0]['titulo'], filas[1]['titulo']), ('ARS', 'Ventas', 'Ventas menos comisiones y envíos'))
+        self.assertEqual((moneda, filas[0]['titulo'], filas[1]['titulo']), ('ARS', 'Venta bruta', 'Ventas menos gastos operativos'))
         arriba = {i['tecnico'] for i in r.context['arriba']}
         vistos = [i['tecnico'] for grupo in ('destacados', 'grupos_arriba') for _, f in r.context[grupo] for i in f]
         vistos += [i['tecnico'] for g in ('publicidad_mes', 'dolar') for i in r.context[g]]
@@ -515,9 +511,29 @@ class InicioPrueba(TestCase):
 
     def test_menu(self):
         r = self.ver()
-        for texto in ('Conexiones', 'Solo para vos', 'aria-pressed="false"', 'Cerrar sesión', 'Mercadería en camino'):
+        for texto in ('Conexiones', 'Solo para vos', 'aria-pressed="false"', 'Cerrar sesión', 'id="fijar"'):
             self.assertContains(r, texto)
         self.assertNotContains(self.client.get('/estado/'), 'Estado de las bajadas')
+
+    def test_logo_y_numero_de_cada_cuenta(self):
+        self.assertEqual([tuple(reconocer(n).values()) for n in ('BBVA 111-2/3', 'Nación 12', 'galicia', 'Galicia Norte SA', 'Macron 5', 'Caja A')],
+                         [('bbva', 'BBVA', '111-2/3'), ('nacion', 'Nación', '12'), ('galicia', 'Galicia', ''), ('galicia', 'Galicia', 'Norte SA'), ('', 'Macron 5', ''), ('', 'Caja A', '')])
+        for logo, _ in LOGOS.values():
+            self.assertTrue(finders.find(f'datos/logos/{logo}.png') or finders.find(f'datos/logos/{logo}.svg'), logo)
+        # Lo que el navegador recuerda de cada cuenta es una marca, no su número.
+        self.carga('Banco_saldos', banco='BBVA', cuenta='111-2/3', fecha=str(HOY), saldo='5')
+        r = self.ver()
+        self.assertNotContains(r, 'data-cuenta="BBVA')
+        self.assertRegex(r.content.decode(), r'data-cuenta="[0-9a-f]{10}" data-importe="5(\.0+)?"')
+
+    def test_el_logo_del_cliente_sale_de_afuera_del_codigo(self):
+        with TemporaryDirectory() as carpeta:
+            (Path(carpeta) / 'a.png').write_bytes(b'\x89PNG inventado')
+            with override_settings(LOGOS_CLIENTES=carpeta):
+                self.assertContains(self.ver(), 'src="data:image/png;base64,')
+                self.assertNotContains(self.ver(codigo='b'), 'data:image/png')
+        with override_settings(LOGOS_CLIENTES=''):
+            self.assertNotContains(self.ver(), 'data:image/png')
 
     def test_nada_sale_a_otro_sitio(self):
         paginas = [self.client.get(u).content.decode() for u in

@@ -125,9 +125,9 @@ class VentasTangoPrueba(TestCase):
         self.foto(LISTA, [self.comprobante('2026-12-20', 1, 20)])
         self.foto(LISTA, [self.comprobante('2026-12-10', 1, 10)], empresa='AA', dias=-5)
         r = self.pantalla()
-        self.assertContains(r, 'A hasta el 22 de diciembre, AA hasta el 17 de diciembre')
+        self.assertContains(r, 'A al 22 dic, AA al 17 dic')
         self.assertContains(r, '$ 30,00')
-        self.assertContains(self.pantalla('?empresa=AA'), '<strong>Hasta el 17 de diciembre')
+        self.assertContains(self.pantalla('?empresa=AA'), 'hasta el 17 dic')
 
     def test_un_mes_de_solo_notas_de_debito_lo_dice(self):
         self.foto(LISTA, [self.comprobante('2026-12-12', 4, 7000, 'ND5')])
@@ -161,7 +161,7 @@ class VentasTangoPrueba(TestCase):
     def test_la_pantalla_por_vendedor(self):
         self.ejemplo()
         r = self.pantalla('?desde=2026-11')
-        for texto in ('$ 1.560,00', 'Vendedor 01', 'Sin vendedor', 'Facturado sin IVA ni percepciones', '$ 7.000,00', 'suelen ser cheques rechazados', 'href="/c/a/ventas/"'):
+        for texto in ('$ 1.560,00', 'Vendedor 01', 'Sin vendedor', 'sin IVA ni percepciones', '$ 7.000,00', 'suelen ser cheques rechazados', 'href="/c/a/ventas/"'):
             self.assertContains(r, texto)
         self.assertNotContains(r, 'Coincide con «El mes»')
         self.assertNotContains(r, '>Empresa<')                       # Con una sola empresa no hay nada para comparar.
@@ -207,7 +207,7 @@ class VentasTangoPrueba(TestCase):
         self.ejemplo(dias=-5)
         r = self.pantalla()
         self.assertContains(r, 'Las ventas de A llegan hasta el 17/12/2026')
-        self.assertContains(r, 'Hasta el 17 de diciembre')
+        self.assertContains(r, 'hasta el 17 dic')
         with patch('datos.ventas.total_de_la_base', return_value=D(1)):
             r = self.pantalla()
         self.assertContains(r, 'No mostramos estos números')

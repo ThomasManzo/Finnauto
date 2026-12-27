@@ -49,7 +49,10 @@ class CajaFuturaPrueba(Base):
                          ['$ 1.100,00', '$ 45,00', '-$ 707,00', '$ 438,00'])
         semanas = r.context['semanas']
         self.assertEqual([(s['desde'], s['hasta']) for s in semanas][:2], [(HOY, date(2026, 12, 27)), (date(2026, 12, 28), date(2027, 1, 3))])
-        self.assertEqual((semanas[0]['empieza'], semanas[-1]['termina'], semanas[-1]['hasta']), ('$ 1.100,00', '$ 438,00', self.en(DIAS)))
+        self.assertEqual((semanas[0]['empieza'], semanas[-1]['termina'], semanas[-1]['hasta']), (1100, 438, self.en(DIAS)))
+        # La tabla por semana suma lo mismo que los totales de arriba.
+        entra, sale = r.context['renglones']
+        self.assertEqual((entra['total'], sale['total'], sum(h['suma'] for h in entra['hijos']), sum(h['suma'] for h in sale['hijos'])), ('45', '707', 45, 707))
         self.assertTrue(all(a['termina'] == b['empieza'] for a, b in zip(semanas, semanas[1:])))
         self.assertEqual({a['titulo']: [f['texto'] for f in a['filas']] for a in r.context['afuera']},
                          {'No tiene fecha cargada': ['$ 888,00'], 'Era para el 10 y no se sabe si se pagó: si falta, hay que restarlo': ['$ 7,00'], 'Es después del 21 de enero': ['$ 30,00']})
@@ -95,14 +98,14 @@ class CajaFuturaPrueba(Base):
         self.assertEqual(self.caja().context['justo']['fecha'], HOY)
         r = self.caja('mp')
         self.assertEqual((r.context['queda']['exacto'], r.context['justo']['exacto'], r.context['justo']['fecha']), ('$ 3.100,00', '-$ 1.900,00', self.en(5)))
-        self.assertContains(r, 'Falta plata')
+        self.assertContains(r, 'Peor día: 27 dic')
         self.assertContains(r, 'Sin los cambios')
         self.assertEqual((queda('dolar'), queda('socios'), queda('dolar', 'socios', 'mp')), ('$ 2.900,00', '$ 100,00', '-$ 400,00'))
         self.assertContains(self.caja('dolar'), 'Pasaría a $ 1.100,00')
         self.assertEqual([a['titulo'] for a in self.caja().context['afuera']], ['Lo pagan los socios'])
         self.assertEqual(self.caja('socios').context['afuera'], [])
         self.assertEqual(queda('"><script>'), '$ 3.100,00')
-        self.assertContains(self.caja(), '<button class="boton">Probar</button>')  # Sin JavaScript se manda con el botón.
+        self.assertContains(self.caja(), '<button class="bt">Probar</button>')  # Sin JavaScript se manda con el botón.
 
     def test_el_dolar_solo_se_ofrece_si_cambia_algo(self):
         self.saldo(self.cuenta(), HOY, 100)

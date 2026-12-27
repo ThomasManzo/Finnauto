@@ -1,13 +1,12 @@
 {% extends 'datos/base.html' %}
 {% block titulo %}Historial{% endblock %}
+{% block cabecera %}<h1>Historial</h1>{% endblock %}
 {% block contenido %}
-<header><h1>Historial</h1><p class="resumen">{{ cliente.nombre }}</p>
-<p>Los datos vienen de las bajadas y de la planilla. Acá se ve qué cambió entre una lectura y la siguiente; no quién lo cambió.</p></header>
 <form class="filtros" method="get"><label>Tabla <select name="tabla"><option value="">Todas</option>{% for t in tablas %}<option value="{{ t.codigo }}" {% if request.GET.tabla == t.codigo %}selected{% endif %}>{{ t.titulo }}</option>{% endfor %}</select></label>
 <label>Desde <input type="date" name="desde" value="{{ request.GET.desde }}"></label><label>Hasta <input type="date" name="hasta" value="{{ request.GET.hasta }}"></label>{% if request.GET.registro and request.GET.tabla %}<input type="hidden" name="registro" value="{{ request.GET.registro }}">{% endif %}<button>Aplicar</button></form>
 {% if request.GET.registro %}<p>Estás viendo los cambios de una sola fila. <a href="{% url 'historial' cliente.codigo %}">Ver todos los cambios</a></p>{% endif %}
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}{% include 'datos/paginacion.html' %}
-{% if cambios %}<section class="caja"><table class="compacta" role="table" aria-label="Cambios">
+{% if cambios %}<section><table class="compacta" role="table" aria-label="Cambios">
 <thead role="rowgroup"><tr role="row"><th role="columnheader">Cuándo</th><th role="columnheader">Qué fila</th><th role="columnheader">Qué pasó</th><th role="columnheader">Antes → Después</th></tr></thead>
 <tbody role="rowgroup">{% for c in cambios %}<tr role="row"><td role="cell" class="momento">{{ c.momento|date:'d/m/Y H:i' }}</td><th role="rowheader" scope="row">{{ c.registro }}<small>{{ c.tabla }}</small></th><td role="cell">{{ c.accion }}<small>{{ c.fuente }}</small></td>
 <td role="cell">{% if c.diferencias %}<ul>{% for campo, antes, despues in c.diferencias|slice:':3' %}<li>{{ campo }}: <span class="dato">{{ antes }}</span> → <strong class="dato">{{ despues }}</strong></li>{% endfor %}</ul>{% if c.diferencias|length > 3 %}<details><summary>Ver todo lo que cambió</summary><ul>{% for campo, antes, despues in c.diferencias|slice:'3:' %}<li>{{ campo }}: <span class="dato">{{ antes }}</span> → <strong class="dato">{{ despues }}</strong></li>{% endfor %}</ul></details>{% endif %}{% else %}—{% endif %}</td></tr>{% endfor %}</tbody></table></section>

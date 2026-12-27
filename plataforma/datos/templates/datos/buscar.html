@@ -1,11 +1,11 @@
 {% extends 'datos/base.html' %}
 {% block titulo %}Buscar{% endblock %}
+{% block cabecera %}<h1>Buscar</h1>{% endblock %}
 {% block contenido %}
-<header><h1>Buscar</h1><p class="resumen">{{ cliente.nombre }} · En todo lo que tiene guardado la plataforma</p></header>
 <form class="filtros" method="post" action="{% url 'nueva_busqueda' cliente.codigo %}">{% csrf_token %}<label>Un nombre, un concepto o un importe <input type="search" name="texto" value="{{ texto }}" maxlength="100" required></label><button>Buscar</button></form>
 {% if error %}<p role="alert">{{ error }}</p>{% elif texto %}<p>{% if grupos %}<strong>{{ total }}</strong> resultado{% if total != '1' %}s{% endif %} para «{{ texto }}».{% else %}No hay nada con «{{ texto }}». Un importe se puede buscar con o sin centavos.{% endif %}</p>{% endif %}
-{% for g in grupos %}<section class="caja"><h2>{{ g.tabla.titulo }} <span class="cuantos">{{ g.cuantos }}</span></h2>
-<div class="recuadro" tabindex="0" aria-label="{{ g.tabla.titulo }}"><table class="corta compacta"><thead><tr>{% if g.tabla.fecha %}<th>Fecha</th>{% endif %}<th>Qué</th>{% if g.que %}<th class="num">{{ g.que }}</th>{% endif %}</tr></thead>
+{% for g in grupos %}<section><h2>{{ g.tabla.titulo }} <span class="cuantos">{{ g.cuantos }}</span></h2>
+<div class="rec" tabindex="0" aria-label="{{ g.tabla.titulo }}"><table class="compacta"><thead><tr>{% if g.tabla.fecha %}<th>Fecha</th>{% endif %}<th>Qué</th>{% if g.que %}<th class="num">{{ g.que }}</th>{% endif %}</tr></thead>
 <tbody>{% for f in g.filas %}<tr>{% if g.tabla.fecha %}<td class="fecha">{{ f.dia }}</td>{% endif %}<td>{{ f.textos }}</td>{% if g.que %}<td class="num">{{ f.numero }}{% if f.cual %}<small>{{ f.cual }}</small>{% endif %}</td>{% endif %}</tr>{% endfor %}</tbody></table></div>
 <p><a href="{% url 'tabla' cliente.codigo g.tabla.codigo %}?{{ para_la_tabla }}">{% if g.mas %}Ver los {{ g.cuantos }}{% else %}Ver en la tabla{% endif %}</a></p></section>{% endfor %}
 {% endblock %}

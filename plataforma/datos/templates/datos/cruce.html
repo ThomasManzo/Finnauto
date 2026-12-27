@@ -1,42 +1,39 @@
 {% extends 'datos/base.html' %}
-{% block titulo %}Cruce{% endblock %}
+{% block titulo %}Bancos y Tango{% endblock %}
+{% block cabecera %}<h1>Bancos y Tango</h1>{% if en_curso %}<span class="chip">Mes en curso</span>{% endif %}{% if foto %}<span class="al{% if tango_viejo %} rojo{% endif %}">Tango al {{ foto|date:'j M'|lower }}</span>{% endif %}{% if meses %}{% include 'datos/pasar_mes.html' %}{% endif %}{% endblock %}
 {% block contenido %}
-<div class="titulo"><header><h1>El banco y Tango</h1>
-  <p class="resumen">{{ cliente.nombre }}{% if nombre_mes %} · {{ nombre_mes }}{% endif %}{% if foto %} · Tango al {{ foto|date:'j \d\e F' }}{% endif %}{% if en_curso %} · <strong>Mes en curso: todavía faltan días</strong>{% endif %}</p></header>
-{% if meses %}<form class="filtros pasar" method="get">
-  {% if anterior %}<a href="?mes={{ anterior }}"><span aria-hidden="true">←</span><span class="saltar">Mes anterior</span></a>{% endif %}
-  <label><span class="saltar">Mes</span><select name="mes" id="mes">{% for m, nombre in meses %}<option value="{{ m }}" {% if m == mes %}selected{% endif %}>{{ nombre }}</option>{% endfor %}</select></label>
-  {% if siguiente %}<a href="?mes={{ siguiente }}"><span aria-hidden="true">→</span><span class="saltar">Mes siguiente</span></a>{% endif %}
-  <button id="ver-mes">Ver mes</button>
-</form>{% endif %}</div>
 {% if error %}<p role="alert">{{ error }}</p>{% else %}
 {% if tango_viejo %}<p class="rojo">Lo último de Tango es del {{ foto|date:'d/m/Y' }}: lo que se movió en el banco una semana antes, o después, todavía no se da por faltante.</p>{% endif %}
 {% if ajenas %}<p class="rojo">No se sabe qué cuenta de Tango es {{ ajenas|join:', ' }}: sus movimientos no están en esta pantalla.</p>{% endif %}
-<div class="tarjetas de-a-cuatro">
-  <article class="tarjeta"><h2 class="nombre">Está igual en los dos</h2><p class="valor">{% if parte is None %}—{% else %}{{ parte }}%{% endif %}</p><small>De <span class="plata">{{ movido.corto }}</span> que se movieron en los bancos.{% if a_mirar %} Un {{ a_mirar }}% coincide por importe, pero conviene mirarlo.{% endif %}</small></article>
-  <article class="tarjeta"><h2 class="nombre">Falta en Tango</h2>{% include 'datos/importe.html' with i=falta.total clase='valor' %}<small>{{ falta.cantidad }} movimiento{{ falta.cantidad|pluralize }} del banco{% if nuevos.cantidad %}, sin contar {{ nuevos.cantidad }} posterior{{ nuevos.cantidad|pluralize:'es' }} al {{ limite|date:'d/m' }}{% endif %}.</small></article>
-  <article class="tarjeta"><h2 class="nombre">No aparece en el banco</h2>{% include 'datos/importe.html' with i=de_mas.total clase='valor' %}<small>{{ de_mas.cantidad }} comprobante{{ de_mas.cantidad|pluralize }} de Tango.</small></article>
-  <article class="tarjeta"><h2 class="nombre">Gastos del banco sin cargar</h2>{% include 'datos/importe.html' with i=gastos clase='valor' %}<small>{{ gastos.cantidad }} comisiones, intereses e impuestos{% if gastos.nuevos %}, sin contar {{ gastos.nuevos }} posterior{{ gastos.nuevos|pluralize:'es' }} al {{ limite|date:'d/m' }}{% endif %}.{% if gastos_tango %} En Tango hay <span class="plata">{{ gastos_tango.corto }}</span> de gastos sin par.{% endif %}</small></article>
+<div class="kpis">
+  <article class="kpi"><h2>Coincide</h2><p class="gr">{% if parte is None %}—{% else %}{{ parte }}%{% endif %}</p><small>de <span class="plata">{{ movido.corto }}</span></small></article>
+  <article class="kpi"><h2>Falta en Tango</h2>{% include 'datos/importe.html' with i=falta.total clase='gr' %}<small>{{ falta.cantidad }} movimiento{{ falta.cantidad|pluralize }}</small></article>
+  <article class="kpi"><h2>Falta en el banco</h2>{% include 'datos/importe.html' with i=de_mas.total clase='gr' %}<small>{{ de_mas.cantidad }} comprobante{{ de_mas.cantidad|pluralize }}</small></article>
+  <article class="kpi"><h2>Gastos bancarios sin cargar</h2>{% include 'datos/importe.html' with i=gastos clase='gr' %}<small>{{ gastos.cantidad }} movimiento{{ gastos.cantidad|pluralize }}</small></article>
 </div>
-<section class="caja"><h2>Cuenta por cuenta</h2><div class="recuadro" tabindex="0" aria-label="Cuenta por cuenta"><table class="renglones" role="table">
-  <thead role="rowgroup"><tr role="row"><th role="columnheader">Cuenta</th><th class="num" role="columnheader">Se movió</th><th class="num" role="columnheader">Igual en los dos</th><th class="num" role="columnheader">Falta en Tango</th><th class="num" role="columnheader">No aparece en el banco</th><th class="num" role="columnheader">Gastos sin cargar</th></tr></thead>
+<section><h2>Cuenta por cuenta</h2><div class="rec" tabindex="0" aria-label="Cuenta por cuenta"><table class="renglones" role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Cuenta</th><th class="num" role="columnheader">Se movió</th><th class="num" role="columnheader">Coincide</th><th class="num" role="columnheader">Falta en Tango</th><th class="num" role="columnheader">Falta en el banco</th><th class="num" role="columnheader">Gastos sin cargar</th></tr></thead>
   <tbody role="rowgroup">{% for c in cuentas %}<tr role="row"><th role="rowheader" scope="row">{{ c.nombre }}<small{% if c.corto %} class="rojo"{% endif %}>Datos del banco hasta el {{ c.hasta|date:'d/m' }}</small></th>
-    <td role="cell" class="num" data-t="Se movió">{% if c.parte is None %}Nada{% else %}{{ c.movido }}{% endif %}</td><td role="cell" class="num" data-t="Igual en los dos">{% if c.parte is None %}—{% else %}{{ c.parte }}%{% endif %}</td>
-    <td role="cell" class="num" data-t="Falta en Tango">{{ c.falta|default:'Nada' }}</td><td role="cell" class="num" data-t="No aparece en el banco">{{ c.de_mas|default:'Nada' }}</td><td role="cell" class="num" data-t="Gastos sin cargar">{{ c.gastos|default:'Nada' }}</td></tr>{% endfor %}</tbody></table></div></section>
-<section class="caja"><h2>Está en el banco y falta en Tango</h2>
+    <td role="cell" class="num" data-t="Se movió">{% if c.parte is None %}Nada{% else %}{{ c.movido }}{% endif %}</td><td role="cell" class="num" data-t="Coincide">{% if c.parte is None %}—{% else %}{{ c.parte }}%{% endif %}</td>
+    <td role="cell" class="num" data-t="Falta en Tango">{{ c.falta|default:'Nada' }}</td><td role="cell" class="num" data-t="Falta en el banco">{{ c.de_mas|default:'Nada' }}</td><td role="cell" class="num" data-t="Gastos sin cargar">{{ c.gastos|default:'Nada' }}</td></tr>{% endfor %}</tbody></table></div></section>
+<section><h2>Falta en Tango</h2>
   {% if falta.cantidad %}{% include 'datos/cruce_lista.html' with l=falta %}{% else %}<p class="suave">Nada de hace una semana o más.</p>{% endif %}
-  {% if nuevos.cantidad %}<details class="serie"><summary>Desde el {{ limite|date:'d/m' }} en adelante: {{ nuevos.cantidad }} por <span class="plata">{{ nuevos.total.exacto }}</span>. Puede que falte cargarlos, nada más</summary>{% include 'datos/cruce_lista.html' with l=nuevos %}</details>{% endif %}</section>
-<section class="caja"><h2>Está en Tango y no aparece en el banco</h2>
+  {% if nuevos.cantidad %}<details class="serie"><summary>Desde el {{ limite|date:'d/m' }} en adelante: {{ nuevos.cantidad }} por <span class="plata">{{ nuevos.total.exacto }}</span></summary>{% include 'datos/cruce_lista.html' with l=nuevos %}</details>{% endif %}</section>
+<section><h2>Falta en el banco</h2>
   {% if de_mas.cantidad %}{% include 'datos/cruce_lista.html' with l=de_mas %}{% else %}<p class="suave">Nada para revisar.</p>{% endif %}
   {% if espera.cantidad %}<p class="suave aparte">Aparte hay {{ espera.cantidad }} por <span class="plata">{{ espera.texto }}</span>, de los últimos días o de fechas a las que el extracto todavía no llega.</p>{% endif %}</section>
-{% if revisar %}<section class="caja"><h2>Para revisar en Tango</h2><ul class="supone">{% for f in revisar %}<li><strong>{{ f.que }}</strong>, {{ f.fecha|date:'d/m/Y' }}, <span class="plata">{{ f.texto }}</span>: {{ f.nota }}.</li>{% endfor %}</ul></section>{% endif %}
-{% if dudosos %}<details class="caja"><summary>Coinciden por importe, pero conviene mirarlos: {{ dudosos|length }}</summary><div class="recuadro"><table class="corta larga"><thead><tr><th>Día</th><th>En el banco y en Tango</th><th class="num">Importe</th></tr></thead>
+{% if revisar %}<section><h2>Para revisar en Tango</h2><ul class="lista">{% for f in revisar %}<li><strong>{{ f.que }}</strong>, {{ f.fecha|date:'d/m/Y' }}, <span class="plata">{{ f.texto }}</span>: {{ f.nota }}.</li>{% endfor %}</ul></section>{% endif %}
+{% if dudosos %}<details class="como"><summary>{{ dudosos|length }} para confirmar: coinciden solo por importe</summary><div class="rec"><table class="angosta larga"><thead><tr><th>Día</th><th>En el banco y en Tango</th><th class="num">Importe</th></tr></thead>
   <tbody>{% for f in dudosos %}<tr><td class="fecha">{{ f.fecha|date:'d/m' }}</td><td>{{ f.banco }}<small>{{ f.tango }}</small><small>{{ f.nota }}</small></td><td class="num">{{ f.texto }}</td></tr>{% endfor %}</tbody></table></div></details>{% endif %}
-<section class="caja"><h2>Cómo se arma</h2><ul class="supone">
+<details class="como"><summary>Cómo se calcula</summary><ul>
+  {% if a_mirar %}<li>Un {{ a_mirar }}% coincide por importe, pero conviene mirarlo.</li>{% endif %}
+  {% if nuevos.cantidad or gastos.nuevos %}<li>Lo posterior al {{ limite|date:'d/m' }} va aparte, porque puede estar por cargarse: {{ nuevos.cantidad }} movimiento{{ nuevos.cantidad|pluralize }}{% if gastos.nuevos %} y {{ gastos.nuevos }} gasto{{ gastos.nuevos|pluralize }} del banco{% endif %}.</li>{% endif %}
+  {% if gastos_tango %}<li>En Tango hay <span class="plata">{{ gastos_tango.corto }}</span> de gastos bancarios sin par en el banco.</li>{% endif %}
+  <li>Los gastos bancarios son comisiones, intereses e impuestos.</li>
   <li>Empareja cada movimiento del banco con lo que Tango registró en esa misma cuenta: por importe, por CUIT y por fecha. También junta varios de un lado que suman uno del otro.</li>
   <li>Las sumas no restan entradas con salidas: una cobranza y un pago sin cargar son dos olvidos, no uno que se compensa.</li>
   <li>Lo anulado dentro de Tango no cuenta como diferencia.</li>
   <li>Solo mira cuentas de banco. Lo que se cobró o se pagó en efectivo no pasa por acá.</li>
-</ul></section>
+</ul></details>
 {% endif %}
 {% endblock %}

@@ -212,7 +212,7 @@ class StockPrueba(Base):
         self.venta(HOY, 1, canal='mostrador')
         r = self.pantalla()
         self.assertEqual({f['sku']: f['estado'] for f in r.context['filas']}, {'SIN': 'sin_conteo', 'SUELTO': 'parado'})
-        for texto in ('Falta contarlo', 'No está en Productos', 'Las ventas de mostrador se cargan sin el detalle', 'Falta cargar cuánto tarda en reponer'):
+        for texto in ('Falta contarlo', 'No está en Productos', 'Las ventas de mostrador se cargan sin el detalle', 'falta cuánto tarda en reponer'):
             self.assertContains(r, texto)
 
     def test_plazo_del_cliente_y_prueba(self):
