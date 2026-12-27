@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from . import models as m
 from .cargas import PROVEEDORES, TANGO, normalizar, partir_tango
+from .gestion import Marcas
 from .tablas import importe, mostrar
 
 # Parámetro del cliente: lo que venció antes de ese día no suma. Se guarda como número (20260131), porque los parámetros son números.
@@ -83,6 +84,13 @@ def fecha_lista(cliente):
     return m.Carga.objects.filter(cliente=cliente, solapa=PROVEEDORES).values_list('fecha', flat=True).first()
 
 
+def nombrar(solapa, d):
+    """Con qué se reconoce: el número de la factura o del cheque."""
+    if solapa in (COBRAR, PAGAR):
+        return ' '.join(str(v) for v in (d.get('tipo'), d.get('comprobante')) if v) or 'factura'
+    return ' '.join(str(v) for v in ('Cheque', d.get('numero'), d.get('banco')) if v)
+
+
 def revisados(cliente, empresa=''):
     """La lista de la administración, si hay y es de la empresa que se mira."""
     filas = list(m.Carga.objects.filter(cliente=cliente, solapa=PROVEEDORES).order_by('pk').values_list('datos', flat=True))
@@ -105,20 +113,26 @@ def ajustar(ajuste, facturas):
     return ajuste
 
 
-def pendientes(cliente, hoy, empresa=''):
-    """Un renglón por comprobante o cheque, con su motivo si no suma."""
-    return armar(cliente, hoy, empresa)[0]
+def pendientes(cliente, hoy, empresa='', estimar=False):
+    """Un renglón por comprobante o cheque, con su motivo si no suma y sin lo que se marcó como pagado en «Por pagar»."""
+    return sin_lo_marcado(cliente, hoy, armar(cliente, hoy, empresa)[0], estimar)
+
+
+def sin_lo_marcado(cliente, hoy, filas, estimar=False):
+    marcas = Marcas(cliente, hoy, estimar)
+    filas = [dict(f, figura=f['importe'], importe=marcas.queda(f['solapa'], f['clave'], f['importe']), previsto=marcas.dia(f['solapa'], f['clave'])) for f in filas]
+    return [f for f in filas if f['importe'] or not f['figura']]
 
 
 def armar(cliente, hoy, empresa=''):
-    """Los renglones y los ajustes de la administración que no tuvieron factura donde aplicarse."""
+    """Los renglones como están en Tango y los ajustes de la administración que no tuvieron factura donde aplicarse."""
     desde, _ = corte(cliente, hoy)
     lista, ajustables = revisados(cliente, empresa), defaultdict(list)
     filas = m.Carga.objects.filter(cliente=cliente, solapa__in=TANGO)
     if empresa:
         filas = filas.filter(datos__empresa=empresa)
     resultado = []
-    for solapa, d, llego in filas.order_by('fecha', 'pk').values_list('solapa', 'datos', 'corrida_alta__parametros__foto'):
+    for solapa, clave, d, llego in filas.order_by('fecha', 'pk').values_list('solapa', 'clave', 'datos', 'corrida_alta__parametros__foto'):
         fecha = date.fromisoformat(d['vencimiento' if solapa in (COBRAR, PAGAR) else 'fecha'])
         dias = (fecha - hoy).days
         porque = motivo(solapa, d, dias, fecha < desde)
@@ -130,7 +144,7 @@ def armar(cliente, hoy, empresa=''):
         if revisada and porque in ('', 'vieja'):
             porque = '' if codigo in lista['real'] else 'fuera'
         if porque != 'resto':
-            resultado.append(dict(solapa=solapa, empresa=d['empresa'], fecha=fecha, emision=d.get('emision'), dias=dias, motivo=porque, quien=d.get('cliente') or d.get('proveedor') or 'Sin nombre', codigo=codigo, llego=llego,
+            resultado.append(dict(solapa=solapa, clave=clave, detalle=nombrar(solapa, d), empresa=d['empresa'], fecha=fecha, emision=d.get('emision'), dias=dias, motivo=porque, quien=d.get('cliente') or d.get('proveedor') or 'Sin nombre', codigo=codigo, llego=llego,
                                   importe=Decimal(d['importe'] if 'importe' in d else d['pendiente'])))
             if revisada and not porque:
                 ajustables[codigo].append(resultado[-1])
@@ -138,7 +152,7 @@ def armar(cliente, hoy, empresa=''):
         return resultado, []
     sobras = [s for codigo, ajuste in lista['real'].items() if (s := ajustar(ajuste, ajustables[codigo]))]
     resultado = [f for f in resultado if f['importe']]
-    resultado += [dict(solapa=PAGAR, empresa=lista['empresa'], fecha=lista['hasta'], dias=(lista['hasta'] - hoy).days, motivo='no_real', quien=quien, codigo='', llego=None, importe=saldo)
+    resultado += [dict(solapa=PAGAR, clave='', detalle='', empresa=lista['empresa'], fecha=lista['hasta'], dias=(lista['hasta'] - hoy).days, motivo='no_real', quien=quien, codigo='', llego=None, importe=saldo)
                   for quien, saldo in lista['no_real'].values() if saldo]
     return resultado, sobras
 
@@ -216,7 +230,10 @@ def pantalla_cuentas(cliente, pedida=''):
     empresa = pedida if pedida in empresas and len(empresas) > 1 else ''
     desde, fija = corte(cliente, hoy)
     vieja = f'Vencido antes del {desde:%d/%m/%Y}' if fija else f'Vencido hace más de {VIEJA} días'
-    filas, sobras = armar(cliente, hoy, empresa)
+    enteras, sobras = armar(cliente, hoy, empresa)
+    filas = sin_lo_marcado(cliente, hoy, enteras)
+    por_pagar = lambda lista: sumar(f for f in lista if f['solapa'] in (PAGAR, PROPIOS) and not f['motivo'])
+    marcado = por_pagar(enteras) - por_pagar(filas)
     listas = separar(filas)
     mirar = {(s, e): d for (s, e), d in llegaron.items() if not empresa or e == empresa}
     ultima = max(mirar.values())
@@ -241,4 +258,4 @@ def pantalla_cuentas(cliente, pedida=''):
         faltan=[de(s, e) for e in ([empresa] if empresa else empresas) for s in TANGO if (s, e) not in llegaron],
         cobrar=total(listas[COBRAR]), pagar=total(listas[PAGAR]), terceros=total(listas[TERCEROS]), propios=total(listas[PROPIOS]),
         tramos=tramos, suma=suma, nombres=[('Quién más debe', 'Cliente', por_nombre(listas[COBRAR])), ('A quién más se debe', 'Proveedor', por_nombre(listas[PAGAR]))],
-        revisar=revisar, filas=len(filas))
+        revisar=revisar, filas=len(filas), marcado=mostrar(marcado, 'n', MONEDA) if marcado else '')

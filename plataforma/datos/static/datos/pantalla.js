@@ -123,6 +123,9 @@
     boton.hidden = false; boton.addEventListener('click', function () { eligiendo = !eligiendo; pintar(); }); pintar();
   }
 
+  // Un segundo toque mientras se está guardando no manda el formulario otra vez.
+  function unaVez(donde) { donde.querySelectorAll('main form[method="post"], dialog form[method="post"], .ficha form[method="post"]').forEach(function (f) { f.addEventListener('submit', function (e) { if (f.dataset.va) e.preventDefault(); f.dataset.va = '1'; setTimeout(function () { delete f.dataset.va; }, 4000); }); }); }
+
   document.addEventListener('DOMContentLoaded', function () {
     var ocultar = document.getElementById('ocultar'), fijar = document.getElementById('fijar'), lado = document.getElementById('lado'), cinta = document.querySelector('.cinta');
     if (ocultar) {
@@ -169,6 +172,44 @@
       b.type = 'button'; b.textContent = titulo.textContent; titulo.textContent = ''; titulo.appendChild(b);
       abrir(g.dataset.grupo === 'entra'); b.addEventListener('click', function () { abrir(g.classList.contains('cerrado')); });
     });
+    // La ficha de un pago se abre al costado, sin perder el lugar en la lista. Sin este archivo es una pantalla común.
+    document.querySelectorAll('[data-ficha]').forEach(function (e) { e.addEventListener('click', function (ev) {
+      if (ev.metaKey || ev.ctrlKey || ev.shiftKey || !window.HTMLDialogElement) return;
+      ev.preventDefault();
+      fetch(e.href, { credentials: 'same-origin' }).then(function (r) { if (!r.ok || r.redirected) throw 0; return r.text(); }).then(function (t) {
+        var ficha = new DOMParser().parseFromString(t, 'text/html').getElementById('ficha'), d = document.createElement('dialog'), x = document.createElement('button');
+        if (!ficha) throw 0;
+        x.type = 'button'; x.className = 'cerrar'; x.textContent = '×'; x.setAttribute('aria-label', 'Cerrar');
+        d.setAttribute('aria-label', ficha.querySelector('h1').textContent); d.append(x, document.importNode(ficha, true)); document.body.appendChild(d);
+        x.onclick = function () { d.close(); }; d.onclick = function (c) { if (c.target === d) d.close(); }; d.onclose = function () { d.remove(); e.focus(); };
+        unaVez(d); d.showModal(); (d.querySelector('.paso[open] input:not([type="hidden"])') || d.querySelector('h1')).focus();
+        if (ocultar && raiz.classList.contains('oculto')) pintar();
+      }).catch(function () { location.href = e.href; });
+    }); });
+    unaVez(document);
+    // Buscar dentro de la lista, sin ir al servidor: abre los tramos que tienen algo.
+    var filtrar = document.getElementById('filtrar');
+    if (filtrar) {
+      var liso = function (t) { return t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }, tramos = [].slice.call(document.querySelectorAll('.tramo, .tramo .mas')), estaban = tramos.map(function (d) { return d.open; });
+      filtrar.hidden = false;
+      filtrar.addEventListener('input', function () {
+        var q = liso(filtrar.value.trim()), hay = 0;
+        document.querySelectorAll('.pagos [data-busca]').forEach(function (f) { var si = liso(f.dataset.busca).indexOf(q) > -1; f.hidden = !si; hay += si; });
+        tramos.forEach(function (d, i) { var si = !q || d.querySelector('[data-busca]:not([hidden])'); d.hidden = !si; d.open = q ? !!si : estaban[i]; });
+        document.getElementById('sin-resultados').hidden = !!hay;
+      });
+    }
+    // Cargar un comprobante: el nombre del archivo elegido, arrastrarlo, y lo del pago solo si ya se pagó.
+    var carga = document.querySelector('.carga');
+    if (carga) {
+      var zona = carga.querySelector('.soltar'), archivo = zona.querySelector('input'), si = carga.querySelector('[data-si]');
+      archivo.addEventListener('change', function () { if (archivo.files.length) zona.querySelector('[data-nombre]').textContent = archivo.files[0].name; });
+      ['dragover', 'dragleave', 'drop'].forEach(function (t) { zona.addEventListener(t, function () { zona.classList.toggle('encima', t === 'dragover'); }); });
+      if (si) {
+        var ver = function () { var dolares = carga.elements.moneda.value === 'USD'; si.hidden = !carga.elements.pagado.checked; si.querySelector('[data-si-moneda]').hidden = !dolares; carga.elements.cuenta.required = carga.elements.dia.required = !si.hidden; };
+        carga.addEventListener('change', ver); ver();
+      }
+    }
     if (document.querySelector('.cg')) { dibujar(); new ResizeObserver(dibujar).observe(document.getElementById('contenido')); }
   });
 })();

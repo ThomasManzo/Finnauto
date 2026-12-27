@@ -1,0 +1,20 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Por pagar{% endblock %}
+{% block cabecera %}{% include 'datos/pagos_cabecera.html' %}{% endblock %}
+{% block contenido %}
+{% include 'datos/hecho.html' %}
+<div class="kpis">{% for nombre, sumas, n, malo in numeros %}<article class="kpi"><h2>{{ nombre }}</h2>{% for s in sumas %}{% if forloop.first %}<p class="gr plata{% if malo %} rojo{% endif %}" title="{{ s.exacto }}">{{ s.corto }}</p>{% endif %}{% empty %}<p class="gr">Nada</p>{% endfor %}<small>{% for s in sumas %}{% if not forloop.first %}<span class="plata">+ {{ s.corto }}</span> · {% endif %}{% endfor %}{% if n %}{{ n }} pago{{ n|pluralize }}{% endif %}</small></article>{% endfor %}</div>
+{% if clases or buscador %}<div class="barra">{% if clases %}<nav class="elegir" aria-label="Qué mostrar"><a href="?"{% if not clase %} aria-current="true"{% endif %}>Todo</a>{% for c, nombre in clases %}<a href="?clase={{ c }}"{% if clase == c %} aria-current="true"{% endif %}>{{ nombre }}</a>{% endfor %}</nav>{% endif %}
+  {% if buscador %}<input type="search" id="filtrar" class="campo" placeholder="Buscar en la lista" aria-label="Buscar en la lista" hidden>{% endif %}</div>{% endif %}
+{% for s in secciones %}<details class="tramo"{% if s.abierta %} open{% endif %}><summary><h2{% if s.rojo %} class="rojo"{% endif %}>{{ s.nombre }} <span class="cuantos">{{ s.cantidad }}</span></h2><span class="sumas">{% for i in s.sumas %}<span class="gr plata" title="{{ i.exacto }}">{{ i.corto }}</span>{% endfor %}</span></summary>
+  <table class="pagos"><thead class="saltar"><tr><th>Vence</th><th>A quién</th><th>Importe</th>{% if puede %}<th>Acciones</th>{% endif %}</tr></thead><tbody>{% for f in s.filas %}{% include 'datos/pagos_fila.html' %}{% endfor %}</tbody></table>
+  {% if s.resto %}<details class="mas"><summary>Ver {{ s.resto|length }} más</summary><table class="pagos"><tbody>{% for f in s.resto %}{% include 'datos/pagos_fila.html' %}{% endfor %}</tbody></table></details>{% endif %}</details>
+{% empty %}<section><p class="suave">No hay nada pendiente.</p></section>{% endfor %}
+<p class="suave" id="sin-resultados" hidden>Nada coincide con esa búsqueda.</p>
+<details class="como"><summary>Cómo funciona</summary><ul>
+  <li>Junta lo que llega de Tango, de las listas de cuotas e impuestos, de la planilla y lo que se carga acá. Lo que está en dos lados aparece una sola vez.</li>
+  <li>Marcar algo no lo cambia en Tango, en el banco ni en la planilla: solo se anota acá, y se puede deshacer.</li>
+  <li>Un pago marcado se sigue restando en Cash flow hasta que el saldo de esa cuenta lo muestre. Después no se resta más.</li>
+  <li>No están los sueldos ni los gastos que Cash flow estima.{% if con_tango %} Lo que Pagos y cobros manda a revisar tampoco.{% endif %}</li>
+</ul></details>
+{% endblock %}

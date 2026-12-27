@@ -15,6 +15,7 @@ from .bancos import acuerdos_por_vencer, cuentas_propias, normalizar, sin_repeti
 from .compromisos import con_fecha, hay_listas
 from .cruce import aviso_guardado, tiene_cruce
 from .cuentas import resumen_inicio, tiene_tango
+from .gestion import COMPROBANTE, Marcas, cerrados_en_tango, comprobantes
 from .estado_bajadas import FUENTES, panel_bajadas
 from .resumen import CANALES, MESES, bajada_entera, cubierto, limite_cobertura, nombre_mes, pantalla_mes, sin_huecos
 from .resumen_mes import resumen_ventas
@@ -195,19 +196,26 @@ def dolares(cliente, hoy):
     return encontrados
 
 
-def pagos(cliente):
-    """Lo que falta pagar: deudas sin marcar como pagadas y pagos de contenedores marcados «previsto».
+def pagos(cliente, hoy):
+    """Lo que falta pagar: deudas sin marcar como pagadas, comprobantes cargados acá y pagos de contenedores marcados «previsto», sin lo que se marcó en «Por pagar».
     Una deuda con fecha de pago y sin marcar como pagada se contradice: se suma igual, y se avisa al lado del total."""
-    lista = []
-    for fila in m.Carga.objects.filter(cliente=cliente, solapa__in=('Deudas', 'Contenedor_pagos')):
-        d = fila.datos
-        deuda = fila.solapa == 'Deudas'
+    lista, marcas, suyos = [], Marcas(cliente, hoy), list(comprobantes(cliente))
+    filas = list(m.Carga.objects.filter(cliente=cliente, solapa__in=('Deudas', 'Contenedor_pagos')).values_list('solapa', 'clave', 'datos'))
+    cerrados = cerrados_en_tango(cliente, suyos)
+    filas += [(COMPROBANTE, str(c.pk), dict(acreedor=c.quien, concepto=c.concepto, importe=c.importe, moneda=c.moneda, vencimiento=c.vence.isoformat(), pagada=False)) for c in suyos if c.pk not in cerrados]
+    for origen, clave, d in filas:
+        deuda = origen != 'Contenedor_pagos'
         if (d.get('pagada') is not False) if deuda else str(d.get('estado') or '').strip().casefold() != 'previsto':
             continue
+        figura = Decimal(d['importe'])
+        queda = marcas.queda(origen, clave, figura)
+        if figura and not queda:
+            continue
         fecha = d.get('vencimiento' if deuda else 'fecha')
-        lista.append(dict(fecha=datetime.fromisoformat(fecha).date() if fecha else None, moneda=str(d['moneda']).strip().upper(),
+        vencia, previsto = datetime.fromisoformat(fecha).date() if fecha else None, marcas.dia(origen, clave)
+        lista.append(dict(fecha=previsto or vencia, vencia=vencia, previsto=previsto, origen=origen, clave=clave, figura=figura, moneda=str(d['moneda']).strip().upper(),
             contradice=deuda and bool(d.get('fecha_pago')),
-            importe=Decimal(d['importe']), deuda=deuda, socios=not deuda and normalizar(d.get('pagado_por')) in ('SOCIOS', 'SOCIO'), tabla=fila.solapa.lower().replace('_', '-'),
+            importe=queda, deuda=deuda, socios=not deuda and normalizar(d.get('pagado_por')) in ('SOCIOS', 'SOCIO'),
             quien=d['acreedor'] if deuda else f"Contenedor {d['contenedor']}", concepto=d.get('concepto') or 'sin concepto',
             contenedor=None if deuda else d['contenedor']))
     # Lo que no tiene fecha va al final: no se puede saber si es urgente.
@@ -249,7 +257,7 @@ def por_resolver(cliente, fuentes, lista_pagos, contenedores, hoy, otros=(), int
             detalle=f"{p['concepto'][:1].upper()}{p['concepto'][1:]}. {verbo} {en_palabras(dias)}, el {dia_y_mes(p['fecha'])}.",
             chip=('Vencido' if dias < 0 and p['deuda'] else f"{'Previsto' if not p['deuda'] else 'Vence'} {en_palabras(dias) if -1 <= dias <= 1 else 'el ' + dia_corto(p['fecha'])}"),
             cabeza=plata(importe(p['importe'], p['moneda'])['corto']), bajada=f"{p['quien']} · {p['concepto']}" + (f" · {dia_corto(p['fecha'])}" if dias < 0 and p['deuda'] else ''),
-            contenedor=p.get('contenedor'), enlace=reverse('tabla', args=[cliente.codigo, p['tabla']]), accion='Ver el pago'))
+            contenedor=p.get('contenedor'), enlace=reverse('pago', args=[cliente.codigo, p['origen'], p['clave']]), accion='Ver el pago', lista=reverse('pagos', args=[cliente.codigo]) + '?clase=contenedores'))
         avisos[-1]['junto'] = format_html('{} · {}', avisos[-1]['cabeza'], avisos[-1]['chip'].lower())
         avisos[-1]['resumen'] = format_html('{}: {}', plata(mostrar(p['importe'], 'n', p['moneda'])), avisos[-1]['detalle'])
     for c in contenedores:
@@ -270,15 +278,15 @@ def avisos_tango(cliente, tango, hoy):
     """Dos avisos y no uno por comprobante: pueden ser cientos. El detalle está en «Cuentas»."""
     if not tango:
         return []
-    enlace = dict(enlace=reverse('cuentas', args=[cliente.codigo]), accion='Ver pagos y cobros')
+    enlace = lambda clase: dict(enlace=f"{reverse('pagos', args=[cliente.codigo])}?clase={clase}", accion='Ver por pagar')
     avisos, pagar, propios = [], tango['pagar'], tango['propios']
     if pagar['vencido']:
         varios = pagar['atrasados'] != 1
-        avisos.append(dict(enlace, orden=(0, hoy - timedelta(days=pagar['atraso'])), titulo=format_html('Vencido con proveedores: {}', plata(pagar['vencido']['corto'])),
+        avisos.append(dict(enlace('proveedores'), orden=(0, hoy - timedelta(days=pagar['atraso'])), titulo=format_html('Vencido con proveedores: {}', plata(pagar['vencido']['corto'])),
             chip='Vencido', cabeza=plata(pagar['vencido']['corto']), bajada=f"{pagar['atrasados']} comprobante{'s' * varios} de proveedores",
             detalle=f"{pagar['atrasados']} comprobante{'s' * varios} en Tango. El más viejo venció {en_palabras(-pagar['atraso'])}."))
     if propios['semana_numero']:
-        avisos.append(dict(enlace, orden=(1, propios['proximo']), titulo=format_html('Cheques propios por debitar: {}', plata(propios['semana']['corto'])),
+        avisos.append(dict(enlace('cheques-propios'), orden=(1, propios['proximo']), titulo=format_html('Cheques propios por debitar: {}', plata(propios['semana']['corto'])),
             chip='Próximos 7 días', cabeza=plata(propios['semana']['corto']), bajada='Cheques propios por debitar',
             detalle=f"En los próximos 7 días. El primero, {en_palabras((propios['proximo'] - hoy).days)}."))
     return avisos
@@ -311,7 +319,7 @@ def avisos_listas(cliente, hoy):
     return [dict(orden=(1, ultimo), titulo=f"Posible{'s' * varios} pago{'s' * varios} detectado{'s' * varios}: {len(parecen)} vencimiento{'s' * varios} que figura{'n' * varios} sin pagar",
         detalle=', '.join(dict.fromkeys(f['quien'] for f in parecen)) + f". Revisar antes de marcarlo{'s' * varios} pagado{'s' * varios}.",
         chip='A confirmar', cabeza=f"{len(parecen)} vencimiento{'s' * varios}", bajada=', '.join(dict.fromkeys(f['quien'] for f in parecen)) + f". Parece{'n' * varios} pagado{'s' * varios}",
-        enlace=reverse('caja', args=[cliente.codigo]) + '#aparte', accion='Revisar')]
+        enlace=reverse('pagos', args=[cliente.codigo]) + '?clase=parecen', accion='Revisar')]
 
 
 def avisos_cruce(cliente, hoy):
@@ -338,7 +346,9 @@ def juntar(avisos):
         lista.sort(key=lambda a: a['orden'])
         aviso = dict(lista[0], lineas=[lista[0]['detalle']], enlaces=[(lista[0]['enlace'], lista[0]['accion'])])
         if len(lista) > 1:
-            enlaces = dict.fromkeys((a['enlace'], a['accion']) for a in lista)
+            # Con varios pagos, un botón a la lista y no uno por pago.
+            varios = sum(a['accion'] == 'Ver el pago' for a in lista) > 1
+            enlaces = dict.fromkeys((a['lista'], 'Ver los pagos') if varios and a['accion'] == 'Ver el pago' else (a['enlace'], a['accion']) for a in lista)
             aviso.update(titulo=f"Contenedor {aviso['contenedor']}", lineas=[a['resumen'] for a in lista], enlaces=list(enlaces),
                          cabeza=f"Contenedor {aviso['contenedor']}", bajada=format_html_join(' · ', '{}', ((a['junto'],) for a in lista)))
         juntos.append(aviso)
@@ -463,7 +473,7 @@ def pantalla_inicio(cliente, interno=True):
     dias = previsto(cliente, hoy)
     grupos = [presentar_caja(g, hoy, dias if g['moneda'] == 'ARS' else None) for g in cajas(cliente, hoy)]
     fuentes = panel_bajadas([dict(id=cliente.pk, nombre=cliente.nombre)])[0]['fuentes']
-    lista_pagos, contenedores = pagos(cliente), contenedores_en_camino(cliente)
+    lista_pagos, contenedores = pagos(cliente, hoy), contenedores_en_camino(cliente)
     tango = resumen_inicio(cliente, hoy) if tiene_tango(cliente) else None
     avisos = por_resolver(cliente, fuentes, lista_pagos, contenedores, hoy, avisos_caja(cliente, hoy, dias) + avisos_tango(cliente, tango, hoy) + avisos_listas(cliente, hoy) + avisos_cruce(cliente, hoy), interno)
 

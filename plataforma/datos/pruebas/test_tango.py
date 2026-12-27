@@ -354,7 +354,7 @@ class TangoPrueba(Base):
         for importe, repetida in (('60', True), ('100', True), ('40', False), ('55', False)):
             m.Carga.objects.filter(solapa='Deudas').delete()
             self.deuda(HOY + timedelta(days=5), importe=importe)
-            e, = [e for e in sin_repetir(salidas(self.a), self.a, HOY, HOY + timedelta(days=30)) if e['tipo'] == 'deudas']
+            e, = [e for e in sin_repetir(salidas(self.a, HOY), self.a, HOY, HOY + timedelta(days=30)) if e['tipo'] == 'deudas']
             self.assertEqual(e['repetida'], repetida, importe)
 
     def test_cheque_recibido_despues_de_la_lista_a_cobrar(self):
@@ -370,7 +370,7 @@ class TangoPrueba(Base):
         def marcas(dias, importe):
             m.Carga.objects.filter(solapa='Deudas').delete()
             self.deuda(HOY + timedelta(days=dias), importe=importe)
-            e, = [e for e in sin_repetir(salidas(self.a), self.a, HOY, hasta) if e['tipo'] == 'deudas']
+            e, = [e for e in sin_repetir(salidas(self.a, HOY), self.a, HOY, hasta) if e['tipo'] == 'deudas']
             return e['repetida'], e['parecida']
         self.assertEqual(marcas(11, '70'), (True, False))
         self.assertEqual(marcas(5, '70'), (False, True))         # Mismo nombre e importe, pero una semana antes: es otro pago.

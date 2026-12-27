@@ -1,0 +1,249 @@
+"""«Por pagar»: ver todo lo pendiente, marcarlo y cargar comprobantes. Es la primera pantalla donde se puede hacer algo y no solo mirar."""
+from datetime import timedelta
+from decimal import Decimal
+
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.http import Http404, HttpResponse
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.http import content_disposition_header
+from django.utils.text import slugify
+from django.views.decorators.http import require_http_methods
+
+from . import models as m
+from .cuentas import PAGAR, PROPIOS
+from .gestion import COMPROBANTE, OTRA, Gestion, adjuntos, buscar, comprobantes, cuentas_de_pago, en_el_saldo, por_pagar
+from .inicio import dia_corto, sumar
+from .tablas import mostrar
+from .vistas import anotar, con_cliente, menu, pantalla
+
+A_LA_VISTA = 10
+DIAS_HECHOS = 90
+CLASES = ('Proveedores', 'Cheques propios', 'Contenedores', 'Préstamos', 'Impuestos', 'Cargado a mano')
+
+
+def pantalla_que_guarda(nombre):
+    return con_cliente(lambda acceso, codigo: acceso.cliente_en_pantalla(codigo, nombre), require_http_methods(['GET', 'HEAD', 'POST']))
+
+
+def texto(importe, moneda):
+    return mostrar(importe, 'n', moneda)
+
+
+def presentar(f, hoy):
+    chips = []
+    if f['previsto']:
+        chips.append((f"Pasado al {dia_corto(f['previsto'])}", ''))
+    if f['importe'] != f['figura']:
+        chips.append((f"Queda de {texto(f['figura'], f['moneda'])}", ''))
+    if f.get('debito'):
+        chips.append((f"Parece pagado el {dia_corto(f['debito']['fecha'])}", 'ambar'))
+    if f.get('socios'):
+        chips.append(('Lo pagan los socios', ''))
+    return dict(f, texto=texto(f['importe'], f['moneda']), chips=chips, dias=(f['cuando'] - hoy).days if f['cuando'] else None)
+
+
+def secciones(filas, hoy):
+    """Por urgencia. Lo que está lejos queda cerrado."""
+    dias = lambda f: (f['cuando'] - hoy).days if f['cuando'] else None
+    lista = []
+    for nombre, sirve, abierta in (('Vencido', lambda d: d is not None and d < 0, True), ('Próximos 7 días', lambda d: d is not None and 0 <= d <= 7, True),
+                                   ('De 8 a 30 días', lambda d: d is not None and 8 <= d <= 30, True), ('Más adelante', lambda d: d is not None and d > 30, False), ('Sin fecha', lambda d: d is None, True)):
+        suyas = [f for f in filas if sirve(dias(f))]
+        if suyas:
+            lista.append(dict(nombre=nombre, abierta=abierta, rojo=nombre == 'Vencido', cantidad=len(suyas), sumas=sumar(suyas), filas=[presentar(f, hoy) for f in suyas[:A_LA_VISTA]], resto=[presentar(f, hoy) for f in suyas[A_LA_VISTA:]]))
+    return lista
+
+
+def hechos(cliente, hoy):
+    """Lo marcado como pagado, y qué falta para que quede asentado en los otros lados."""
+    marcas = list(m.Marca.objects.filter(cliente=cliente, tipo=m.Marca.Tipo.PAGO, repetida=False, deshecha_en=None, creado__gte=timezone.now() - timedelta(days=DIAS_HECHOS)).select_related('creado_por').order_by('-dia', '-pk'))
+    if not marcas:
+        return []
+    cuentas = cuentas_de_pago(cliente, hoy)
+    siguen = {(s, c): Decimal(d.get('pendiente') or d.get('importe') or 0) for s, c, d in m.Carga.objects.filter(cliente=cliente, solapa__in=(PAGAR, PROPIOS), clave__in=[x.clave for x in marcas]).values_list('solapa', 'clave', 'datos')}
+    archivos = set(adjuntos(cliente).values_list('origen', 'clave'))
+    lista = []
+    for x in marcas:
+        cuenta, chips = cuentas.get(x.cuenta), []
+        if x.cuenta != OTRA:
+            chips.append(('Ya está en el saldo', 'verde') if en_el_saldo(x, cuentas, hoy) else ('Falta verlo en el banco', ''))
+        if (x.origen, x.clave) in siguen and siguen[x.origen, x.clave] >= x.figuraba:
+            chips.append(('Falta cargarlo en Tango', 'ambar'))
+        lista.append(dict(pk=x.pk, origen=x.origen, clave=x.clave, quien=x.quien, concepto=x.concepto, dia=x.dia, texto=texto(x.importe, x.moneda), pesos=texto(x.pesos, 'ARS') if x.pesos else '', chips=chips,
+                          cuenta='Otra cuenta' if x.cuenta == OTRA else cuenta['nombre'] if cuenta else x.cuenta[4:], por=x.creado_por, archivos=(x.origen, x.clave) in archivos))
+    return lista
+
+
+def avisar(request, texto_, marca=None):
+    request.session['hecho'] = dict(texto=texto_, marca=marca and dict(pk=marca.pk, origen=marca.origen, clave=marca.clave))
+
+
+def base(request, cliente, acceso):
+    return dict(menu(request, cliente, 'pagos'), hecho=request.session.pop('hecho', None), puede=acceso.puede_guardar(m.Marca, cliente))
+
+
+@pantalla('pagos')
+def pagos(request, cliente, acceso):
+    hoy, contexto = timezone.localdate(), base(request, cliente, acceso)
+    if request.GET.get('ver') == 'pagado':
+        lista = hechos(cliente, hoy)
+        anotar(acceso, cliente, m.Marca, len(lista))
+        return render(request, 'datos/pagos_hechos.html', dict(contexto, hechos=lista, dias=DIAS_HECHOS))
+    todas = por_pagar(cliente, hoy)
+    # Los filtros que se ofrecen son los que tienen algo.
+    clases = [(slugify(c), c) for c in CLASES if any(f['clase'] == c for f in todas)] + [('parecen', 'Parecen pagados')] * any(f.get('debito') for f in todas)
+    clase = request.GET.get('clase', '')
+    clase = clase if clase in dict(clases) else ''
+    filas = [f for f in todas if not clase or (f.get('debito') if clase == 'parecen' else slugify(f['clase']) == clase)]
+    con_fecha = [f for f in filas if f['cuando']]
+    numeros = [(nombre, sumar(suyas), len(suyas), malo) for nombre, suyas, malo in (
+        ('Vencido', [f for f in con_fecha if f['cuando'] < hoy], True), ('Próximos 7 días', [f for f in con_fecha if 0 <= (f['cuando'] - hoy).days <= 7], False),
+        ('Próximos 30 días', [f for f in con_fecha if 0 <= (f['cuando'] - hoy).days <= 30], False), ('Total', filas, False))]
+    anotar(acceso, cliente, m.Comprobante, len(filas))
+    return render(request, 'datos/pagos.html', dict(contexto, secciones=secciones(filas, hoy), numeros=numeros, clases=clases if len(clases) > 1 else [], clase=clase, cantidad=len(filas), buscador=len(filas) > A_LA_VISTA))
+
+
+def armar_ficha(cliente, acceso, gestion, origen, clave):
+    """Todo lo de un pago: qué es, qué se marcó y sus archivos. Sirve también para lo que ya está pagado."""
+    hoy = gestion.hoy
+    fila = buscar(cliente, hoy, origen, clave)
+    claves = [(x['origen'], x['clave']) for x in (fila, *fila['gemelos'])] if fila else [(origen, clave)]
+    suyas = [x for o, c in claves for x in m.Marca.objects.filter(cliente=cliente, origen=o, clave=c, deshecha_en=None).select_related('creado_por').order_by('pk')]
+    vistas, marcas = set(), []
+    for x in sorted(suyas, key=lambda x: x.pk):
+        if x.grupo not in vistas:
+            vistas.add(x.grupo)
+            marcas.append(x)
+    propio = comprobantes(cliente).filter(pk=clave).first() if origen == COMPROBANTE and clave.isdigit() else None
+    if fila is None and not marcas and propio is None:
+        return None
+    cuentas = cuentas_de_pago(cliente, hoy)
+    que = fila or (dict(quien=marcas[-1].quien, concepto=marcas[-1].concepto, fecha=marcas[-1].vencia, moneda=marcas[-1].moneda) if marcas else dict(quien=propio.quien, concepto=propio.concepto, fecha=propio.vence, moneda=propio.moneda))
+    dias_pago = [x.dia for x in marcas if x.tipo == m.Marca.Tipo.PAGO]
+    return dict(fila=fila and presentar(fila, hoy), que=que, origen=origen, clave=clave, puede=acceso.puede_guardar(m.Marca, cliente),
+        importe=mostrar(fila['importe'], 'n') if fila else '', queda=str(fila['importe']) if fila else '', sugerido=(fila['debito']['fecha'] if fila and fila.get('debito') else hoy), cuentas=[(k, c['nombre']) for k, c in cuentas.items() if que['moneda'] != 'ARS' or c['moneda'] == 'ARS'],
+        en_dolares=que['moneda'] != 'ARS', manana=hoy + timedelta(days=1), hasta=max(dias_pago, default=None), cerrado=fila is None and not marcas,
+        marcas=[dict(pk=x.pk, pago=x.tipo == m.Marca.Tipo.PAGO, dia=x.dia, texto=texto(x.importe, x.moneda) if x.importe else '', por=x.creado_por,
+                     cuenta='otra cuenta' if x.cuenta == OTRA else cuentas[x.cuenta]['nombre'] if x.cuenta in cuentas else x.cuenta[4:]) for x in marcas],
+        archivos=[a for o, c in claves for a in adjuntos(cliente).filter(origen=o, clave=c).order_by('pk')],
+        corregir=next((c for o, c in claves if o == COMPROBANTE and gestion.propio(c)), None))
+
+
+@pantalla_que_guarda('pagos')
+def pago(request, cliente, acceso, origen, clave):
+    gestion, error = Gestion(acceso, cliente), ''
+    ficha = armar_ficha(cliente, acceso, gestion, origen, clave)
+    if ficha is None:
+        raise Http404
+    clase = request.POST.get('clase') or request.GET.get('clase', '')
+    if request.method == 'POST':
+        try:
+            return hacer(request, cliente, gestion, ficha, origen, clave, clase)
+        except ValidationError as e:
+            error = e.messages[0]
+            ficha = armar_ficha(cliente, acceso, gestion, origen, clave) or ficha
+    accion = request.POST.get('accion') or request.GET.get('hacer', '')
+    anotar(acceso, cliente, m.Marca, 1)
+    return render(request, 'datos/pago.html', dict(base(request, cliente, acceso), **ficha, error=error, hacer=accion if accion in ('pagar', 'pasar') else '', clase=clase, puesto=request.POST), status=400 if error else 200)
+
+
+def hacer(request, cliente, gestion, ficha, origen, clave, clase):
+    accion, quien = request.POST.get('accion'), ficha['que']['quien']
+    volver = reverse('pagos', args=[cliente.codigo]) + (f'?clase={slugify(clase)}' if clase else '')
+    aca = reverse('pago', args=[cliente.codigo, origen, clave])
+    if accion == 'pagar':
+        marca = gestion.pagar(origen, clave, request.POST)
+        parcial = marca.importe < marca.quedaba
+        avisar(request, f"{'Pago parcial de' if parcial else 'Pagado:'} {quien}, {texto(marca.importe, marca.moneda)}.", marca)
+    elif accion == 'pasar':
+        marca = gestion.pasar(origen, clave, request.POST)
+        avisar(request, f'{quien} pasó al {dia_corto(marca.dia)}.', marca)
+    elif accion == 'deshacer':
+        gestion.deshacer(request.POST.get('marca') if (request.POST.get('marca') or '').isdigit() else 0)
+        avisar(request, f'Deshecho: {quien} volvió a como estaba.')
+        volver = volver if request.POST.get('desde') != 'pagado' else reverse('pagos', args=[cliente.codigo]) + '?ver=pagado'
+    elif accion == 'adjuntar':
+        if 'archivo' not in request.FILES:
+            raise ValidationError('Elegí un archivo.')
+        gestion.adjuntar(request.FILES['archivo'], origen, clave)
+        avisar(request, 'Archivo adjuntado.')
+        volver = aca
+    elif accion == 'soltar':
+        gestion.soltar(request.POST.get('archivo') if (request.POST.get('archivo') or '').isdigit() else 0)
+        avisar(request, 'Archivo quitado.')
+        volver = aca
+    elif accion == 'quitar':
+        gestion.quitar(ficha['corregir'])
+        avisar(request, f'Se quitó el comprobante de {quien}.')
+    else:
+        raise ValidationError('No se entendió qué hacer.')
+    return redirect(volver)
+
+
+@pantalla_que_guarda('pagos')
+def cargar(request, cliente, acceso, clave=None):
+    gestion = Gestion(acceso, cliente)
+    if not acceso.puede_guardar(m.Comprobante, cliente):
+        raise PermissionDenied
+    propio = gestion.propio(clave) if clave else None
+    if clave and propio is None:
+        raise Http404
+    hoy, error, iguales, repetido, borrador = gestion.hoy, '', [], None, None
+    puesto = request.POST.dict() if request.method == 'POST' else dict(quien=propio.quien, concepto=propio.concepto, importe=mostrar(propio.importe, 'n'), moneda=propio.moneda, fecha=propio.fecha.isoformat(),
+        vence=propio.vence.isoformat()) if propio else dict(moneda='ARS', fecha=hoy.isoformat(), vence='', dia=hoy.isoformat())
+    if request.method == 'POST':
+        try:
+            borrador = gestion.borrador(puesto.get('borrador'))
+            if 'archivo' in request.FILES:
+                borrador = gestion.adjuntar(request.FILES['archivo'])
+            if puesto.get('es') and '/' in puesto['es']:
+                return adjuntar_a(request, cliente, gestion, borrador, *puesto['es'].split('/', 1))
+            leido = gestion.leer(puesto)
+            if not puesto.get('igual'):
+                iguales, repetido = gestion.parecidos(leido, borrador, clave)
+            if not iguales and not repetido:
+                return guardar(request, cliente, gestion, leido, borrador, puesto, clave)
+        except ValidationError as e:
+            error = e.messages[0]
+    cuentas = cuentas_de_pago(cliente, hoy)
+    todas = por_pagar(cliente, hoy)
+    return render(request, 'datos/cargar.html', dict(base(request, cliente, acceso), puesto=puesto, error=error, borrador=borrador, corrige=clave, hoy=hoy, iguales=[presentar(f, hoy) for f in iguales],
+        repetido=repetido and (repetido.origen, repetido.clave), cuentas=[(k, c['nombre'], c['moneda']) for k, c in cuentas.items()], nombres=sorted({f['quien'] for f in todas} | set(m.Comprobante.objects.filter(cliente=cliente).values_list('quien', flat=True)))),
+        status=400 if error else 200)
+
+
+def adjuntar_a(request, cliente, gestion, borrador, origen, clave):
+    if buscar(cliente, gestion.hoy, origen, clave) is None:
+        raise ValidationError('Ese pago ya no está pendiente.')
+    if borrador:
+        gestion.asignar(borrador, origen, clave)
+        avisar(request, 'Archivo adjuntado a este pago.')
+    return redirect('pago', codigo=cliente.codigo, origen=origen, clave=clave)
+
+
+@transaction.atomic
+def guardar(request, cliente, gestion, leido, borrador, puesto, clave):
+    if clave:
+        gestion.corregir(clave, leido)
+        if borrador:
+            gestion.asignar(borrador, COMPROBANTE, clave)
+        avisar(request, 'Comprobante corregido.')
+        return redirect('pago', codigo=cliente.codigo, origen=COMPROBANTE, clave=clave)
+    nuevo, marca = gestion.cargar(leido, borrador), None
+    if puesto.get('pagado'):
+        marca = gestion.pagar(COMPROBANTE, str(nuevo.pk), dict(puesto, queda=str(nuevo.importe), importe=mostrar(nuevo.importe, 'n')))
+    avisar(request, f"{'Cargado y marcado como pagado' if marca else 'Cargado'}: {nuevo.quien}, {texto(nuevo.importe, nuevo.moneda)}.", marca)
+    return redirect('pagos', codigo=cliente.codigo)
+
+
+@pantalla('pagos')
+def adjunto(request, cliente, acceso, pk):
+    archivo = m.Adjunto.objects.filter(cliente=cliente, pk=pk, borrado_en=None).first()
+    if archivo is None:
+        raise Http404
+    anotar(acceso, cliente, m.Adjunto, 1, 'descarga')
+    # El tipo sale del contenido, no de lo que dijo quien lo subió: el navegador nunca lo abre como una página.
+    return HttpResponse(bytes(archivo.contenido), content_type=archivo.tipo, headers={'Content-Disposition': content_disposition_header(False, archivo.nombre)})

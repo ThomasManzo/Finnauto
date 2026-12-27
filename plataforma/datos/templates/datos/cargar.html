@@ -1,0 +1,25 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}{% if corrige %}Corregir{% else %}Cargar{% endif %} comprobante{% endblock %}
+{% block cabecera %}<h1>{% if corrige %}Corregir{% else %}Cargar{% endif %} comprobante</h1><a class="lk" href="{% url 'pagos' cliente.codigo %}">Cancelar</a>{% endblock %}
+{% block contenido %}
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<form method="post" enctype="multipart/form-data" class="datos carga">{% csrf_token %}{% if borrador %}<input type="hidden" name="borrador" value="{{ borrador.pk }}">{% endif %}
+  <label class="soltar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5M7.5 9.5 12 5l4.5 4.5M5 16v3h14v-3"/></svg><b data-nombre>{% if borrador %}{{ borrador.nombre }}{% else %}Arrastrá el archivo o elegilo{% endif %}</b><small>PDF, JPG o PNG</small><input type="file" name="archivo" accept=".pdf,.jpg,.jpeg,.png"></label>
+  <div class="campos">
+    <label class="ancho">A quién<input name="quien" class="campo" list="nombres" maxlength="120" required autocomplete="off" value="{{ puesto.quien }}"><datalist id="nombres">{% for n in nombres %}<option value="{{ n }}">{% endfor %}</datalist></label>
+    <label class="ancho">Concepto<input name="concepto" class="campo" maxlength="200" autocomplete="off" value="{{ puesto.concepto }}"></label>
+    <label>Importe<input name="importe" class="campo dato" inputmode="decimal" required autocomplete="off" value="{{ puesto.importe }}"></label>
+    <label>Moneda<select name="moneda" class="campo"><option value="ARS">Pesos</option><option value="USD"{% if puesto.moneda == 'USD' %} selected{% endif %}>Dólares</option></select></label>
+    <label>Fecha<input type="date" name="fecha" class="campo" required value="{{ puesto.fecha }}"></label>
+    <label>Vence<input type="date" name="vence" class="campo" required value="{{ puesto.vence }}"></label>
+    {% if not corrige %}<label class="ancho tilde"><input type="checkbox" name="pagado" value="1"{% if puesto.pagado %} checked{% endif %}>Ya está pagado</label>
+    <div class="ancho campos" data-si="pagado"><label>Qué día<input type="date" name="dia" class="campo" value="{{ puesto.dia }}"></label>
+      <label>De qué cuenta<select name="cuenta" class="campo"><option value="">Elegir</option>{% for k, nombre, moneda in cuentas %}<option value="{{ k }}"{% if puesto.cuenta == k %} selected{% endif %}>{{ nombre }}</option>{% endfor %}<option value="otra"{% if puesto.cuenta == 'otra' %} selected{% endif %}>Otra, que no está acá</option></select></label>
+      <label data-si-moneda="USD">Cuántos pesos salieron<input name="pesos" class="campo dato" inputmode="decimal" autocomplete="off" value="{{ puesto.pesos }}"></label></div>{% endif %}
+    {% if iguales or repetido %}<div class="ancho aviso" role="alert"><h2>{% if iguales %}Parece que ya está en la lista{% else %}Este archivo ya está cargado{% endif %}</h2>
+      {% for f in iguales %}<p>{{ f.quien }}, <span class="plata">{{ f.texto }}</span><small>{{ f.concepto|capfirst }}{% if f.cuando %} · vence el {{ f.cuando|date:'d/m/Y' }}{% endif %}</small><button class="bt c" name="es" value="{{ f.origen }}/{{ f.clave }}" formnovalidate>{% if borrador %}Es este, adjuntar el archivo{% else %}Es este{% endif %}</button></p>{% endfor %}
+      {% if repetido %}<p><a class="lk" href="{% url 'pago' cliente.codigo repetido.0 repetido.1 %}">Ver el pago que tiene este archivo</a></p>{% endif %}
+      <button class="bt p" name="igual" value="si">Es otro, {% if corrige %}guardar{% else %}cargar{% endif %} igual</button></div>
+    {% else %}<div class="ancho"><button class="bt p">{% if corrige %}Guardar cambios{% else %}Cargar{% endif %}</button></div>{% endif %}
+  </div></form>
+{% endblock %}

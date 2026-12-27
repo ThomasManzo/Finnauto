@@ -1,0 +1,13 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Pagado{% endblock %}
+{% block cabecera %}{% include 'datos/pagos_cabecera.html' with hechos_a_la_vista=True %}{% endblock %}
+{% block contenido %}
+{% include 'datos/hecho.html' %}
+{% if hechos %}<table class="pagos"><thead class="saltar"><tr><th>Día</th><th>A quién</th><th>Importe</th>{% if puede %}<th>Acciones</th>{% endif %}</tr></thead><tbody>{% for f in hechos %}<tr>
+  <td class="cuando">{{ f.dia|date:'j M'|lower }}</td>
+  <th scope="row"><a href="{% url 'pago' cliente.codigo f.origen f.clave %}" data-ficha>{{ f.quien }}</a><small>{{ f.concepto|capfirst }} · {{ f.cuenta }}{% if f.por %} · lo marcó {{ f.por.get_username }}{% endif %}</small>{% for t, color in f.chips %}<span class="chip {{ color|default:'gris' }}">{{ t }}</span> {% endfor %}</th>
+  <td class="num">{{ f.texto }}{% if f.pesos %}<small class="plata">{{ f.pesos }}</small>{% endif %}</td>
+  {% if puede %}<td class="hacer"><form method="post" action="{% url 'pago' cliente.codigo f.origen f.clave %}">{% csrf_token %}<input type="hidden" name="marca" value="{{ f.pk }}"><input type="hidden" name="desde" value="pagado"><button class="bt c" name="accion" value="deshacer">Deshacer<span class="saltar"> {{ f.quien }}</span></button></form></td>{% endif %}</tr>{% endfor %}</tbody></table>
+<p class="pie">Lo marcado acá en los últimos {{ dias }} días.</p>
+{% else %}<p class="suave">Todavía no se marcó ningún pago.</p>{% endif %}
+{% endblock %}

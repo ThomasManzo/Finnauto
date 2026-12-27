@@ -1,0 +1,1 @@
+{% if hecho %}<div class="hecho" role="status"><span class="dato">{{ hecho.texto }}</span>{% if hecho.marca %}<form method="post" action="{% url 'pago' cliente.codigo hecho.marca.origen hecho.marca.clave %}">{% csrf_token %}<input type="hidden" name="marca" value="{{ hecho.marca.pk }}"><button name="accion" value="deshacer">Deshacer</button></form>{% endif %}</div>{% endif %}

@@ -1,4 +1,5 @@
 from decimal import Decimal
+from uuid import uuid4
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -536,3 +537,72 @@ class Titulares(models.Model):
     canal = models.CharField(max_length=40, unique=True)
     titulares = models.JSONField(default=list)
     intentado = models.DateTimeField(null=True)
+
+
+class HechoAca(DatoCliente):
+    """Lo que carga una persona en la plataforma. Nunca pisa lo que llegó de Tango, de los bancos ni de las planillas."""
+    creado = models.DateTimeField(default=timezone.now)
+    creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name='+')
+
+    class Meta:
+        abstract = True
+
+
+class Comprobante(HechoAca):
+    """Algo para pagar cargado a mano. No se borra de la base: queda con la fecha en que se quitó."""
+    quien = models.CharField(max_length=120)
+    concepto = models.CharField(max_length=200, blank=True)
+    importe = dinero()
+    moneda = models.CharField(max_length=3, choices=Moneda.choices)
+    fecha = models.DateField()
+    vence = models.DateField()
+    borrado_en = models.DateTimeField(null=True)
+
+
+class SobrePago(HechoAca):
+    """Dice de qué pago pendiente se trata: de dónde viene y su clave, que es la misma de una bajada a otra."""
+    origen = models.CharField(max_length=100, blank=True)
+    clave = models.CharField(max_length=64, blank=True)
+
+    class Meta:
+        abstract = True
+
+
+class Adjunto(SobrePago):
+    """El archivo de un comprobante. Sin clave es un borrador: se subió y todavía no se confirmó de qué pago es."""
+    nombre = models.CharField(max_length=150)
+    tipo = models.CharField(max_length=40)
+    sha256 = models.CharField(max_length=64)
+    contenido = models.BinaryField()
+    borrado_en = models.DateTimeField(null=True)
+
+    class Meta:
+        indexes = [models.Index(fields=('cliente', 'origen', 'clave'), name='adjunto_pago')]
+
+
+class Marca(SobrePago):
+    class Tipo(models.TextChoices):
+        PAGO = "pago", "Pagado"
+        FECHA = "fecha", "Otra fecha"
+
+    # Las que se hicieron juntas se deshacen juntas.
+    grupo = models.UUIDField(default=uuid4)
+    tipo = models.CharField(max_length=5, choices=Tipo.choices)
+    dia = models.DateField()
+    importe = dinero(null=True)
+    pesos = dinero(null=True)  # Cuánto salió en pesos, si lo pagado estaba en dólares.
+    cuenta = models.CharField(max_length=160, blank=True)
+    # El mismo pago cargado por dos caminos: se marca en los dos y se resta de la caja una sola vez.
+    repetida = models.BooleanField(default=False)
+    figuraba = dinero()  # Lo pendiente según el origen en ese momento.
+    quedaba = dinero()   # Lo pendiente según la plataforma, con lo ya marcado.
+    # Cómo se veía: el renglón de origen puede desaparecer cuando el pago se carga en Tango.
+    quien = models.CharField(max_length=250)
+    concepto = models.TextField(blank=True)
+    moneda = models.CharField(max_length=3, choices=Moneda.choices)
+    vencia = models.DateField(null=True)
+    deshecha_en = models.DateTimeField(null=True)
+    deshecha_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name='+')
+
+    class Meta:
+        indexes = [models.Index(fields=('cliente', 'origen', 'clave'), name='marca_pago')]

@@ -392,7 +392,7 @@ class InicioPrueba(TestCase):
         r = self.ver()
         aviso, = r.context['avisos']
         self.assertEqual((aviso['grave'], len(aviso['lineas']), [a for _, a in aviso['enlaces']]),
-                         (False, 3, ['Ver los contenedores', 'Ver el pago']))
+                         (False, 3, ['Ver los contenedores', 'Ver los pagos']))
         self.assertEqual(r.context['avisos_total'], 1)
         for texto in ('Pasó la fecha de llegada: se esperaba', 'US$ 50,00: Saldo. Está previsto hoy'):
             self.assertContains(r, texto)
