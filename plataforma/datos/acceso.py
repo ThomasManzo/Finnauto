@@ -16,8 +16,10 @@ REGLAS = {
 REGLAS.update({m.Membresia: {'ver': {'dueno'}, 'guardar': set()},
                m.Cuenta: {'ver': {'dueno', 'operativo'}, 'guardar': {'dueno'}},
                m.ParametroCliente: {'ver': {'dueno', 'operativo'}, 'guardar': {'dueno'}}})
+# Lo que se hace en «Por pagar». Por ahora, solo el dueño y el equipo.
+REGLAS.update({modelo: {'ver': {'dueno', 'operativo'}, 'guardar': {'dueno'}} for modelo in (m.Adjunto, m.Comprobante, m.Marca)})
 # Qué pantallas ve cada persona de un cliente. Tablas, Historial y Buscar son del equipo de finauto.
-PANTALLAS = {'dueno': {'inicio', 'caja', 'cuentas', 'cruce', 'stock', 'mes', 'ventas'}, 'operativo': {'cuentas', 'cruce', 'stock'}}
+PANTALLAS = {'dueno': {'inicio', 'caja', 'pagos', 'cuentas', 'cruce', 'stock', 'mes', 'ventas'}, 'operativo': {'cuentas', 'cruce', 'stock'}}
 # Titulares no es de ningún cliente: son noticias públicas.
 SOLO_CONSOLA = {m.Aviso, m.Bajada, m.Guardado, m.LlaveEnvio, m.Original, m.Secreto, m.RegistroAcceso, m.Titulares}
 EDITABLES = tuple(modelo for modelo, reglas in REGLAS.items() if reglas['guardar'])
@@ -77,6 +79,9 @@ class DatosDelUsuario:
             return clientes
         return clientes.filter(membresia__usuario=self.usuario, membresia__rol__in=roles)
 
+    def puede_guardar(self, modelo, cliente):
+        return self._clientes(modelo, 'guardar').filter(pk=cliente.pk).exists()
+
     def _registrar(self, accion, modelo, **datos):
         return registrar(accion, usuario=self.usuario, request=self.request,
                          modelo=modelo._meta.model_name, **datos)
@@ -131,7 +136,7 @@ class DatosDelUsuario:
                 dato.save(force_insert=dato.pk is None, force_update=dato.pk is not None)
                 despues = modelo.objects.filter(pk=dato.pk).values().get()
                 cambios = {campo: {'anterior': (antes or {}).get(campo), 'nuevo': valor}
-                           for campo, valor in despues.items() if (antes or {}).get(campo) != valor}
+                           for campo, valor in despues.items() if (antes or {}).get(campo) != valor and not isinstance(valor, (bytes, memoryview))}
                 self._registrar('guardado', modelo, cliente_id=cid, filas=1, detalle=cambios)
         except (PermissionDenied, ValidationError, IntegrityError):
             self._registrar('guardado_rechazado', modelo, independiente=True,

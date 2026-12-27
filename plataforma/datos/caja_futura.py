@@ -16,6 +16,7 @@ from . import models as m
 from .cargas import normalizar
 from .compromisos import DIA_GASTOS, buscar_repetida, nombre_simple, para_la_caja, vigente
 from .cuentas import COBRAR, DIAS_FOTO, NOMBRES, PAGAR, PROPIOS, TERCEROS, fotos, pendientes, tiene_tango
+from .gestion import COMPROBANTE, deudas_cargadas, salidas_marcadas
 from .inicio import cajas, dia_corto, dia_y_mes, dolares, pagos, plata
 from .tablas import importe, mostrar
 
@@ -26,7 +27,7 @@ SUBA = Decimal('1.10')
 MONEDA = 'ARS'
 CENTAVO = Decimal('0.01')
 TIPOS = {'mp': 'Mercado Pago', COBRAR: 'Clientes', TERCEROS: 'Cheques de terceros', PAGAR: 'Proveedores', PROPIOS: 'Cheques propios', 'bancos': 'Préstamos', 'gastos_bancarios': 'Gastos bancarios',
-         'gastos': 'Gastos fijos', 'honorarios': 'Honorarios y dividendos'}
+         'gastos': 'Gastos fijos', 'honorarios': 'Honorarios y dividendos', 'pagados': 'Pagado, falta ver en el banco'}
 
 
 def sin_liberar(cliente, hoy, moneda):
@@ -64,7 +65,7 @@ def gastos_fijos(cliente, hoy, hasta):
 
     Los del mes pasado, después del 10, no se restan: no se sabe si se pagaron. Se nombran aparte.
     """
-    deudas = {(d['fecha'][:7], normalizar(d['acreedor']), normalizar(d.get('concepto'))) for d in m.Carga.objects.filter(cliente=cliente, solapa='Deudas').values_list('datos', flat=True)}
+    deudas = {(d['fecha'][:7], normalizar(d['acreedor']), normalizar(d.get('concepto'))) for d in deudas_cargadas(cliente, hoy)}
 
     def cargado(d, mes):
         quien, que = normalizar(d.get('proveedor')), normalizar(d['concepto'])
@@ -85,11 +86,11 @@ def gastos_fijos(cliente, hoy, hasta):
         primero = siguiente
 
 
-def salidas(cliente):
+def salidas(cliente, hoy):
     """Deudas y pagos de contenedores: la misma lista que «Falta pagar», más quién paga cada contenedor."""
     return [dict(fecha=p['fecha'], tipo='deudas' if p['deuda'] else 'contenedores', quien=p['quien'], concepto=p['concepto'],
-                 importe=-p['importe'], moneda=p['moneda'], socios=p['socios'])
-            for p in pagos(cliente)]
+                 importe=-p['importe'], moneda=p['moneda'], socios=p['socios'], aca=p['origen'] == COMPROBANTE)
+            for p in pagos(cliente, hoy)]
 
 
 def sin_repetir(eventos, cliente, hoy, hasta):
@@ -99,12 +100,13 @@ def sin_repetir(eventos, cliente, hoy, hasta):
         if f['solapa'] in (PAGAR, PROPIOS) and not f['motivo']:
             # A mano pueden haber cargado la factura entera o lo que falta después del cheque.
             for importe in {f['importe'], queda} - {0}:
-                otras[nombre_simple(f['quien']), importe].append(f['fecha'])
+                otras[nombre_simple(f['quien']), importe].append(f['previsto'] or f['fecha'])
     for e in eventos:
         if e['tipo'] in ('bancos', 'impuestos') and not e.get('impago') and e['concepto'] != 'estimado':
             otras[nombre_simple(e['quien']), -e['importe']].append(e['fecha'])
     for e in eventos:
-        if e['tipo'] == 'deudas' and e['moneda'] == MONEDA:
+        # De los comprobantes cargados acá ya se sabe cuáles están en otra lista: esos no llegan hasta este punto.
+        if e['tipo'] == 'deudas' and e['moneda'] == MONEDA and not e.get('aca'):
             igual = buscar_repetida(otras, (e['quien'], e['concepto']), -e['importe'], e['fecha'], hasta)
             e.update(repetida=igual is True, parecida=igual == 'parecida')
     return eventos
@@ -145,11 +147,12 @@ def de_tango(cliente, hoy):
     for f in sin_cheques_dobles(cliente, pendientes(cliente, hoy)):
         if f['motivo']:
             continue
-        if f['dias'] < 0:  # Los cheques con fecha pasada ya vienen con motivo: acá solo llegan facturas.
+        dia = f['previsto'] or f['fecha']
+        if dia < hoy:  # Los cheques con fecha pasada ya vienen con motivo: acá solo llegan facturas.
             vencido[f['solapa']].append(f['importe'])
             continue
         signo = 1 if f['solapa'] in (COBRAR, TERCEROS) else -1
-        eventos.append(dict(fecha=f['fecha'], tipo=f['solapa'], quien=f['quien'], importe=signo * f['importe'], moneda=MONEDA,
+        eventos.append(dict(fecha=dia, tipo=f['solapa'], quien=f['quien'], importe=signo * f['importe'], moneda=MONEDA,
                             concepto='factura' if f['solapa'] in (COBRAR, PAGAR) else 'cheque en cartera' if f['solapa'] == TERCEROS else 'cheque propio'))
     varios = lambda n: f"{n} comprobante{'' if n == 1 else 's'} vencido{'' if n == 1 else 's'}"
     if vencido[PAGAR]:
@@ -296,7 +299,7 @@ def reunir(cliente, hoy):
         return None
     oficial = next((d['fila'] for d in dolares(cliente, hoy) if d['tipo'] == 'oficial' and d['fila'].venta), None)
     hasta = hoy + timedelta(days=DIAS)
-    eventos = liberaciones(cliente, hoy) + salidas(cliente) + gastos_fijos(cliente, hoy, hasta)
+    eventos = liberaciones(cliente, hoy) + salidas(cliente, hoy) + salidas_marcadas(cliente, hoy) + gastos_fijos(cliente, hoy, hasta)
     tango = listas_tango(cliente, hoy) if tiene_tango(cliente) else None
     if tango:
         eventos += de_tango(cliente, hoy)

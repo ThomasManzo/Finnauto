@@ -51,7 +51,7 @@ class InicioPrueba(TestCase):
             bruto=bruto, total=bruto, moneda='ARS'), **datos))
 
     def carga(self, solapa, cliente=None, **datos):
-        return m.Carga.objects.create(cliente=cliente or self.a, solapa=solapa, clave=f'k{m.Carga.objects.count()}', datos=datos)
+        return m.Carga.objects.create(cliente=cliente or self.a, solapa=solapa, clave=f'k{m.Carga.todos.count()}', datos=datos)
 
     def deuda(self, vencimiento, pagada=False, importe='100', **datos):
         return self.carga('Deudas', **dict(dict(fecha='2026-12-01', acreedor='Proveedor inventado', concepto='envases', moneda='ARS',
@@ -392,7 +392,7 @@ class InicioPrueba(TestCase):
         r = self.ver()
         aviso, = r.context['avisos']
         self.assertEqual((aviso['grave'], len(aviso['lineas']), [a for _, a in aviso['enlaces']]),
-                         (False, 3, ['Ver los contenedores', 'Ver el pago']))
+                         (False, 3, ['Ver los contenedores', 'Ver los pagos']))
         self.assertEqual(r.context['avisos_total'], 1)
         for texto in ('Pasó la fecha de llegada: se esperaba', 'US$ 50,00: Saldo. Está previsto hoy'):
             self.assertContains(r, texto)

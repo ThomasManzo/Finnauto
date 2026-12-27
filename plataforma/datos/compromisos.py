@@ -15,6 +15,7 @@ from django.db.models import Q
 from . import models as m
 from .bancos import datos, nombre_banco, normalizar, ultima_foto
 from .cuentas import PAGAR, pendientes
+from .gestion import Marcas, deudas_cargadas
 
 CUOTAS, IMPUESTOS = 'Cuotas_prestamos', 'Impuestos_a_pagar'
 NOMBRES = {CUOTAS: 'cuotas de préstamos', IMPUESTOS: 'impuestos'}
@@ -61,19 +62,24 @@ def fechas_listas(cliente):
     return ultimas
 
 
-def vencimientos(cliente):
+def vencimientos(cliente, hoy, estimar=False):
     """Un renglón por cuota o vencimiento de las listas, también los pagados."""
-    filas = []
-    for d in datos(cliente, CUOTAS):
+    filas, marcas = [], Marcas(cliente, hoy, estimar)
+    con_clave = lambda solapa: m.Carga.objects.filter(cliente=cliente, solapa=solapa).order_by('fecha', 'pk').values_list('clave', 'datos')
+    for clave, d in con_clave(CUOTAS):
         numero = f", cuota {d['cuota']}" if d.get('cuota') else ''
         estimada = 'ESTIMAD' in normalizar(d.get('notas'))
-        filas.append(dict(tipo='bancos', quien=nombre_banco(d['banco']), concepto=d['linea'] + numero + ', importe estimado' * estimada, estimado=estimada, fecha=date.fromisoformat(d['vencimiento']),
+        filas.append(dict(tipo='bancos', origen=CUOTAS, clave=clave, empresa=d.get('empresa') or '', quien=nombre_banco(d['banco']), concepto=d['linea'] + numero + ', importe estimado' * estimada, estimado=estimada, fecha=date.fromisoformat(d['vencimiento']),
                           importe=Decimal(d.get('capital') or 0) + Decimal(d.get('interes') or 0), estado=d['estado'], banco=normalizar(d['banco'])))
-    for d in datos(cliente, IMPUESTOS):
-        filas.append(dict(tipo='impuestos', quien=d['impuesto'], concepto=d.get('periodo') or 'impuesto', fecha=date.fromisoformat(d['vencimiento']),
+    for clave, d in con_clave(IMPUESTOS):
+        filas.append(dict(tipo='impuestos', origen=IMPUESTOS, clave=clave, empresa=d.get('empresa') or '', quien=d['impuesto'], concepto=d.get('periodo') or 'impuesto', fecha=date.fromisoformat(d['vencimiento']),
                           importe=Decimal(d['importe']), estado=d['estado'], estimado=False))
     for f in filas:
-        f['pagado'] = normalizar(f['estado']).startswith('PAGAD')
+        f['pagado'], f['figura'], f['previsto'] = normalizar(f['estado']).startswith('PAGAD'), f['importe'], marcas.dia(f['origen'], f['clave'])
+        if not f['pagado'] and f['importe']:
+            # Al que se marcó entero le queda su importe: sirve para reconocer su débito y que no parezca de otro.
+            queda = marcas.queda(f['origen'], f['clave'], f['importe'])
+            f.update(pagado=not queda, importe=queda or f['importe'])
     return filas
 
 
@@ -157,20 +163,21 @@ def buscar_debitos(cliente, filas, hoy):
                 f['debito'] = dict(fecha=hay[0][0]['fecha'], importe=sum(s['importe'] for s in hay[0]), dudoso=True)
 
 
-def con_fecha(cliente, hoy):
+def con_fecha(cliente, hoy, estimar=False):
     """Lo que vence de hoy en adelante, uno por uno, y lo vencido junto por banco o por impuesto. Aparte, lo que figura sin pagar y parece haber salido:
     se sigue contando como lo dice la lista, porque un débito parecido no prueba que se haya pagado."""
-    eventos, vencido, parecen, filas = [], defaultdict(list), [], vencimientos(cliente)
+    eventos, vencido, parecen, filas = [], defaultdict(list), [], vencimientos(cliente, hoy, estimar)
     buscar_debitos(cliente, filas, hoy)
     for f in filas:
         if f['pagado']:
             continue
         if f.get('debito'):
             parecen.append(f)
-        if f['fecha'] < hoy:
+        dia = f['previsto'] or f['fecha']
+        if dia < hoy:
             vencido[f['tipo'], f['quien']].append(f)
         else:
-            eventos.append(dict(fecha=f['fecha'], tipo=f['tipo'], quien=f['quien'], concepto=f['concepto'], importe=-f['importe'], moneda='ARS', estimado=f['estimado']))
+            eventos.append(dict(fecha=dia, tipo=f['tipo'], quien=f['quien'], concepto=f['concepto'], importe=-f['importe'], moneda='ARS', estimado=f['estimado']))
     for (tipo, quien), juntos in sorted(vencido.items(), key=lambda v: -sum(f['importe'] for f in v[1])):
         que = 'cuota' if tipo == 'bancos' else 'vencimiento'
         eventos.append(dict(fecha=hoy, tipo=tipo, quien=quien, concepto=f"{len(juntos)} {que}{'' if len(juntos) == 1 else 's'}", importe=-sum(f['importe'] for f in juntos), moneda='ARS', impago=True,
@@ -268,7 +275,7 @@ def facturas_de_estimados(cliente, hoy):
     Solo si está claro: al menos dos tercios de lo que se le pagó tiene que ser de lo mismo.
     Cada una cuenta por el día en que se emitió, no por el que vence: suelen pagarse antes de vencer. Así, pagarla no cambia de qué mes es.
     """
-    facturas = [f for f in pendientes(cliente, hoy) if f['solapa'] == PAGAR and not f['motivo']]
+    facturas = [f for f in pendientes(cliente, hoy, estimar=True) if f['solapa'] == PAGAR and not f['motivo']]
     if not facturas:
         return []
     buscados, cobro = {nombre_simple(f['quien']) for f in facturas}, defaultdict(lambda: defaultdict(Decimal))
@@ -282,11 +289,11 @@ def facturas_de_estimados(cliente, hoy):
     return [dict(tipo=tipo, quien=f['quien'], concepto='', fecha=dia(f), vence=f['fecha'], importe=-f['importe']) for f in facturas if (tipo := de.get(nombre_simple(f['quien'])))]
 
 
-def cargado_a_mano(cliente, palabras):
+def cargado_a_mano(cliente, palabras, cargadas):
     """Los gastos fijos y las deudas con vencimiento que hablan de eso. Una deuda sin vencimiento no se resta en la caja: tampoco reemplaza lo estimado."""
     dice = lambda d, *campos: re.search(palabras, ' '.join(normalizar(d.get(c)) for c in campos))
     return ([d for d in datos(cliente, 'Gastos_fijos') if dice(d, 'concepto', 'proveedor', 'categoria')],
-            [(date.fromisoformat(d['vencimiento']), d) for d in datos(cliente, 'Deudas') if d.get('vencimiento') and dice(d, 'acreedor', 'concepto')])
+            [(date.fromisoformat(d['vencimiento']), d) for d in cargadas if d.get('vencimiento') and dice(d, 'acreedor', 'concepto')])
 
 
 def vigente(gasto, mes):
@@ -300,9 +307,10 @@ def estimar(cliente, hoy, hasta, listados):
     por_ver = [anterior(hoy.replace(day=1))]
     while siguiente(por_ver[-1]) <= hasta:
         por_ver.append(siguiente(por_ver[-1]))
-    aguinaldos = cargado_a_mano(cliente, AGUINALDO)
+    cargadas = deudas_cargadas(cliente, hoy, estimar=True)
+    aguinaldos = cargado_a_mano(cliente, AGUINALDO, cargadas)
     for tipo, (nombre, categoria, palabras, adelanto) in ESTIMADOS.items():
-        gastos, deudas = cargado_a_mano(cliente, palabras)
+        gastos, deudas = cargado_a_mano(cliente, palabras, cargadas)
         # Un sueldo cargado a mano es todo el sueldo. Un impuesto, una comisión o un honorario puede ser uno de varios: se descuenta y el resto se sigue estimando.
         entero = lambda d: tipo == 'sueldos' or d['moneda'] != 'ARS'
         fijo = lambda mes: any(entero(g) and vigente(g, anterior(mes)) for g in gastos)
@@ -364,7 +372,7 @@ def para_la_caja(cliente, hoy, hasta):
     if not hay_listas(cliente):
         return None
     llegaron, (eventos, parecen), facturas = fechas_listas(cliente), con_fecha(cliente, hoy), facturas_de_estimados(cliente, hoy)
-    estimados, explicacion = estimar(cliente, hoy, hasta, eventos + facturas)
+    estimados, explicacion = estimar(cliente, hoy, hasta, con_fecha(cliente, hoy, estimar=True)[0] + facturas)
     return dict(eventos=eventos + estimados, parecen=parecen, explicacion=explicacion, faltan=[n for s, n in NOMBRES.items() if s not in llegaron],
                 con_facturas=bool(facturas), sin_estimar=[e['nombre'] for e in explicacion if e.get('falta')],
                 listas=[dict(que=NOMBRES[s], fecha=llegaron[s], vieja=(hoy - llegaron[s]).days > DIAS_LISTA) for s in NOMBRES if s in llegaron])

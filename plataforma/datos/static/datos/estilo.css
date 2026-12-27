@@ -218,6 +218,45 @@ tbody tr:hover > * { background: #F1EEE5; }
 .entrar input { width: 100%; height: 44px; } .entrar button { min-height: 44px; border-radius: 6px; text-align: center; font-weight: 500; margin-top: 6px; }
 .errorlist { color: var(--rojo); font-weight: 600; padding-left: 1.2em; }
 
+/* Por pagar: la lista, la ficha de cada pago y la carga de un comprobante */
+.chip.gris { background: var(--panel); color: var(--suave); } .chip.ambar { background: var(--ambar-papel); color: var(--ambar); }
+.hecho { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin: -10px 0 28px; padding: 12px 18px; border-left: 3px solid var(--verde); background: var(--verde-papel); font-weight: 500; }
+.hecho button { color: var(--tinta); text-decoration: underline; text-underline-offset: 4px; min-height: 26px; }
+.campo { height: 40px; padding: 0 12px; border: 1px solid #CFCABC; border-radius: 6px; background: #FFFEFB; color: var(--tinta); font-size: 15px; max-width: 100%; }
+.campo:hover { border-color: var(--tenue); }
+.barra { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between; margin-top: 30px; } .barra .campo { width: 240px; }
+.tramo { margin-top: 38px; } .tramo > summary { display: flex; align-items: baseline; gap: 14px; list-style: none; padding-bottom: 10px; border-bottom: 1px solid var(--tinta); }
+.tramo > summary::-webkit-details-marker { display: none; } .tramo > summary h2::before { content: "›"; display: inline-block; width: 18px; color: var(--tenue); transition: transform .15s; } .tramo[open] > summary h2::before { transform: rotate(90deg) translateX(2px); }
+.tramo > summary .sumas { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 16px; } .tramo > summary .gr { font-size: 21px; }
+.pagos td, .pagos th { vertical-align: middle; padding-block: 13px; border-top: 0; border-bottom: 1px solid var(--linea); }
+.pagos .cuando { width: 108px; white-space: nowrap; font: 400 13.5px var(--mono); } .pagos .cuando small { font: inherit; font-size: 12px; }
+.pagos th a { font-weight: 600; text-decoration: none; } .pagos th a:hover { text-decoration: underline; } .pagos th .chip { margin-top: 6px; } .pagos th { overflow-wrap: anywhere; }
+.pagos .num { width: 170px; font-weight: 500; font-size: 16px; } .pagos .hacer { width: 260px; text-align: right; white-space: nowrap; } .pagos .hacer .bt { margin-left: 6px; } .pagos .hacer form { display: inline; }
+.buscando :is(.tramo .cuantos, .tramo .sumas, .mas > summary) { display: none; }
+.clip { width: 15px; height: 15px; vertical-align: -2px; fill: none; stroke: var(--tenue); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.aire { flex: 1; }
+.ficha { max-width: 560px; } .ficha h1 { font-size: 29px; overflow-wrap: anywhere; outline: 0; } .ficha > .suave { margin: 8px 0 14px; } .ficha > .gr { font-size: 36px; margin-bottom: 8px; } .ficha > [role="alert"] { margin-top: 14px; }
+.paso { border-top: 1px solid var(--linea); margin-top: 18px; padding-top: 14px; } .paso + .paso { margin-top: 14px; } .paso > summary { font-weight: 600; font-size: 16px; } .paso[open] > summary { margin-bottom: 14px; }
+.datos label { display: block; font-size: 13.5px; color: var(--suave); } .datos .campo { display: block; width: 100%; margin-top: 5px; }
+.paso .datos { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .paso .datos .bt { grid-column: 1 / -1; justify-self: start; }
+.partes { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--linea); } .partes h2 { font: 600 16px var(--sans); margin-bottom: 10px; letter-spacing: 0; }
+.partes ul { list-style: none; padding: 0; margin-bottom: 12px; } .partes li { display: flex; gap: 14px; justify-content: space-between; padding: 8px 0; overflow-wrap: anywhere; }
+.subir { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 14px; } .subir input { flex: 1 1 220px; min-width: 0; } input::file-selector-button { font: 500 13.5px var(--sans); min-height: 32px; padding: 0 12px; margin-right: 10px; border: 1px solid #CFCABC; border-radius: 6px; background: transparent; color: var(--tinta); cursor: pointer; } input::file-selector-button:hover { border-color: var(--tinta); }
+.carga { display: grid; grid-template-columns: minmax(220px, 340px) minmax(0, 560px); gap: 34px 48px; align-items: start; }
+.soltar { min-height: 270px; display: flex !important; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 24px; border: 1.5px dashed #BDB7A8; border-radius: 10px; cursor: pointer; position: relative; }
+.soltar:hover, .soltar.encima, .soltar:focus-within { border-color: var(--bordo); background: var(--panel); } .soltar svg { width: 34px; height: 34px; fill: none; stroke: var(--bordo); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.soltar b { color: var(--tinta); font-weight: 600; font-size: 15.5px; overflow-wrap: anywhere; } .soltar input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+.campos { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 16px; } .campos .ancho { grid-column: 1 / -1; }
+.datos .tilde { display: flex; align-items: center; gap: 10px; color: var(--tinta); font-size: 15px; font-weight: 500; min-height: 30px; } .tilde input { width: 18px; height: 18px; accent-color: var(--bordo); }
+.aviso { border-left: 3px solid #C28A1C; padding: 4px 0 4px 18px; color: var(--tinta); font-weight: 400; } .aviso p { padding: 12px 0; } .aviso p .bt { margin-top: 8px; }
+dialog { border: 0; padding: 0; background: var(--fondo); color: var(--tinta); width: min(600px, 100vw); max-width: none; height: 100dvh; max-height: none; margin: 0 0 0 auto; box-shadow: -20px 0 60px rgba(27, 26, 23, .18); }
+dialog::backdrop { background: rgba(27, 26, 23, .35); } dialog .ficha { padding: 34px 36px 50px; } dialog .cerrar { position: sticky; top: 14px; float: right; margin: 14px 16px 0 0; width: 38px; height: 38px; text-align: center; font-size: 24px; line-height: 1; border-radius: 6px; z-index: 2; background: var(--fondo); } dialog .cerrar:hover { background: var(--panel); }
+@media (max-width: 1000px) { .pagos .hacer { width: 130px; } .pagos .hacer .bt { display: flex; margin: 0 0 6px; } }
+@media (max-width: 700px) {
+  .pagos, .pagos tbody { display: block; } .pagos tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; padding: 14px 0; border-bottom: 1px solid var(--linea); } .pagos td, .pagos th { border: 0; padding: 0; width: auto !important; text-align: left; }
+  .pagos .cuando { grid-column: 1 / -1; display: flex; gap: 10px; } .pagos .num { text-align: right; } .pagos .hacer { grid-column: 1 / -1; display: flex; gap: 8px; margin-top: 10px; } .pagos .hacer .bt { flex: 1; margin: 0; min-height: 40px; }
+  .barra .campo { width: 100%; } .carga { grid-template-columns: minmax(0, 1fr); } .soltar { min-height: 150px; } dialog .ficha { padding: 26px 20px 110px; } .campo { font-size: 16px; height: 44px; }
+}
 @media (max-width: 1100px) {
   main { padding: 28px 26px 80px; }
   .kpis, .kpis.cinco, .kpis.tres { --n: 2; }

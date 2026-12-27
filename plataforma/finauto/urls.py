@@ -3,12 +3,18 @@ from django.urls import path
 
 from datos.recepcion import recibir
 from datos.seguridad import ElegirClave
+from datos.vistas_pagos import adjunto, cargar, pago, pagos
 from datos.vistas import estado, portada, inicio, caja, cuentas, cruce, stock, ventas, mes, buscador, nueva_busqueda, tablas, tabla, historial
 
 urlpatterns = [
     path("", portada, name="portada"),
     path("c/<slug:codigo>/", inicio, name="inicio"),
     path("c/<slug:codigo>/caja/", caja, name="caja"),
+    path("c/<slug:codigo>/pagos/", pagos, name="pagos"),
+    path("c/<slug:codigo>/pagos/cargar/", cargar, name="cargar"),
+    path("c/<slug:codigo>/pagos/corregir/<slug:clave>/", cargar, name="corregir"),
+    path("c/<slug:codigo>/pagos/archivo/<int:pk>/", adjunto, name="adjunto"),
+    path("c/<slug:codigo>/pagos/<slug:origen>/<slug:clave>/", pago, name="pago"),
     path("c/<slug:codigo>/cuentas/", cuentas, name="cuentas"),
     path("c/<slug:codigo>/cruce/", cruce, name="cruce"),
     path("c/<slug:codigo>/stock/", stock, name="stock"),

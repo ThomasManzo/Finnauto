@@ -1,0 +1,27 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}{{ que.quien }}{% endblock %}
+{% block cabecera %}<a class="lk" href="{% url 'pagos' cliente.codigo %}{% if clase %}?clase={{ clase }}{% endif %}">← Por pagar</a><span class="aire"></span>{% endblock %}
+{% block contenido %}
+{% include 'datos/hecho.html' %}
+<article id="ficha" class="ficha">
+  <h1 tabindex="-1">{{ que.quien }}</h1>
+  <p class="suave">{{ que.concepto|capfirst }}{% if fila.empresa %} · {{ fila.empresa }}{% endif %}{% if que.fecha %} · {% if fila and fila.dias < 0 and not fila.previsto %}<span class="rojo">venció el {{ que.fecha|date:'d/m/Y' }}</span>{% else %}vence el {{ que.fecha|date:'d/m/Y' }}{% endif %}{% endif %}</p>
+  {% if fila %}<p class="gr plata">{{ fila.texto }}</p>{% for t, color in fila.chips %}<span class="chip {{ color|default:'gris' }}">{{ t }}</span> {% endfor %}{% elif cerrado %}<p><span class="chip verde">Ya no está pendiente en Tango</span></p>{% else %}<p><span class="chip verde">Pagado{% if hasta %} el {{ hasta|date:'d/m/Y' }}{% endif %}</span></p>{% endif %}
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% url 'pago' cliente.codigo origen clave as ir %}
+  {% if fila and puede %}
+  <details class="paso" name="paso"{% if hacer == 'pagar' %} open{% endif %}><summary>Marcar pagado</summary><form method="post" action="{{ ir }}" class="datos">{% csrf_token %}<input type="hidden" name="clase" value="{{ clase }}"><input type="hidden" name="queda" value="{{ queda }}">
+    <label>Cuánto se pagó<input name="importe" class="campo dato" inputmode="decimal" autocomplete="off" required value="{% if hacer == 'pagar' and puesto.importe %}{{ puesto.importe }}{% else %}{{ importe }}{% endif %}"></label>
+    <label>Qué día<input type="date" name="dia" class="campo" required value="{% if hacer == 'pagar' and puesto.dia %}{{ puesto.dia }}{% else %}{{ sugerido|date:'Y-m-d' }}{% endif %}"></label>
+    <label>De qué cuenta<select name="cuenta" class="campo" required><option value="">Elegir</option>{% for k, nombre in cuentas %}<option value="{{ k }}"{% if puesto.cuenta == k %} selected{% endif %}>{{ nombre }}</option>{% endfor %}<option value="otra"{% if puesto.cuenta == 'otra' %} selected{% endif %}>Otra, que no está acá</option></select></label>
+    {% if en_dolares %}<label>Cuántos pesos salieron<input name="pesos" class="campo dato" inputmode="decimal" autocomplete="off" value="{{ puesto.pesos }}"></label>{% endif %}
+    <button class="bt p" name="accion" value="pagar">Guardar pago</button></form></details>
+  <details class="paso" name="paso"{% if hacer == 'pasar' %} open{% endif %}><summary>Pasar a otra fecha</summary><form method="post" action="{{ ir }}" class="datos">{% csrf_token %}<input type="hidden" name="clase" value="{{ clase }}"><input type="hidden" name="queda" value="{{ queda }}">
+    <label>Cuándo se va a pagar<input type="date" name="dia" class="campo" required value="{% if hacer == 'pasar' and puesto.dia %}{{ puesto.dia }}{% else %}{{ manana|date:'Y-m-d' }}{% endif %}"></label>
+    <button class="bt p" name="accion" value="pasar">Guardar fecha</button></form></details>{% endif %}
+  <section class="partes"><h2>Archivos</h2>{% if archivos %}<ul>{% for a in archivos %}<li><a href="{% url 'adjunto' cliente.codigo a.pk %}" target="_blank" rel="noopener">{{ a.nombre }}</a>{% if puede %}<form method="post" action="{{ ir }}" class="enlinea">{% csrf_token %}<input type="hidden" name="archivo" value="{{ a.pk }}"><button name="accion" value="soltar">Quitar<span class="saltar"> {{ a.nombre }}</span></button></form>{% endif %}</li>{% endfor %}</ul>{% elif not puede %}<p class="suave">Ninguno.</p>{% endif %}
+    {% if puede %}<form method="post" action="{{ ir }}" enctype="multipart/form-data" class="subir">{% csrf_token %}<input type="file" name="archivo" accept=".pdf,.jpg,.jpeg,.png" required aria-label="Archivo para adjuntar"><button class="bt c" name="accion" value="adjuntar">Adjuntar</button></form>{% endif %}</section>
+  {% if marcas %}<section class="partes"><h2>Lo que se marcó</h2><ul>{% for x in marcas %}<li><span>{% if x.pago %}<span class="plata">{{ x.texto }}</span> el {{ x.dia|date:'d/m/Y' }}, {{ x.cuenta }}{% else %}Pasado al {{ x.dia|date:'d/m/Y' }}{% endif %}{% if x.por %}<small>Lo marcó {{ x.por.get_username }}</small>{% endif %}</span>{% if puede %}<form method="post" action="{{ ir }}" class="enlinea">{% csrf_token %}<input type="hidden" name="marca" value="{{ x.pk }}"><button name="accion" value="deshacer">Deshacer</button></form>{% endif %}</li>{% endfor %}</ul></section>{% endif %}
+  {% if corregir and puede %}<p class="pie"><a class="lk" href="{% url 'corregir' cliente.codigo corregir %}">Corregir datos</a></p><form method="post" action="{{ ir }}" class="enlinea">{% csrf_token %}<button name="accion" value="quitar">Quitar comprobante</button></form>{% endif %}
+</article>
+{% endblock %}
