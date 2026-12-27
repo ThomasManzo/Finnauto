@@ -1,3 +1,3 @@
-<div class="recuadro"><table class="corta larga"><thead><tr><th>Día</th><th>Qué</th><th class="num">Importe</th></tr></thead>
+<div class="rec"><table class="angosta larga"><thead><tr><th>Día</th><th>Qué</th><th class="num">Importe</th></tr></thead>
 <tbody>{% for f in l.primeros %}{% include 'datos/cruce_renglon.html' %}{% endfor %}</tbody></table></div>
-{% if l.resto %}<details class="serie"><summary>Ver {{ l.resto|length }} más</summary><div class="recuadro"><table class="corta larga"><thead><tr><th>Día</th><th>Qué</th><th class="num">Importe</th></tr></thead><tbody>{% for f in l.resto %}{% include 'datos/cruce_renglon.html' %}{% endfor %}</tbody></table></div></details>{% endif %}
+{% if l.resto %}<details class="serie"><summary>Ver {{ l.resto|length }} más</summary><div class="rec"><table class="angosta larga"><thead><tr><th>Día</th><th>Qué</th><th class="num">Importe</th></tr></thead><tbody>{% for f in l.resto %}{% include 'datos/cruce_renglon.html' %}{% endfor %}</tbody></table></div></details>{% endif %}

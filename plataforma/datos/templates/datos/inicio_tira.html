@@ -1,4 +1,0 @@
-{# La caja queda siempre a la vista, aunque se elija ver otra cosa primero. #}
-{% for g in cajas %}<section class="caja tira"><h2>{{ g.titulo }}</h2>
-{% if g.total is None %}<p>Sin dato</p>{% else %}<div>{% include 'datos/importe.html' with i=g.importe clase='valor' %}</div>{% if g.cambio %}<p class="cambio {{ g.tono }}">{{ g.cambio }}</p>{% endif %}{% endif %}
-{% if g.faltan %}<p class="rojo">Falta el saldo de {{ g.faltan|join:', ' }}.</p>{% endif %}<a href="?primero=caja">Ver la caja</a></section>{% endfor %}

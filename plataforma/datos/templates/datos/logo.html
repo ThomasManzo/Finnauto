@@ -1,0 +1,1 @@
+{% load static %}<i class="marca" aria-hidden="true">{% if c.logo %}<img src="{% static 'datos/logos/' %}{{ c.logo }}.png" alt=""{% if c.logo == 'macro' %} class="ch"{% endif %}>{% elif c.caja %}<svg viewBox="0 0 24 24"><path d="M3 7h18v11H3zM3 11h18M8 15h3"/></svg>{% else %}{{ c.entidad|first|upper }}{% endif %}</i>

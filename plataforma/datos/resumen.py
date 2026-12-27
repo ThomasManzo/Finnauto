@@ -46,14 +46,14 @@ def indicadores_mes(cliente, mes):
 
 # Las traducciones se concentran acá; un nombre nuevo sigue siendo visible en el detalle.
 NOMBRES = {
-    'venta_bruta': 'Venta bruta', 'venta_sin_canceladas_ni_devueltas': 'Venta sin canceladas ni devueltas',
+    'venta_bruta': 'Venta con canceladas y devueltas', 'venta_sin_canceladas_ni_devueltas': 'Venta sin canceladas ni devueltas',
     'neto_cobrado_total': 'Neto de ventas', 'publicidad_mes': 'Publicidad del mes',
     'caja_consolidada_neto': 'Caja neta consolidada', 'galicia_saldo_csv': 'Saldo de Galicia',
     'mp_disponible_cierre': 'Disponible de Mercado Pago', 'mp_a_liberar': 'A liberar de Mercado Pago',
     'dolar_oficial_comprador': 'Dólar oficial comprador', 'ventas_cantidad': 'Cantidad de ventas',
     'ventas_total': 'Total de ventas', 'ventas_excluidas_cantidad': 'Cantidad excluida',
     'ventas_excluidas_importe': 'Total excluido', 'ventas_excluidas_bruto': 'Bruto excluido',
-    'ventas_brutas_canal': 'Venta bruta del canal', 'ml_neto_tablero': 'Neto de Mercado Libre',
+    'ventas_brutas_canal': 'Venta del canal con canceladas y devueltas', 'ml_neto_tablero': 'Neto de Mercado Libre',
     'tiendanube_neto': 'Neto de Tiendanube', 'mostrador_neto': 'Neto de mostrador',
     'publicidad_ml_elegida': 'Publicidad de Mercado Libre',
     'publicidad_planilla_plataforma': 'Publicidad por plataforma',
@@ -77,9 +77,9 @@ PRINCIPALES = ('venta_bruta', 'venta_sin_canceladas_ni_devueltas', 'neto_cobrado
     'caja_consolidada_neto', 'galicia_saldo_csv', 'mp_disponible_cierre', 'mp_a_liberar', 'dolar_oficial_comprador')
 CANALES = {'mercadolibre': 'Mercado Libre', 'tiendanube': 'Tiendanube', 'mostrador': 'Mostrador'}
 SIN_VENTAS = 'Sin ventas este mes'
-# Los cuatro de arriba, con palabras que no se puedan leer como ganancia: ninguno descuenta la mercadería.
-DESTACADOS = {'venta_sin_canceladas_ni_devueltas': 'Ventas', 'neto_cobrado_total': 'Ventas menos comisiones y envíos',
-              'caja_consolidada_neto': 'Entró menos salió', 'mp_a_liberar': 'Por liberar en Mercado Pago'}
+# Los cuatro de arriba, con los nombres que eligió Thomas (27/12/2026).
+DESTACADOS = {'venta_sin_canceladas_ni_devueltas': 'Venta bruta', 'neto_cobrado_total': 'Ventas menos gastos operativos',
+              'caja_consolidada_neto': 'Ingresos menos egresos', 'mp_a_liberar': 'Por liberar'}
 PARA_MIRAR = ('Control:', 'Falta', 'Incompleto')
 NETOS = {'mercadolibre': 'ml_neto_tablero', 'tiendanube': 'tiendanube_neto', 'mostrador': 'mostrador_neto'}
 
@@ -354,6 +354,9 @@ def pantalla_mes(cliente, mes):
                             for i in arriba if i['moneda'] == moneda and i['tecnico'] in DESTACADOS]) for moneda in monedas]
     for _, filas in destacados:
         for i in filas:
+            # Arriba solo se marca lo que hace dudar del número. Lo que explica cómo se arma está al pie de la pantalla.
+            i['ojo'] = [a for a in i['avisos'] if a.startswith((*PARA_MIRAR, 'Órdenes estimadas'))]
+            i['al'] = next((a.removeprefix('Fecha del saldo o dato: ').rstrip('.') for a in i['avisos'] if a.startswith('Fecha del saldo')), '')
             i['varias'] = sum(o['tecnico'] == i['tecnico'] for o in filas) > 1
     grupos_arriba = [(moneda, [i for i in arriba if i['moneda'] == moneda and i['tecnico'] not in (*DESTACADOS, 'publicidad_mes', 'dolar_oficial_comprador')])
                      for moneda in monedas]
@@ -364,7 +367,7 @@ def pantalla_mes(cliente, mes):
     fuentes = [(etiqueta, 'Sin datos este mes' if fecha is None else fecha if fecha == SIN_VENTAS else 'Cargada' if etiqueta == 'Publicidad mensual'
                 else mostrar(timezone.localtime(fecha) if isinstance(fecha, datetime) else fecha, 'f')) for etiqueta, fecha in fuentes]
     return dict(arriba=arriba, grupos_arriba=grupos_arriba, dolar=dolar,
-                **tablas, indicadores=detalle, fuentes=fuentes, destacados=destacados,
+                **tablas, indicadores=detalle, fuentes=fuentes, destacados=destacados, avisos_arriba=[(i['titulo'], a) for _, filas in destacados for i in filas for a in i['ojo']],
                 publicidad_mes=[i for i in arriba if i['tecnico'] == 'publicidad_mes'],
                 abrir=any(a.startswith(PARA_MIRAR) for i in plegado for a in i['avisos']),
                 en_curso=primero <= timezone.localdate() < siguiente)

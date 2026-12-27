@@ -1,51 +1,32 @@
 {% extends 'datos/base.html' %}
-{% block titulo %}Caja{% endblock %}
+{% block titulo %}Cash flow{% endblock %}
+{% block cabecera %}<h1>Cash flow</h1>{% if not error %}<span class="al">{{ hoy|date:'j M'|lower }} al {{ hasta_corto }}</span>{% endif %}{% endblock %}
 {% block contenido %}
-<header><h1>Lo que viene</h1>
-  <p class="resumen">{{ cliente.nombre }}{% if not error %} · Hasta el {{ hasta|date:'j \d\e F' }}, {% if otros %}con lo que ya tiene fecha e importe, más los sueldos, los impuestos y otros gastos de todos los meses, estimados.{% else %}solo con lo que ya tiene fecha e importe.{% endif %} <strong>{% if con_ventas %}Las ventas nuevas van aparte, más abajo.{% else %}No cuenta ventas nuevas.{% endif %}</strong>{% endif %}</p></header>
-{% if error %}<p role="alert">{{ error }}</p>{% if con_tango %}<p><a href="{% url 'cuentas' cliente.codigo %}">Ver lo que falta cobrar y pagar en Tango</a></p>{% endif %}{% else %}
-{% if ojo|length == 1 %}<p class="rojo">{{ ojo.0 }}</p>{% elif ojo %}<details class="ojo"><summary>Hay {{ ojo|length }} avisos sobre los datos: la cuenta puede estar corrida</summary><ul class="supone">{% for a in ojo %}<li>{{ a }}</li>{% endfor %}</ul></details>{% endif %}
-<div class="tarjetas de-a-cuatro">
-  <article class="tarjeta"><h2 class="nombre">Caja ahora</h2>{% include 'datos/importe.html' with i=saldo clase='valor' %}<small>{% for c in cuentas %}{{ c.nombre }} al {{ c.fecha|date:'d/m' }}{% if not forloop.last %}, {% endif %}{% endfor %}.</small></article>
-  <article class="tarjeta"><h2 class="nombre">Entra</h2>{% include 'datos/importe.html' with i=entra clase='valor' %}<small>{% if tango %}Facturas a cobrar que todavía no vencieron y cheques en cartera{% if 'mp' in tipos %}, más lo que Mercado Pago va a liberar{% endif %}.{% else %}Ventas ya cobradas que Mercado Pago va a liberar.{% endif %}</small></article>
-  <article class="tarjeta"><h2 class="nombre">Sale</h2>{% include 'datos/importe.html' with i=sale clase='valor' %}<small>{% if otros %}{{ que_sale|default:'Nada con fecha en estos días' }}.{% elif tango %}Proveedores, con lo vencido incluido, y cheques propios{% if 'deudas' in tipos or 'contenedores' in tipos or 'gastos' in tipos %}, más lo cargado a mano{% endif %}.{% else %}Deudas, contenedores y gastos fijos.{% endif %}</small></article>
-  <article class="tarjeta"><h2 class="nombre">Quedaría el {{ hasta|date:'j \d\e F' }}</h2>{% include 'datos/importe.html' with i=queda clase='valor' %}<small>Solo incluye los cobros y pagos considerados en esta pantalla.{% if no_estan %} <strong>No están: {{ no_estan }}.</strong>{% endif %}{% if afuera %} <a href="#aparte">Ver lo que queda afuera</a>{% endif %}</small></article>
+{% if error %}<p role="alert">{{ error }}</p>{% if con_tango %}<p><a class="lk" href="{% url 'cuentas' cliente.codigo %}">Ver lo que falta cobrar y pagar en Tango</a></p>{% endif %}{% else %}
+{% if ojo %}<details class="alerta"><summary>{{ ojo|length }} dato{{ ojo|length|pluralize }} a revisar</summary><ul>{% for a in ojo %}<li>{{ a }}</li>{% endfor %}</ul></details>{% endif %}
+<div class="kpis">
+  <article class="kpi"><h2>Hoy</h2>{% include 'datos/importe.html' with i=saldo clase='gr' %}</article>
+  <article class="kpi"><h2>Ingresos</h2><p class="gr plata verde" title="{{ entra.exacto }}">{{ entra.corto }}</p></article>
+  <article class="kpi"><h2>Egresos</h2><p class="gr plata" title="{{ sale.exacto }}">{{ sale.corto }}</p></article>
+  <article class="kpi"><h2>Saldo al {{ hasta_corto }}</h2>{% include 'datos/importe.html' with i=queda clase='gr' %}</article>
 </div>
-<div class="principal">
-  <section class="caja"><h2>Cómo cerraría cada día</h2>
-  <p class="cambio {{ tono }}">{% if justo.negativo %}Falta plata. {% endif %}El día más justo es {% if justo.fecha == hoy %}hoy{% else %}el {{ justo.fecha|date:'j \d\e F' }}, {{ justo.cuando }}{% endif %}: <span class="plata">{{ justo.corto }}</span></p>
-  {% if comparacion %}<p class="suave">{{ comparacion }}</p><p class="leyenda dos"><span class="con">Con los cambios</span><span class="sin">Sin los cambios</span></p>{% endif %}
-  <div class="linea futura{% if justo.negativo %} baja{% endif %}" aria-hidden="true"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><line x1="0" x2="100" y1="{{ grafico.cero }}" y2="{{ grafico.cero }}"/>{% for t in grafico.tramos %}<polygon points="{{ t.relleno }}"/><polyline points="{{ t.borde }}"/>{% endfor %}{% for t in antes %}<polyline class="sin" points="{{ t.borde }}"/>{% endfor %}</svg>
-  {% for d in grafico.dias %}<div><i style="bottom:{{ d.y }}%"></i><span class="globo">{{ d.fecha|date:'j \d\e F' }}: <span class="plata">{{ d.texto }}</span></span></div>{% endfor %}
-  <b class="bajo" style="left:{{ justo.x }}%;bottom:{{ justo.y }}%"></b></div>
-  <div class="puntas" aria-hidden="true"><span>hoy</span><span>{{ hasta|date:'j M'|lower }}</span></div></section>
-  {% if casos %}<section class="caja y-si"><h2>¿Y si…?</h2><form method="get" class="sola">
-    {% for c in casos %}<label><input type="checkbox" name="si" value="{{ c.codigo }}"{% if c.elegido %} checked{% endif %}><span>{{ c.nombre }}{% if c.detalle %}<small>{{ c.detalle }}</small>{% endif %}</span></label>{% endfor %}
-    <button class="boton">Probar</button></form>
-    {% if hay_casos %}<a href="?">Volver a como está</a>{% endif %}<small>Es solo una prueba: no cambia ningún dato.</small></section>{% endif %}
-</div>
-{% if con_ventas %}<section class="caja"><h2>Si se sigue vendiendo <span class="punto estimado">Estimado</span></h2>
-{% if nuevas.motivo %}<p>{{ nuevas.motivo }}</p>{% else %}
-  <div class="recuadro" tabindex="0" aria-label="Si se sigue vendiendo"><table class="renglones estimada" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader"><span class="saltar">Concepto</span></th>{% for c in nuevas.columnas %}<th class="num" role="columnheader">{{ c.nombre }}</th>{% endfor %}</tr></thead>
-  <tbody role="rowgroup"><tr role="row"><th role="rowheader" scope="row">Quedaría sin ventas nuevas</th>{% for c in nuevas.columnas %}<td role="cell" data-t="{{ c.nombre }}" class="num">{{ queda.corto }}</td>{% endfor %}</tr>
-  <tr role="row"><th role="rowheader" scope="row">Ventas nuevas que se liberan a tiempo</th>{% for c in nuevas.columnas %}<td role="cell" data-t="{{ c.nombre }}" class="num">{{ c.nuevas.corto }}</td>{% endfor %}</tr>
-  {% if nuevas.descuento %}<tr role="row"><th role="rowheader" scope="row">Publicidad y cargos de Mercado Libre<small>Podrían debitarse cerca del {{ nuevas.descuento.fecha|date:'j \d\e F' }}</small></th>{% for c in nuevas.columnas %}<td role="cell" data-t="{{ c.nombre }}" class="num">{{ nuevas.descuento.texto.corto }}</td>{% endfor %}</tr>{% endif %}
-  <tr role="row" class="total"><th role="rowheader" scope="row">Quedaría el {{ hasta|date:'j \d\e F' }}</th>{% for c in nuevas.columnas %}<td role="cell" data-t="{{ c.nombre }}" class="num{% if c.queda.negativo %} rojo{% endif %}">{{ c.queda.corto }}</td>{% endfor %}</tr>
-  <tr role="row"><th role="rowheader" scope="row">El día más justo</th>{% for c in nuevas.columnas %}<td role="cell" data-t="{{ c.nombre }}" class="num{% if c.justo.negativo %} rojo{% endif %}">{{ c.justo.corto }}<small>{% if c.justo.fecha == hoy %}hoy{% else %}{{ c.justo.fecha|date:'j \d\e F' }}{% endif %}</small></td>{% endfor %}</tr></tbody></table></div>
-  <p class="rojo ojo-con">Esta cuenta no resta la mercadería que habría que reponer, y supone que alcanza el stock para seguir vendiendo.</p>
-  {% include 'datos/acierto.html' with a=nuevas.acierto que='Entró' %}
-  <ul class="supone"><li>El ritmo es el menor entre las últimas 4 semanas y las últimas 8, ya sin comisiones, envíos, devoluciones ni reclamos.</li>
-  {% if nuevas.descuento %}<li>El descuento de Mercado Libre se estima en {{ nuevas.descuento.veces }} veces la publicidad del mes{% if nuevas.descuento.a_medias %}, completada a <span class="plata">{{ nuevas.descuento.publicidad }}</span> con el promedio de los días que ya pasaron{% endif %}. Es lo que pesó en los últimos {{ nuevas.descuento.meses }} meses.{% if nuevas.descuento.en_partes %} Una parte ya se debitó: se resta lo que falta.{% endif %} <strong>Es un supuesto</strong>: se mira lo que Mercado Pago debitó sin una venta vinculada, y ahí puede haber otros pagos. El error de arriba no mide este débito.</li>
-  {% else %}<li>No se estima el descuento mensual de Mercado Libre: ya está cargado o debitado, o faltan meses de publicidad para calcularlo.</li>{% endif %}</ul>{% endif %}</section>{% endif %}
-<section class="caja"><h2>Semana por semana</h2><div class="recuadro" tabindex="0" aria-label="Semana por semana"><table class="renglones" role="table">
-  <thead role="rowgroup"><tr role="row"><th role="columnheader">Semana</th><th class="num" role="columnheader">Empieza</th><th class="num" role="columnheader">Entra</th><th class="num" role="columnheader">Sale</th><th class="num" role="columnheader">Termina</th></tr></thead>
-  <tbody role="rowgroup">{% for s in semanas %}<tr role="row"><th role="rowheader" scope="row">{{ s.desde|date:'d/m' }}{% if s.desde != s.hasta %} al {{ s.hasta|date:'d/m' }}{% endif %}</th><td role="cell" class="num" data-t="Empieza">{{ s.empieza }}</td><td role="cell" class="num" data-t="Entra">{{ s.entra }}</td>
-    <td role="cell" class="num" data-t="Sale">{{ s.sale }}{% if s.detalle|length > 1 %}{% for nombre, texto in s.detalle %}<small>{{ nombre }}: {{ texto }}</small>{% endfor %}{% else %}{% for nombre, texto in s.detalle %}<small>{{ nombre }}</small>{% endfor %}{% endif %}</td><td role="cell" class="num neto{% if s.negativo %} rojo{% endif %}" data-t="Termina">{{ s.termina }}</td></tr>{% endfor %}</tbody></table></div></section>
-<details class="caja"><summary>Día por día, con cada cobro y cada pago</summary><div class="recuadro"><table class="corta dias"><thead><tr><th>Qué</th><th class="num">Importe</th></tr></thead>
-  {% for d in detalle %}<tbody><tr class="dia"><th scope="rowgroup">{{ d.fecha|date:'l j \d\e F'|capfirst }}</th><td class="num{% if d.negativo %} rojo{% endif %}">Queda {{ d.termina }}</td></tr>
-  {% for f in d.filas %}<tr><td>{{ f.quien }}<small>{% if f.estimado %}<span class="punto estimado">{{ f.concepto|capfirst }}</span>{% else %}{{ f.concepto|capfirst }}{% endif %}{% if f.original %} · <span class="plata">{{ f.original }}</span>{% endif %}{% if f.atrasado %} · <span class="rojo">Era para el {{ f.atrasado|date:'d/m' }}</span>{% endif %}</small></td><td class="num">{{ f.texto }}</td></tr>{% endfor %}</tbody>{% endfor %}</table></div></details>
-{% if afuera %}<section class="caja" id="aparte"><h2>Lo que no entra en esta cuenta</h2><div class="afuera">{% for a in afuera %}<div><h3>{{ a.titulo }}</h3><ul>{% for f in a.filas %}<li>{{ f.quien }}, {{ f.concepto }}: <strong class="plata">{{ f.texto }}</strong>{% if f.fecha %}, {{ f.fecha|date:'d/m/Y' }}{% endif %}</li>{% endfor %}</ul></div>{% endfor %}</div></section>{% endif %}
-<section class="caja"><h2>Qué supone esta proyección</h2><ul class="supone">
+<section><div class="sh"><h2>Próximos 30 días</h2><p class="chip{% if justo.negativo %} rojo{% endif %}">Peor día: {{ justo.cuando }}, <span class="plata">{{ justo.corto }}</span></p></div>
+  {% if comparacion %}<p class="suave">{{ comparacion }}</p><p class="ley"><span><i class="lin"></i>Con los cambios</span><span><i class="lin sin"></i>Sin los cambios</span></p>{% endif %}
+  <div class="cg" data-grafico="barras" data-datos="semanas"></div>{{ grafico|json_script:'semanas' }}</section>
+<section><div class="rec" tabindex="0" aria-label="Semana por semana"><table class="semanas"><thead><tr><th><span class="saltar">Concepto</span></th>{% for s in semanas %}<th class="num">{{ s.nombre }}</th>{% endfor %}<th class="num">Total</th></tr></thead>
+  <tbody><tr><th scope="row">Saldo inicial</th>{% for s in semanas %}<td class="num{% if s.empieza < 0 %} rojo{% endif %}">{{ s.empieza_texto }}</td>{% endfor %}<td class="num{% if saldo.negativo %} rojo{% endif %}">{{ semanas.0.empieza_texto }}</td></tr></tbody>
+  {% for g in renglones %}<tbody class="grupo" data-grupo="{{ g.clave }}"><tr class="cabeza"><th scope="row">{{ g.nombre }}</th>{% for v in g.valores %}<td class="num">{{ v }}</td>{% endfor %}<td class="num">{{ g.total }}</td></tr>
+  {% for h in g.hijos %}<tr class="hijo"><th scope="row">{{ h.nombre }}{% if h.estimado %} <span class="chip">estimado</span>{% endif %}</th>{% for v in h.valores %}<td class="num">{{ v }}</td>{% endfor %}<td class="num">{{ h.total }}</td></tr>{% endfor %}</tbody>{% endfor %}
+  <tfoot><tr><th scope="row">Saldo final</th>{% for s in semanas %}<td class="num{% if s.termina < 0 %} rojo{% endif %}">{{ s.termina_texto }}</td>{% endfor %}<td class="num{% if queda.negativo %} rojo{% endif %}">{% with s=semanas|last %}{{ s.termina_texto }}{% endwith %}</td></tr></tfoot></table></div>
+  <p class="pie">No incluye ventas nuevas{% if no_estan %}, {{ no_estan }}{% endif %}.</p></section>
+{% if casos %}<section><div class="sh"><h2>¿Y si…?</h2>{% if hay_casos %}<a class="lk" href="?">Volver a como está</a>{% endif %}</div><form method="get" class="sola casos">
+  {% for c in casos %}<label{% if c.detalle %} title="{{ c.detalle|striptags }}"{% endif %}><input type="checkbox" name="si" value="{{ c.codigo }}"{% if c.elegido %} checked{% endif %}><span>{{ c.nombre }}</span></label>{% endfor %}
+  <button class="bt">Probar</button></form></section>{% endif %}
+{% if afuera %}<section id="aparte"><h2>Aparte</h2><div class="afuera">{% for a in afuera %}<details class="serie"><summary>{{ a.titulo }} <span class="cuantos">{{ a.filas|length }}</span></summary><table>{% for f in a.filas %}<tr><td>{{ f.quien }}<small>{{ f.concepto|capfirst }}{% if f.fecha %}, {{ f.fecha|date:'d/m/Y' }}{% endif %}</small></td><td class="num">{{ f.texto }}</td></tr>{% endfor %}</table></details>{% endfor %}</div></section>{% endif %}
+<details class="como"><summary>Día por día</summary><div class="rec"><table class="angosta">
+  {% for d in detalle %}<tbody><tr class="dia"><th scope="rowgroup">{{ d.fecha|date:'l j \d\e F'|capfirst }}</th><td class="num{% if d.negativo %} rojo{% endif %}">{{ d.termina }}</td></tr>
+  {% for f in d.filas %}<tr><td>{{ f.quien }}{% if f.estimado %} <span class="chip">estimado</span>{% endif %}<small>{{ f.concepto|capfirst }}{% if f.original %} · <span class="plata">{{ f.original }}</span>{% endif %}{% if f.atrasado %} · <span class="rojo">Era para el {{ f.atrasado|date:'d/m' }}</span>{% endif %}</small></td><td class="num">{{ f.texto }}</td></tr>{% endfor %}</tbody>{% endfor %}</table></div></details>
+<details class="como"><summary>Cómo se calcula</summary><ul>
   {% if otros %}<li>No cuenta ventas ni compras nuevas, ni gastos que no se repitan todos los meses.</li>
   {% for e in otros.explicacion %}{% if e.falta %}<li><strong>No está lo de {{ e.nombre|lower }}</strong>: hacen falta tres meses completos de movimientos para estimarlos.</li>
   {% else %}<li><strong>{{ e.nombre }}, estimado: <span class="plata">{{ e.valor }}</span> por mes.</strong> Es el mes del medio de los últimos {{ e.meses }}; el más bajo fue de <span class="plata">{{ e.minimo }}</span> y el más alto, de <span class="plata">{{ e.maximo }}</span>. Se resta cerca del día {{ e.dia }}, sin lo que ya se pagó{% if e.sueldos %}. En junio y diciembre se suma medio sueldo de aguinaldo{% endif %}.</li>{% endif %}{% endfor %}
@@ -56,12 +37,12 @@
   {% else %}<li>No cuenta ventas nuevas, compras, publicidad, logística ni impuestos que todavía no estén cargados.</li>{% endif %}
   {% if tango %}{% if not otros %}<li><strong>No están los sueldos, los impuestos ni las cuotas de los préstamos</strong>, salvo que estén cargados: la plata real va a ser menor.</li>
   {% endif %}  <li>Cada cliente paga el día que vence su factura, y cada cheque entra o sale en su fecha. {% if 'vencido' in elegidos %}En esta prueba, lo que los clientes deben vencido se cobra el último día.{% else %}<strong>Lo que los clientes deben vencido no se cuenta.</strong>{% endif %} Un cheque propio con fecha de hoy se resta aunque el banco ya lo haya debitado.</li>
-  <li>Lo que <a href="{% url 'cuentas' cliente.codigo %}">Cuentas</a> manda a revisar tampoco se cuenta.</li>
+  <li>Lo que <a href="{% url 'cuentas' cliente.codigo %}">Pagos y cobros</a> manda a revisar tampoco se cuenta.</li>
   <li>El descubierto acordado con los bancos no está sumado: no es plata propia.</li>{% endif %}
   <li>{% if otros %}Lo vencido con proveedores{% else %}Lo vencido y sin pagar{% endif %} se resta hoy.</li>
   {% if 'gastos' in tipos or not tango %}<li>Los gastos fijos de un mes se pagan el 10 del siguiente. Si ya están cargados como deuda, no se restan dos veces.</li>{% endif %}
   {% if con_dolares and oficial %}<li>Lo que está en dólares pasa a pesos al oficial vendedor de {{ oficial.valor }}, del {{ oficial.fecha|date:'d/m/Y' }}.</li>{% endif %}
   {% if otras %}<li>La caja en {{ otras|join:', ' }} no está sumada.</li>{% endif %}
-</ul></section>
+</ul></details>
 {% endif %}
 {% endblock %}

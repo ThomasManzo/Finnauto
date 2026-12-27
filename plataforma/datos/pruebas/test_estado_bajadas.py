@@ -158,7 +158,7 @@ class PanelPrueba(TestCase):
         permiso = Permission.objects.get(content_type__app_label="datos", codename="ver_todos_los_clientes")
         self.usuario.user_permissions.add(permiso)
         self.assertContains(self.client.get(url), self.b.nombre)
-        self.assertContains(self.client.get(url), "2 clientes · 2 fuentes · 2 bien, 0 para mirar, 0 sin bajar")
+        self.assertContains(self.client.get(url), "2 de 2 al día")
 
     @patch("datos.estado_bajadas.timezone.now", return_value=AHORA)
     def test_comando_sale_con_uno_si_hay_rojos_y_permite_filtrar(self, _):

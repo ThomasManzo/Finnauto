@@ -136,8 +136,8 @@ def pantalla_categorias(cliente, mes, hoy, movs):
     # Mandan los importes del mes elegido; los que ese mes no tuvieron nada quedan al final.
     orden = lambda filas: sorted(filas, key=lambda f: (-abs(f[1][mes]), -abs(sum(f[1].values()))))
     bloques = [dict(titulo=titulo, filas=[fila(nombres[c], lambda k, v=v: v[k] or None) for c, v in orden(filas)], total=fila(total, lambda k, campo=campo: meses[k][campo], 'total'))
-               for titulo, total, filas, campo in (('Entró por', 'Entró', entra, 'entro'), ('Se fue en', 'Salió', sale, 'salio'))]
-    saldo = [fila('Saldo al empezar', lambda k: meses[k]['empezo']), fila('Entró menos salió', lambda k: meses[k]['resultado'])]
+               for titulo, total, filas, campo in (('Ingresos', 'Total', entra, 'entro'), ('Egresos', 'Total', sale, 'salio'))]
+    saldo = [fila('Saldo al empezar', lambda k: meses[k]['empezo']), fila('Ingresos menos egresos', lambda k: meses[k]['resultado'])]
     if any(x['pases'] for x in meses.values()):
         saldo.append(fila('Pases entre cuentas propias que no se compensan', lambda k: meses[k]['pases']))
     if any(x['diferencia'] for x in meses.values()):
@@ -171,9 +171,8 @@ def pantalla_categorias(cliente, mes, hoy, movs):
     sin_problemas = bool(actual['control']) and not (no_cierran or sin_saldo or sin_cuenta or cortos or empezo_despues or actual['diferencia'] or actual['pases'])
     # Con una caja sin contar, lo único que quedó probado son los bancos.
     cierra, cierran_bancos = sin_problemas and not calculados, sin_problemas and bool(calculados) and not all(c['caja'] for c in actual['control'])
-    return dict(tarjetas=[dict(titulo=t, nota=n, importe=importe(actual[k], MONEDA)) for t, k, n in (
-            ('Entró', 'entro', 'Sin los pases entre cuentas propias.'), ('Salió', 'salio', 'Bancos y cajas, todo junto.'),
-            ('Resultado de caja', 'resultado', 'Entró menos salió. No es la ganancia.'), ('Sin préstamos', 'sin_prestamos', 'El resultado, sin lo que prestaron los bancos ni lo que se les devolvió.'))],
+    return dict(tarjetas=[dict(titulo=t, importe=dict(importe(actual[k], MONEDA), **({'negativo': False} if k == 'salio' else {}))) for t, k in (
+            ('Ingresos', 'entro'), ('Egresos', 'salio'), ('Ingresos menos egresos', 'resultado'), ('Sin préstamos', 'sin_prestamos'))],
         meses=[dict(nombre=nombre_mes(c).split()[0], elegido=c == mes) for c in claves], bloques=bloques, saldo=saldo, detalle=detalle,
         no_cierran=no_cierran, sin_saldo=sin_saldo, calculados=calculados, sin_cuenta=sin_cuenta, cortos=cortos, empezo_despues=empezo_despues, cierra=cierra, cierran_bancos=cierran_bancos,
         total_no_cierra=bool(actual['diferencia']) and not no_cierran, pases=bool(actual['pases']),

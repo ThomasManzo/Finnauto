@@ -364,6 +364,7 @@ servicio quedaría en rojo y no notaría una caída posterior.
 | `FINAUTO_MAIL_USUARIO`, `FINAUTO_MAIL_CLAVE`, `FINAUTO_MAIL_DE` | Obligatorias si se definió el servidor. |
 | `FINAUTO_AVISOS_PARA` | Quién recibe los avisos, separados por coma. |
 | `FINAUTO_NOTICIAS` | `1` para traer títulos de Ámbito a la cinta de Inicio, una vez por hora. Sin ella no se pide nada. |
+| `FINAUTO_LOGOS` | Carpeta con el logo de cada cliente, `<código>.png`. Queda fuera del programa: el repositorio es público. Sin ella va la inicial. |
 | `FINAUTO_URL_LATIDO` | Dirección de la señal de vida. Funciona como una clave: no compartirla. |
 
 Los candados usan la conexión directa a Postgres: no sirve una dirección que pase por un repartidor de conexiones (pgbouncer).
@@ -535,7 +536,7 @@ También trae el detalle de Tesorería (`A tesoreria detalle 2026-01-31.xlsx`): 
 
 Y las ventas (`A ventas detalle 2026-01-31.xlsx`): un renglón por comprobante y artículo, con el vendedor de ese comprobante. Son la pantalla «Ventas»: facturado sin IVA, menos
 bonificaciones y notas de crédito; las notas de débito van aparte. El código y nombre del artículo y la provincia pueden faltar: ahí no se ofrecen esos cruces. También trae un tramo.
-Con eso y los bancos, «Cruce» (`cruce.py`) compara mes a mes qué está igual, qué falta en Tango y qué no aparece en el banco. Las reglas para emparejar son las de `lector/cruce.py`, el mismo archivo que usa el cruce de los miércoles: si se cambia ahí,
+Con eso y los bancos, «Bancos y Tango» (`cruce.py`) compara mes a mes qué está igual, qué falta en Tango y qué no aparece en el banco. Las reglas para emparejar son las de `lector/cruce.py`, el mismo archivo que usa el cruce de los miércoles: si se cambia ahí,
 cambia en los dos lados. Qué cuenta de Tango es cada cuenta del banco sale del bloque `cruce` de `clientes/<cliente>/perfil.json`; sin ese bloque, la pantalla no aparece. Lo de los últimos 7 días va aparte. El resultado de un mes tarda hasta 2 segundos
 la primera vez y queda en memoria hasta que entre otra lista. Si se cambia el perfil, hay que reiniciar el servidor.
 
@@ -563,13 +564,13 @@ Toma la copia más nueva (`Comercio - Cash Flow 2026-01-31 0900.xlsx`), solo la 
 vez pide `--confirmar-bajas Cierres_caja` (o `Descubiertos`): desde ahí manda la planilla.
 
 En la misma carpeta toma `para_pegar_deuda_2026-01-31.xlsx` (cuotas de préstamos) y `para_pegar_impuestos_2026-01-31.xlsx`, si están. Se frenan si faltan más de 15 filas y 40%: pasa cuando se refinancia. Se confirma con
-`--confirmar-bajas Cuotas_prestamos` o `--confirmar-bajas Impuestos_a_pagar`. Si la lista tiene más de 35 días, «Caja» y Conexiones lo avisan.
-«Lo que viene» resta las cuotas y los impuestos en su fecha; los que ya vencieron quedan aparte. Los sueldos, los impuestos, las comisiones, los gastos bancarios y los honorarios de todos los meses se estiman con los movimientos ya clasificados (`compromisos.py`): el mes del medio de los
+`--confirmar-bajas Cuotas_prestamos` o `--confirmar-bajas Impuestos_a_pagar`. Si la lista tiene más de 35 días, «Cash flow» y Conexiones lo avisan.
+«Cash flow» resta las cuotas y los impuestos en su fecha; los que ya vencieron quedan aparte. Los sueldos, los impuestos, las comisiones, los gastos bancarios y los honorarios de todos los meses se estiman con los movimientos ya clasificados (`compromisos.py`): el mes del medio de los
 últimos 3 a 6 completos. Para poner el valor justo, se carga en `Deudas` (con vencimiento) o en `Gastos_fijos`: lo cargado a mano reemplaza a la estimación.
 Si la factura de un comisionista ya está en Tango, se resta la factura y se descuenta de lo estimado para el mes en que se emitió. Se lo reconoce porque sus pagos anteriores llevan su nombre completo en el concepto y esa categoría.
 Si una cuota o un impuesto figura impago pero la plata ya salió (mismo importe, o hasta 5% más en una cuota), no se resta: se muestra aparte y se avisa en Inicio para que corrijan la lista.
 «El mes» de quien trae bancos y cajas clasificados (`mes_categorias.py`) muestra en qué entró y en qué se fue la plata por categoría, y controla cuenta por cuenta que eso explique los saldos.
-Inicio avisa el día que falta plata (la misma cuenta que «Caja») y los descubiertos por vencer, si la planilla tiene la fecha en «Fecha Vto. Final» del renglón del descubierto.
+Inicio avisa el día que falta plata (la misma cuenta que «Cash flow») y los descubiertos por vencer, si la planilla tiene la fecha en «Fecha Vto. Final» del renglón del descubierto.
 El buscador de arriba (`buscador.py`) mira todas las tablas del cliente: un texto sin importar acentos ni orden, o un importe escrito como venga. El filtro de cada tabla busca igual.
 
 ### Ventas
@@ -604,8 +605,8 @@ sirve una vez y vence en 3 días. Para quien se la olvida, `clave` da un link nu
 .venv/bin/python manage.py usuario_cliente baja --cliente comercio-ejemplo --usuario persona
 ```
 
-- `dueno`: Inicio, Caja, Cuentas, Cruce, El mes, Ventas, Stock y Conexiones.
-- `operativo`: Cuentas, Cruce, Stock y Conexiones. No ve saldos, caja ni ventas del mes.
+- `dueno`: Inicio, Cash flow, Pagos y cobros, Bancos y Tango, El mes, Ventas, Stock y Conexiones.
+- `operativo`: Pagos y cobros, Bancos y Tango, Stock y Conexiones. No ve saldos, caja ni ventas del mes.
 - Tablas, Historial, Buscar y las descargas son solo del equipo de finauto. Qué ve cada rol está en `PANTALLAS`, en `datos/acceso.py`.
 - Si el usuario ya existe en otro cliente, el alta frena: con `--es-la-misma-persona` se le suma este cliente y entra con la contraseña que ya tiene.
 - La baja corta en el momento, aunque la persona tenga la página abierta. Todo queda en el registro de accesos.
@@ -617,15 +618,22 @@ desde esta carpeta. Te pide la contraseña dos veces, sin mostrarla, y habilita 
 interna. Si la persona ya existe, pide confirmación y conserva los permisos que tenía.
 Después hacé doble clic en `abrir.command`: abre el navegador y deja el servidor en tu propia computadora.
 Si faltan migraciones o el puerto está ocupado, avisa; no aplica migraciones. Para apagarlo, usá Control+C en esa terminal.
-Entrás por Inicio: la caja, lo que hay para resolver y los números del mes. «Quiero ver primero» y el ojo que tapa los importes se recuerdan en ese navegador.
-En «Caja» están los próximos 30 días con lo que ya tiene fecha e importe, y los casos «¿Y si…?». No cuenta ventas nuevas ni cambia datos.
-En «Cuentas», solo para clientes con Tango, está lo que falta cobrar y pagar, cuándo vence, quién más debe, los cheques y lo que hay que revisar, por empresa.
-Con Tango, «Caja» suma las facturas a cobrar y los cheques el día que vencen y resta lo que hay que pagar, con lo vencido hoy. Lo que los clientes deben vencido no se cuenta. Sin sueldos, impuestos ni préstamos, salvo que estén cargados.
+Entrás por Inicio: la caja, lo que hay para resolver y los números del mes. El ojo que tapa los importes, el panel abierto y las cuentas elegidas se recuerdan en ese navegador.
+En «Cash flow» están los próximos 30 días con lo que ya tiene fecha e importe, y los casos «¿Y si…?». No cuenta ventas nuevas ni cambia datos.
+En «Pagos y cobros», solo para clientes con Tango, está lo que falta cobrar y pagar, cuándo vence, quién más debe, los cheques y lo que hay que revisar, por empresa.
+Con Tango, «Cash flow» suma las facturas a cobrar y los cheques el día que vencen y resta lo que hay que pagar, con lo vencido hoy. Lo que los clientes deben vencido no se cuenta. Sin sueldos, impuestos ni préstamos, salvo que estén cargados.
 En «Stock» está cuánto queda de cada producto (último conteo + llegadas − ventas − mermas), para cuántos días alcanza, qué viene y cuánta plata hay parada.
-En «Caja», «Si se sigue vendiendo» estima lo que entraría por ventas que todavía no pasaron (`estimacion.py`), sin tocar los números de arriba. El ritmo es el menor entre el promedio de las
-últimas 4 semanas y el de las últimas 8, con la demora real de Mercado Pago. Al lado va lo mismo «como la peor vez» y cuánto erró la misma cuenta en cada semana pasada. También espera el débito
-mensual de publicidad y cargos de Mercado Libre, según la publicidad del mes. Con menos de 12 semanas de prueba o datos de más de 3 días, no estima. En «El mes» en curso dice con cuánto cerraría.
 Usa dos parámetros del cliente: `parametro --nombre plazo_reposicion --valor <días>` y `factor_costo` (cuánto suma nacionalizar sobre el FOB, si falta el costo final).
 En «El mes», «Caja mes a mes» dice con cuánto empezó y terminó cada mes; si no cierra con lo que entró y salió, muestra la diferencia.
 En las otras pantallas podés elegir cliente y mes, consultar tablas, bajar el Excel filtrado y ver qué cambió entre lecturas.
 No permite modificar los datos. Los valores sin fuente se avisan; no se presentan como ceros.
+
+### Diseño
+
+Un solo estilo para todas las pantallas (`static/datos/estilo.css`, colores arriba de todo) y un solo archivo de JavaScript (`pantalla.js`): sin él todo se lee igual, menos los gráficos, que tienen su tabla al lado.
+
+- **Sin aclaraciones a la vista.** Nombres cortos; cómo se calcula va plegado al pie. Lo que falta o está viejo sí se ve, con color.
+- Rojo: negativo, vencido o urgente. Ámbar: a revisar. Verde: ingresos y lo que mejora. Bordó: dónde estás parado.
+- El panel de la izquierda se abre al pasar el mouse o con el teclado y la pantalla se acomoda. «Dejar abierto» lo fija.
+- Los logos de los bancos están en `static/datos/logos` y se reconocen por el nombre (`LOGOS`, en `inicio.py`). Un banco sin logo muestra su inicial.
+- Las letras y los logos salen de la plataforma: la página no pide nada a otro sitio.

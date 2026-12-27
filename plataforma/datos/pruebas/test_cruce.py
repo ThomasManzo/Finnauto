@@ -164,7 +164,7 @@ class CrucePrueba(Base):
         x = self.pantalla('2026-12')
         self.assertEqual((x.context['falta']['cantidad'], x.context['nuevos']['cantidad'], x.context['gastos']['cantidad'], x.context['gastos']['nuevos']), (2, 1, 0, 1))
         self.assertContains(x, 'Lo último de Tango es del 09/12/2026')
-        self.assertContains(x, 'sin contar 1 posterior al 02/12')
+        self.assertContains(x, 'Lo posterior al 02/12 va aparte')
         self.assertEqual([f['texto'] for f in c.presentar([dict(c=100, nota='queda $1.234 y -$ 5,50 <b>')])], ['$ 1,00'])
         self.assertEqual(str(c.tapar('queda $1.234 y -$ 5,50 <b>')), 'queda <span class="plata">$1.234</span> y <span class="plata">-$ 5,50</span> &lt;b&gt;')
 

@@ -38,7 +38,7 @@ class MesCategoriasPrueba(test_bancos.Base):
         self.assertEqual([t['importe']['exacto'] for t in c['tarjetas']], ['$ 1.380,00', '-$ 670,00', '$ 710,00', '$ 210,00'])
         self.assertEqual(self.filas(r, c['bloques'][0]['filas']), [('Prestamo', ['$ 900,00']), ('Cobranza', ['$ 480,00'])])
         self.assertEqual(self.filas(r, c['bloques'][1]['filas']), [('Prestamo', ['-$ 400,00']), ('Sueldos', ['-$ 270,00'])])
-        self.assertEqual(self.filas(r, c['saldo']), [('Saldo al empezar', ['$ 1.000,00']), ('Entró menos salió', ['$ 710,00']), ('Saldo al terminar', ['$ 1.710,00'])])
+        self.assertEqual(self.filas(r, c['saldo']), [('Saldo al empezar', ['$ 1.000,00']), ('Ingresos menos egresos', ['$ 710,00']), ('Saldo al terminar', ['$ 1.710,00'])])
         self.assertContains(r, 'Este mes cierra')
         self.assertEqual([(d['nombre'], d['cantidad'], d['total']) for d in c['detalle']][:2], [('Prestamo', 2, '$ 500,00'), ('Cobranza', 2, '$ 480,00')])
         # Nunca vendió online: esas secciones no aparecen.

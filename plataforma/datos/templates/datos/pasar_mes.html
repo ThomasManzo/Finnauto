@@ -1,0 +1,6 @@
+<form class="filtros pasar" method="get">
+  {% if anterior %}<a href="?mes={{ anterior }}"><span aria-hidden="true">←</span><span class="saltar">Mes anterior</span></a>{% endif %}
+  <label><span class="saltar">Mes</span><select name="mes" id="mes">{% for m, nombre in meses %}<option value="{{ m }}" {% if m == mes %}selected{% endif %}>{{ nombre }}</option>{% endfor %}</select></label>
+  {% if siguiente %}<a href="?mes={{ siguiente }}"><span aria-hidden="true">→</span><span class="saltar">Mes siguiente</span></a>{% endif %}
+  <button id="ver-mes">Ver mes</button>
+</form>

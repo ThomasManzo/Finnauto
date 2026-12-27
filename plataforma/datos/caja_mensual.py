@@ -17,7 +17,7 @@ from .tablas import mostrar
 MESES_A_LA_VISTA = 4
 DIAS_SALDO = 3
 ARCHIVOS = {'Galicia': 'galicia_movimientos.csv', 'Mercado Pago': 'mp_liberaciones.csv'}
-FILAS = (('empezo', 'Saldo al empezar'), ('entro', 'Entró'), ('salio', 'Salió'), ('pases', 'Pases propios que cruzan de mes'), ('diferencia', 'Diferencia sin explicar'),
+FILAS = (('empezo', 'Saldo al empezar'), ('entro', 'Ingresos'), ('salio', 'Egresos'), ('pases', 'Pases propios que cruzan de mes'), ('diferencia', 'Diferencia sin explicar'),
          ('termino', 'Saldo al terminar'))
 
 

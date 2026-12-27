@@ -124,7 +124,7 @@ class VentasPrueba(TestCase):
         self.ejemplo()
         r = self.pantalla('?desde=2026-11')
         self.assertContains(r, '$ 921,66')
-        for texto in ('Mesa', 'Sin detalle de producto', 'el mes no está completo', 'Noviembre 2026 a diciembre 2026'):
+        for texto in ('Mesa', 'Sin detalle de producto', 'Mes en curso', 'Noviembre 2026 a diciembre 2026'):
             self.assertContains(r, texto)
         self.assertNotContains(r, '7.777')
         r = self.pantalla('?desde=2026-11&por=provincia&y=mes&producto=P1')

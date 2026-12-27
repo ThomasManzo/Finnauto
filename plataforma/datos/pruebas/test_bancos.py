@@ -142,7 +142,7 @@ class BancosPrueba(Base):
         self.assertEqual(caja['saldos'], {dia(-5): 100, dia(-4): 70, dia(-2): 60, dia(-1): Decimal('62.5')})
         self.cierre(2, 1)         # Un cierre con fecha futura no cuenta.
         self.assertEqual(cuentas_propias(self.a, HOY)[0][0]['saldos'][dia(-1)], Decimal('62.5'))
-        self.assertContains(self.ver(), 'desde el cierre del 20/12')
+        self.assertContains(self.ver(), 'Desde el cierre del 20/12')
 
     def test_cada_caja_por_separado(self):
         self.cajas([fila(CAJA, -1, importe=5), fila(CAJA, -1, cuenta='Caja B', importe=7)])
@@ -155,7 +155,7 @@ class BancosPrueba(Base):
         g, = cajas(self.a, HOY)
         self.assertEqual((g['total'], [(c['nombre'], c['valor'], c['partes']) for c in g['cuentas']]),
                          (-95, [('Cajas en efectivo', '-$ 95,00', [('Caja A', '$ 105,00'), ('Caja B', '-$ 200,00')])]))
-        self.assertContains(self.ver(), 'Se miran juntas')
+        self.assertContains(self.ver(), 'Caja A <span class="plata">$ 105,00</span> · Caja B <span class="plata">-$ 200,00</span>')
 
     def test_suma_todo_y_avisa_lo_viejo_y_el_descubierto(self):
         self.bancos([fila(SALDOS, 0, saldo=-300), fila(SALDOS, -20, banco='BBVA', cuenta='7', saldo=50), fila(SALDOS, -40, banco='NACION', cuenta='8', saldo=1)])
@@ -167,7 +167,7 @@ class BancosPrueba(Base):
         self.assertEqual([(c['nombre'], c['vieja'], c['limite'] and c['limite']['texto']) for c in g['cuentas']],
                          [('BBVA', True, '$ 50,00'), ('Galicia', False, '$ 200,00'), ('Nación', True, '$ 4,00'), ('Caja A', False, None)])
         r = self.ver()
-        self.assertContains(r, 'Hasta el límite del descubierto quedan')
+        self.assertContains(r, 'Quedan $ 200,00')
         self.assertContains(r, 'Hay un descubierto cargado para Otro banco')
         self.assertContains(self.en_caja(), 'El saldo de Nación es del 12/11/2026')
         m.Carga.objects.filter(solapa='Descubiertos', datos__cuenta='Galicia').update(datos=dict(cuenta='Galicia', importe='250'))
@@ -198,8 +198,7 @@ class BancosPrueba(Base):
         self.assertEqual({a['titulo']: [f['texto'] for f in a['filas']] for a in r.context['afuera']},
                          {'Ya venció y no se sabe cuándo entra': ['$ 400,00'], 'Es después del 21 de enero': ['$ 5,00']})
         self.assertContains(r, '2 comprobantes vencidos')
-        self.assertContains(r, 'No están: sueldos, impuestos, cuotas de préstamos.')
-        self.assertNotContains(r, 'Si se sigue vendiendo')
+        self.assertContains(r, 'No incluye ventas nuevas, sueldos, impuestos, cuotas de préstamos.')
         # Los mismos números que «Cuentas».
         c = self.ver('cuentas/').context
         self.assertEqual((c['cobrar']['exacto'], c['pagar']['exacto'], c['terceros']['exacto'], c['propios']['exacto']), ('$ 675,00', '$ 1.030,00', '$ 60,00', '$ 11,00'))
@@ -225,15 +224,15 @@ class BancosPrueba(Base):
         self.bancos([fila(SALDOS)])
         r = self.en_caja()
         self.assertEqual(r.context['ojo'], [])
-        self.assertNotContains(r, 'class="ojo"')
+        self.assertNotContains(r, 'a revisar</summary>')
         self.foto(COBRAR, [self.fila(COBRAR, 1)])
         r = self.en_caja()
         self.assertEqual(len(r.context['ojo']), 1)
-        self.assertNotContains(r, 'class="ojo"')
+        self.assertContains(r, '1 dato a revisar')
         self.bancos([fila(SALDOS), fila(SALDOS, -30, banco='BBVA', cuenta='7')])
         r = self.en_caja()
         self.assertEqual(len(r.context['ojo']), 2)
-        self.assertContains(r, 'Hay 2 avisos sobre los datos')
+        self.assertContains(r, '2 datos a revisar')
         self.assertContains(r, 'El saldo de BBVA es del 22/11/2026')
 
     def test_inicio_avisa_el_dia_que_falta_plata(self):
@@ -291,12 +290,12 @@ class BancosPrueba(Base):
         self.assertEqual((g['total'], len(g['cuentas']), g['dobles']), (140, 2, ['Galicia']))             # Los saldos dicen cuál.
 
     def test_stock_en_el_menu(self):
-        self.assertContains(self.ver(), '>Stock</a>')
+        self.assertContains(self.ver(), 'href="/c/a/stock/"')
         self.foto(COBRAR, [self.fila(COBRAR, 1)])
-        self.assertNotContains(self.ver(), '>Stock</a>')
-        self.assertNotContains(self.ver('stock/'), '>Stock</a>')   # Entrar por la dirección no lo hace aparecer.
+        self.assertNotContains(self.ver(), 'href="/c/a/stock/"')
+        self.assertNotContains(self.ver('stock/'), 'href="/c/a/stock/"')   # Entrar por la dirección no lo hace aparecer.
         self.carga('Productos', sku='A1', producto='Taza')
-        self.assertContains(self.ver(), '>Stock</a>')
+        self.assertContains(self.ver(), 'href="/c/a/stock/"')
 
     def test_sin_saldo_no_arma_la_caja(self):
         self.foto(COBRAR, [self.fila(COBRAR, 1)])
@@ -308,14 +307,10 @@ class BancosPrueba(Base):
 
     def test_inicio_sin_ventas_online(self):
         self.llenar()
-        for consulta in ('', '?primero=ventas', '?primero=pagos'):
-            r = self.ver(consulta)
-            self.assertNotContains(r, 'Publicidad')
-            self.assertNotContains(r, 'Mercadería en camino')
-            self.assertNotContains(r, 'Ventas menos comisiones')
-        self.assertContains(self.ver('', 'b'), 'Publicidad')
+        nombres = lambda: [n['nombre'] for n in self.ver().context['numeros']]
+        self.assertEqual(nombres(), ['Caja', 'Vencido con proveedores', 'A cobrar', 'A pagar'])
         self.venta(dia(-1), 10)
-        self.assertContains(self.ver(), 'Publicidad')
+        self.assertIn('Venta bruta', nombres())
 
     def test_conexiones(self):
         panel = lambda: {f.nombre: f for f in self.client.get('/estado/').context['panel'][0]['fuentes']}

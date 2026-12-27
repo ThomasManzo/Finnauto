@@ -1,5 +1,7 @@
 # Todas las pantallas son de lectura. Quién ve cada una está en acceso.py.
+from base64 import b64encode
 from functools import wraps
+from pathlib import Path
 from urllib.parse import urlencode
 import secrets
 from django.conf import settings
@@ -20,12 +22,12 @@ from .mes_categorias import meses_con_movimientos, movimientos, pantalla_categor
 from .caja_futura import pantalla_caja
 from .cruce import pantalla_cruce, tiene_cruce
 from .cuentas import pantalla_cuentas, tiene_tango
-from .estimacion import cierre_del_mes
 from .stock import hay_productos, pantalla_stock
 from .ventas import pantalla_ventas, tiene_ventas
 from .excel import exportar
 from .historial import consulta_historial, presentar
-from .inicio import PRIMEROS, pantalla_inicio
+from .inicio import cinta_publica, pantalla_inicio
+from .noticias import para_la_cinta
 
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import render
@@ -67,11 +69,20 @@ def menu(request, cliente=None, actual='estado'):
     permitidas = next((p for c, p in pantallas if c == cliente), set())
     clientes = [dict(codigo=c.codigo, nombre=c.nombre, entrada=entrada(c, p)) for c, p in pantallas]
     tango = bool(permitidas) and tiene_tango(cliente)
+    hoy = timezone.localdate()
     return dict(request=request, user=request.user, clientes_menu=clientes, cliente=cliente, actual=actual, pantallas=permitidas,
-                interno=acceso.es_interno(), entrada=entrada(cliente, permitidas) if permitidas else '',
+                interno=acceso.es_interno(), logo=logo_del_cliente(cliente) if permitidas else '', hoy=hoy,
+                cinta=cinta_publica(cliente, hoy) if permitidas else [], noticias=para_la_cinta(timezone.now()), entrada=entrada(cliente, permitidas) if permitidas else '',
                 menu_ventas='ventas' in permitidas and tiene_ventas(cliente),
                 con_tango=tango, con_cruce=bool(permitidas) and tiene_cruce(cliente),
                 menu_stock=bool(permitidas) and (not tango or hay_productos(cliente)))
+
+
+def logo_del_cliente(cliente):
+    """El logo se guarda en esta máquina y no en el repositorio, que es público. Viaja adentro de la página: así no hace falta otra dirección que cuidar."""
+    carpeta = settings.LOGOS_CLIENTES
+    archivo = Path(carpeta) / f'{cliente.codigo}.png' if carpeta else None
+    return 'data:image/png;base64,' + b64encode(archivo.read_bytes()).decode() if archivo and archivo.is_file() else ''
 
 
 def entrada(cliente, permitidas):
@@ -160,18 +171,10 @@ def portada(request):
 
 @pantalla('inicio')
 def inicio(request, cliente, acceso):
-    # La preferencia vive en una cookie de ese navegador: guarda una palabra, ningún dato del cliente.
-    opciones = [codigo for codigo, _ in PRIMEROS]
-    pedido = request.GET.get('primero')
-    primero = next((p for p in (pedido, request.COOKIES.get('ver_primero')) if p in opciones), opciones[0])
     contexto = menu(request, cliente, 'inicio')
-    contexto |= pantalla_inicio(cliente, primero, contexto['interno'])
+    contexto |= pantalla_inicio(cliente, contexto['interno'])
     anotar(acceso, cliente, Cliente, len(contexto['avisos']))
-    respuesta = render(request, 'datos/inicio.html', contexto)
-    if pedido in opciones:
-        respuesta.set_cookie('ver_primero', pedido, max_age=365 * 24 * 60 * 60, httponly=True, samesite='Lax',
-                             secure=settings.SESSION_COOKIE_SECURE)
-    return respuesta
+    return render(request, 'datos/inicio.html', contexto)
 
 
 @pantalla('caja')
@@ -235,9 +238,6 @@ def mes(request, cliente, acceso):
                     contexto['en_curso'] = contexto['categorias']['en_curso']
                 if online:
                     contexto.update(pantalla_mes(cliente, elegido), caja_meses=caja_mes_a_mes(cliente, elegido, meses))
-                if online and contexto['en_curso']:
-                    vendido = next((i['numero'] for i in contexto['arriba'] if i['tecnico'] == 'venta_sin_canceladas_ni_devueltas' and i['moneda'] == 'ARS'), None)
-                    contexto['cierre'] = cierre_del_mes(cliente, hoy, vendido)
         else:
             tiene_otros = any(t.modelo.objects.filter(cliente=cliente, **t.propio).exists() for t in CATALOGO)
             contexto['error'] = ('Todavía no hay datos con fecha para elegir un mes. Lo cargado está en Tablas.' if tiene_otros

@@ -24,3 +24,12 @@ grandes con serif, panel negro que se achica solo y activo en bordó. Hay que pa
 
 ## Cómo se controla
 Los números de cada pantalla tienen que ser iguales a los de antes, con las dos bases de ensayo. Batería completa. Fotos en computadora y teléfono.
+
+## Qué hice (27/12/2026, Claude)
+- Todas las pantallas con el diseño de la maqueta: panel que se achica, cinta, números grandes, «Para resolver» en tarjetas, un solo gráfico de caja y cuentas con logo y número.
+- Saqué la estimación de ventas futuras (`estimacion.py`) y su prueba. También «más alto / más bajo», el equivalente en dólares y la publicidad de Inicio: publicidad sigue en «El mes».
+- **Controles:** 59 pantallas de dos bases de ensayo comparadas antes y después: los importes que faltan son los sacados a propósito, y los de la tabla por semana van sin centavos (el exacto está en «Día por día»).
+- Batería completa bien. Las pruebas viejas buscaban los textos anteriores: cambié los textos y dejé los controles de números. Sumé que la tabla por semana sume los totales, que el gráfico de Inicio termine
+  donde termina Cash flow y que los números de arriba sean los de «El mes».
+- Probado con el navegador: panel con mouse, teclado y fijo; elegir cuentas; tapar importes; cambiar de cliente; sin JavaScript; teléfono.
+- **Al instalar:** sumar `FINAUTO_LOGOS` en `abrir.py`. No hay cambios en la base.

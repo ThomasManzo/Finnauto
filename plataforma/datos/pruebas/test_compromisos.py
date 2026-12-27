@@ -115,9 +115,16 @@ class CompromisosPrueba(test_tango.TangoPrueba):
         self.assertIn('Cuotas que no se pagan en esta prueba', [a['titulo'] for a in r.context['afuera']])
         self.assertContains(r, '$ 92,00')
         r = self.en_caja('impago')
-        self.assertEqual((r.context['sale']['exacto'], r.context['semanas'][0]['detalle']), ('-$ 338,00', [('Impuestos', '-$ 230,00'), ('Cuotas de préstamos', '-$ 58,00')]))
-        self.assertContains(r, 'Cuotas de préstamos e impuestos.')
+        self.assertEqual((r.context['sale']['exacto'], self.primera(r)), ('-$ 338,00', {'Impuestos': '230', 'Préstamos': '58'}))
+        self.assertContains(r, 'value="impago" checked')
         self.assertEqual(self.en_caja('impago', 'bancos').context['sale']['exacto'], '-$ 246,00')
+
+    def primera(self, r):
+        """Los egresos de la primera semana, por tipo."""
+        return {h['nombre']: h['valores'][0] for h in r.context['renglones'][1]['hijos'] if h['valores'][0] != '—'}
+
+    def estimados(self, r):
+        return {h['nombre'] for h in r.context['renglones'][1]['hijos'] if h['estimado']}
 
     def test_lo_estimado_se_ve_y_se_explica(self):
         self.bancos([fila_banco(SALDOS, saldo=1000)])
@@ -126,9 +133,8 @@ class CompromisosPrueba(test_tango.TangoPrueba):
         self.historia(FISCO)
         r = self.en_caja()
         self.assertEqual(r.context['sale']['exacto'], '-$ 210,00')     # 105 de cada uno: el medio entre 100 y 110.
-        self.assertEqual([n for s in r.context['semanas'] for n, _ in s['detalle']], ['Sueldos, estimado', 'Impuestos, estimado'])
-        self.assertContains(r, 'más los sueldos, los impuestos y otros gastos de todos los meses, estimados')
-        self.assertContains(r, '<span class="punto estimado">Estimado</span>')
+        self.assertEqual(self.estimados(r), {'Sueldos', 'Impuestos'})
+        self.assertContains(r, 'Sueldos <span class="chip">estimado</span>')
         self.assertContains(r, 'últimos 4; el más bajo fue de <span class="plata">$ 90,00</span> y el más alto, de <span class="plata">$ 120,00</span>')
         self.assertContains(r, 'No llegó la lista de cuotas de préstamos')
         self.assertContains(r, 'solo está lo estimado')
@@ -280,8 +286,7 @@ class CompromisosPrueba(test_tango.TangoPrueba):
         self.salio('2026-12-20', 50, 'Gastos Bancarios')      # Diciembre ya se dio por terminado.
         self.assertEqual(self.estimado()[0], [('sueldos', '2027-01-05', 105), ('comisiones', '2027-01-12', 107.5), ('gastos_bancarios', '2027-01-12', 210), ('honorarios', '2027-01-12', 315)])
         r = self.en_caja_con(5000)
-        self.assertEqual([n for s in r.context['semanas'] for n, _ in s['detalle']], ['Sueldos, estimado', 'Comisiones, estimado', 'Gastos bancarios, estimado', 'Honorarios y dividendos, estimado'])
-        self.assertEqual(r.context['que_sale'], 'Sueldos; comisiones; gastos bancarios y honorarios')
+        self.assertEqual(self.estimados(r), {'Sueldos', 'Comisiones', 'Gastos bancarios', 'Honorarios y dividendos'})
         self.assertEqual(r.context['sale']['exacto'], '-$ 737,50')
 
     def en_caja_con(self, saldo):
