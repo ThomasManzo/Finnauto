@@ -116,7 +116,10 @@ def en_palabras(filas, plata):
             partes.append("%s: en Tango hay %s más que en el banco" % (x["banco"], plata(round(-x["diferencia"] * 100))))
             revisar.append(x["banco"])
         for x in de("sin carga"):
-            partes.append("%s: en Tango no hay ninguna carga; en el banco los gastos y sus devoluciones se compensan" % x["banco"])
+            favor = round(-x["en_banco"] * 100)       # las devoluciones pueden superar a los gastos
+            partes.append("%s: en Tango no hay ninguna carga; en el banco %s" % (x["banco"],
+                          "las devoluciones superan a los gastos por %s" % plata(favor) if favor > 0 else
+                          "los gastos y sus devoluciones se compensan"))
             revisar.append(x["banco"])
         if de("sin extracto"):
             partes.append("falta el extracto para comparar: %s" % _lista([x["banco"] for x in de("sin extracto")]))

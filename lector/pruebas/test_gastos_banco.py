@@ -70,3 +70,10 @@ def test_si_en_el_banco_se_compensan_tampoco_esta_cargado():
     assert "no hay ninguna carga" in frases[0] and revisar == ["Uno"]
     # antes del 10 todavía no falta nada, y no se escribe "van $ 0"
     assert G.en_palabras(G.comparar(d, dt.date(2026, 12, 9), {"Uno 123": FIN}), plata) == ([], [])
+
+
+def test_si_las_devoluciones_superan_a_los_gastos_dice_cuanto():
+    d = [gasto("Uno 123", NOV, 30000), gasto("Uno 123", NOV, -40000, "DEVOLUCION IVA")]
+    frases, revisar = G.en_palabras(G.comparar(d, dt.date(2026, 12, 16), {"Uno 123": FIN}), lambda c: "$ %d" % (c // 100))
+    assert frases == ["Noviembre: Uno: en Tango no hay ninguna carga; en el banco las devoluciones superan a los gastos por $ 10000."]
+    assert revisar == ["Uno"]

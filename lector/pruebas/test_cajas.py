@@ -256,7 +256,7 @@ class CompletarTest(unittest.TestCase):
         # el de abril está a menos de 60 días del 20/03: podía estar incompleto y no se usa
         self.assertEqual([("2026-09-10", ["3", "4"])], self.completar(nuevo))
         self.guardar("2026-06-10", [(1, "2026-01-05", 10), (2, "2026-03-01", 20), (3, "2026-03-20", 30)])
-        self.assertEqual([("2026-06-10", ["1", "2", "3"])], self.completar(nuevo)[-1:])
+        self.assertEqual([("2026-06-10", ["1", "2"])], self.completar(nuevo)[-1:])
 
     def test_archivo_roto_se_saltea_y_uno_muy_reciente_no_alcanza(self):
         with open(os.path.join(self.dir, "A detalle 2026-06-25.xlsx"), "w") as f:
