@@ -29,7 +29,10 @@ con Thomas. La hizo Claude (Codex sin cupo hasta el 26/12), arriba de la rama de
   sobre las mismas facturas, dan unos 5 días de diferencia. Lo cobrado sin recibo se informa aparte y no se promedia.
 - El vendedor sale de dos exports hechos a mano: los clientes nuevos quedan "Sin vendedor asignado".
 - El saldo de caja se encadena foto a foto, porque la bajada trae 180 días y la gente carga con fecha vieja.
-- `armar_tablero.py` no llama a los módulos en prueba. Conectarlos es otro paso, con el sí de Thomas.
+- `armar_tablero.py` arma solo los módulos que figuran en `perfil.json`, en `tablero.modulos` (27/12): `comparacion`, `cobranza`, `cierre`,
+  `caja`. Hoy está vacío: el tablero sale igual que siempre. Se prende con el sí de Thomas. `cierre` y `caja` leen además
+  `Tablero/fuente/cierres/<mes>/numeros.json` y `Tablero/fuente/cierre_caja/`, que hay que copiar a Drive antes de prenderlos.
+- En el celular el tablero se corría de ancho (también el de siempre): corregido en el CSS.
 
 ## Pruebas
 `lector/pruebas/test_modulos_tablero.py` (datos inventados) y todas las de siempre.

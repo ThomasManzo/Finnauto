@@ -3,9 +3,9 @@
 modulos_tablero — lo que se le agrega al tablero de siempre: cobranza por vendedor, cierre del mes y control
 de la caja (tarea 161).
 
-TODAVÍA NO LLEGA AL TABLERO DEL CLIENTE
-    Solo lo usa `tablero_prueba.py`, que escribe en la carpeta privada. Conectarlo a `armar_tablero.py` (el que
-    publica todos los días) es un paso aparte, cuando Thomas diga qué módulos quiere.
+CÓMO SE PRENDE PARA EL CLIENTE
+    `tablero_prueba.py` los arma todos y escribe en la carpeta privada. `armar_tablero.py` (el que publica todos los
+    días) arma solo los que figuran en `perfil.json`, en `tablero.modulos`. Vacío = el tablero de siempre.
 
 SI UNO FALLA
     Los otros siguen y el tablero sale igual, sin ese módulo. Nunca frena el tablero.
@@ -18,7 +18,11 @@ QUÉ LEE
     Las fotos leídas quedan en `.run/fotos`: la primera vez tarda unos minutos y después, segundos.
 """
 
+import argparse
+import datetime
 import glob
+import io
+import json
 import os
 import sys
 
@@ -107,3 +111,24 @@ def armar(paquete, drive, hoy, cuales=TODOS, cache=None, privado=None):
             avisos.append("%s: %s: %s" % (nombre, type(e).__name__, e))
     return extra, avisos
 
+
+
+def main(argv=None):
+    """Aparte del tablero, en su propio programa: así armar_tablero.py lo puede cortar si se cuelga."""
+    ap = argparse.ArgumentParser(description="Los módulos prendidos del tablero, en un archivo")
+    for x in ("contrato", "drive", "hoy", "cache", "salida", "modulos"):
+        ap.add_argument("--" + x, required=True)
+    a = ap.parse_args(argv)
+    from dashboard import datos
+    with io.open(a.contrato, encoding="utf-8") as f:
+        paquete = datos.armar(json.load(f), "navar")
+    extra, avisos = armar(paquete, a.drive, datetime.date.fromisoformat(a.hoy), a.modulos.split(","), a.cache)
+    for x in avisos:
+        print("aviso: módulo %s" % x)
+    with io.open(a.salida, "w", encoding="utf-8") as f:
+        json.dump(extra, f, ensure_ascii=False)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

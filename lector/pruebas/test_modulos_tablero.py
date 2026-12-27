@@ -1,9 +1,13 @@
 """Tarea 161: limpieza del HTML, proyección contra realidad, plazos de cobranza, cierre de caja, cierre del mes. Todo inventado."""
 import datetime as dt
 import json
+import os
+import sys
 
 import openpyxl
 import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "clientes", "navar", "herramientas"))
 
 from dashboard import limpieza, paneles
 from lector import cierre_caja as K, cierre_mes as M, cuotas_y_gastos as Q, gastos_banco as G, plazos_cobranza as P
@@ -44,6 +48,23 @@ def test_la_comparacion_no_sale_en_el_tablero_del_cliente():
     x = {"memoria_tablero": {"filas": [{"dicho": 1}]}, "paneles": [1], "droguerias": ["Inventada"]}
     assert _para_afuera(x)["memoria_tablero"]["hay"] is False and "filas" not in _para_afuera(x)["memoria_tablero"]
     assert _para_afuera(dict(x, en_prueba=True))["memoria_tablero"]["filas"] and "paneles" not in _para_afuera(x)
+    assert _para_afuera(dict(x, tablero={"modulos": ["comparacion"]}))["memoria_tablero"]["filas"]      # prendida en el perfil
+
+
+def test_los_modulos_se_prenden_por_perfil(tmp_path, monkeypatch):
+    import armar_tablero
+    from dashboard import datos
+    pedidos = []
+    def corre(cmd, **k):
+        pedidos.append(cmd[cmd.index("--modulos") + 1])
+        open(cmd[cmd.index("--salida") + 1], "w").write("{}")
+        return type("R", (), {"stdout": "", "stderr": "", "returncode": 0})()
+    monkeypatch.setattr(armar_tablero.subprocess, "run", corre)
+    for modulos in ([], ["comparacion"]):
+        monkeypatch.setattr(datos, "opciones_tablero", lambda c, m=modulos: {"modulos": m})
+        assert armar_tablero.modulos("c.json", "drive", D(2026, 3, 1), str(tmp_path)) == "" and not pedidos
+    monkeypatch.setattr(datos, "opciones_tablero", lambda c: {"modulos": ["comparacion", "caja"]})
+    assert armar_tablero.modulos("c.json", "drive", D(2026, 3, 1), str(tmp_path)).endswith("modulos.json") and pedidos == ["caja"]
 
 
 # ---------------------------------------------------------------- plazos

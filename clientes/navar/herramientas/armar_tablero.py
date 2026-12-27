@@ -39,6 +39,7 @@ if BASE_REPO not in sys.path:
 TRABAJO = os.path.join(BASE_REPO, "clientes", "navar", ".run", "tablero")
 TAMANO_MINIMO = 100 * 1024        # un tablero de verdad pesa cientos de KB; uno roto, casi nada
 LIMITE_EXTRAS = 12 * 60          # segundos: menos de la mitad de lo que el vigilante espera por el tablero
+LIMITE_MODULOS = 10 * 60         # los dos juntos quedan por debajo de los 30 minutos del vigilante
 
 
 def _correr(cmd, entorno=None):
@@ -81,6 +82,34 @@ def agregar_extras(contrato, drive, hoy, trabajo):
         os.replace(contrato + ".parte", contrato)
     except Exception as e:
         print("aviso: %s" % e)
+
+
+def modulos(contrato, drive, hoy, trabajo):
+    """Lo de la tarea 161 que esté prendido en el perfil del cliente. Devuelve el archivo con los módulos, o "" si no hay.
+
+    Igual que los extras: corre aparte, con límite de tiempo, y si falla el tablero sale sin eso.
+    """
+    from dashboard.datos import opciones_tablero
+    prendidos = [m for m in opciones_tablero("navar").get("modulos") or [] if m != "comparacion"]      # esa la dibuja el tablero solo
+    if not prendidos:
+        return ""
+    salida = os.path.join(trabajo, "modulos.json")
+    if os.path.isfile(salida):
+        os.remove(salida)
+    try:
+        r = subprocess.run([sys.executable, os.path.join(AQUI, "modulos_tablero.py"), "--contrato", contrato, "--drive", drive, "--hoy", hoy.isoformat(),
+                            "--cache", os.path.join(os.path.dirname(TRABAJO), "fotos"), "--salida", salida, "--modulos", ",".join(prendidos)],
+                           cwd=BASE_REPO, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=LIMITE_MODULOS,
+                           env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+        if r.stdout.strip():
+            print(r.stdout.strip())
+        if r.returncode:
+            print("aviso: módulos del tablero: %s" % (r.stderr.strip().splitlines() or ["sin detalle"])[-1][:300])
+    except subprocess.TimeoutExpired:
+        print("aviso: módulos del tablero: tardaron más de %d minutos; se siguen en la próxima pasada" % (LIMITE_MODULOS // 60))
+    except OSError as e:
+        print("aviso: módulos del tablero: %s" % e)
+    return salida if os.path.isfile(salida) else ""
 
 
 def dejar_demora(contrato, fuente):
@@ -127,7 +156,8 @@ def armar(archivo, destino, hoy, trabajo=TRABAJO):
     _correr([sys.executable, os.path.join(BASE_REPO, "finauto.py"), "--contrato", contrato,
              "--cliente", "navar", "--salidas", salidas, "--sin-memoria"],
             # Una proyección por día (tarea 161). En Drive y no en la notebook: si se cambia la máquina, la historia queda.
-            {"FINAUTO_PROYECCIONES": os.path.join(destino, "fuente", "proyecciones")})
+            {"FINAUTO_PROYECCIONES": os.path.join(destino, "fuente", "proyecciones"),
+             "FINAUTO_MODULOS": modulos(contrato, os.path.dirname(os.path.abspath(destino)), hoy, trabajo)})
     nuevo = os.path.join(salidas, "finauto.html")
     if not os.path.isfile(nuevo) or os.path.getsize(nuevo) < TAMANO_MINIMO:
         raise RuntimeError("el tablero nuevo salió vacío o incompleto; queda el anterior")

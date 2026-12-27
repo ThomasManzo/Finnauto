@@ -209,12 +209,13 @@ button.mini{background:#fff;border:1px solid var(--linea);border-radius:4px;
 button.mini:hover{color:var(--tinta);border-color:var(--tinta)}
 [hidden]{display:none!important}
 @media (max-width:900px){
-  .app{grid-template-columns:1fr;background:var(--fondo)}
+  .app{grid-template-columns:minmax(0,1fr);background:var(--fondo)}
   .lado{position:static;height:auto;padding:18px 16px;gap:14px}
   .tabs{flex-direction:row;flex-wrap:wrap}
   .lado .pie{margin-top:0}
   .wrap{padding:24px 16px 48px}
   .kpis{grid-template-columns:1fr}
+  .card{overflow-x:auto}
   .kpi+.kpi{border-left:0;border-top:1px solid var(--linea);padding-left:0}
 }
 @media print{.lado{position:static;height:auto}.card{break-inside:avoid}}
@@ -2201,17 +2202,22 @@ def _detalle_debito(grupos, impuestos=False):
     return ''.join(partes)
 
 
+def _ve_comparacion(paquete):
+    """La comparación contra lo proyectado: en la versión de prueba, o si el perfil del cliente la prende."""
+    return bool(paquete.get("en_prueba")) or "comparacion" in ((paquete.get("tablero") or {}).get("modulos") or [])
+
+
 def _partes_que_no_van(paquete):
     """Los pedazos de pantalla que este tablero no muestra: tampoco viaja su texto adentro del archivo."""
-    return [n for n, va in (("comparacion", paquete.get("en_prueba")),
+    return [n for n, va in (("comparacion", _ve_comparacion(paquete)),
                             ("memoria", (paquete.get("memoria") or {}).get("snapshots"))) if not va]
 
 
 def _para_afuera(paquete):
-    """Lo que viaja en el archivo. La comparación contra lo proyectado se muestra solo en la versión de prueba hasta que
-    Thomas la vea (tarea 161): las proyecciones se guardan igual, y el día que se apruebe ya hay historia."""
+    """Lo que viaja en el archivo. La comparación contra lo proyectado va solo si está prendida (tarea 161): las
+    proyecciones se guardan igual, y el día que se prenda ya hay historia."""
     d = {k: v for k, v in paquete.items() if k not in ("paneles", "droguerias")}
-    if not d.get("en_prueba") and "memoria_tablero" in d:      # siempre: si la lectura falla, el error trae rutas de la máquina
+    if not _ve_comparacion(paquete) and "memoria_tablero" in d:      # siempre: si la lectura falla, el error trae rutas de la máquina
         d["memoria_tablero"] = {"hay": False}
     return d
 

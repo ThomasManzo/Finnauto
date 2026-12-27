@@ -111,6 +111,12 @@ def correr(contrato_path, cliente="maga", salidas="salidas", con_memoria=True):
     from dashboard import app as APP
     from dashboard import datos as DATOS
     paquete = DATOS.armar(contrato, cliente)
+    if os.environ.get("FINAUTO_MODULOS"):            # lo que se prende por cliente (tarea 161); sin el archivo, el tablero de siempre
+        try:
+            with io.open(os.environ["FINAUTO_MODULOS"], encoding="utf-8") as f:
+                paquete.update({k: v for k, v in json.load(f).items() if k in ("cobranza", "cierre", "paneles")})
+        except (OSError, ValueError, AttributeError) as e:
+            _linea("   aviso: módulos del tablero: %s" % e)
     ruta_app = os.path.join(salidas, "finauto.html")
     with io.open(ruta_app, "w", encoding="utf-8") as f:
         f.write("<!doctype html>\n<html lang=\"es\">\n")
