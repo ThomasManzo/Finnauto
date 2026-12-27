@@ -213,7 +213,7 @@ def hacer(request, cliente, gestion, ficha, origen, clave, clase):
     if accion == 'pagar':
         marca = gestion.pagar(origen, clave, request.POST)
         parcial = marca.importe < marca.quedaba
-        avisar(request, f"{t['uno'].capitalize() + ' parcial de' if parcial else t['hecho'] + ':'} {quien}, {texto(marca.importe, marca.moneda)}." + ' Ahora falta cobrar el cheque.' * (marca.cuenta == CHEQUE), marca)
+        avisar(request, f"{t['uno'].capitalize() + ' parcial de' if parcial else t['hecho'] + ':'} {quien}, {texto(marca.importe, marca.moneda)}." + ' Ahora falta cobrar el cheque.' * getattr(marca, 'falta_cheque', False), marca)
     elif accion == 'pasar':
         marca = gestion.pasar(origen, clave, request.POST)
         avisar(request, f'{quien} pasó al {dia_corto(marca.dia)}.', marca)

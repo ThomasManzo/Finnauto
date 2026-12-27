@@ -606,6 +606,8 @@ class Marca(SobrePago):
     # Cuántos pesos se movieron, si no es lo mismo que `importe`: estaba en dólares, o una parte fue retención o descuento.
     pesos = dinero(null=True)
     cuenta = models.CharField(max_length=160, blank=True)
+    # Si se cobró con un cheque que ya estaba en la lista: «origen clave». Así el mismo cheque no paga dos facturas.
+    cheque = models.CharField(max_length=250, blank=True)
     # El mismo pago cargado por dos caminos: se marca en los dos y se resta de la caja una sola vez.
     repetida = models.BooleanField(default=False)
     figuraba = dinero()  # Lo pendiente según el origen en ese momento.

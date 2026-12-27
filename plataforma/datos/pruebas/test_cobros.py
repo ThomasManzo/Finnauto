@@ -148,6 +148,78 @@ class CobrosPrueba(TestCase):
         self.assertFalse(m.Comprobante.objects.exists())
         self.assertEqual(self.lista(), [('Cheques', 100, 20, False)])
 
+    # --- Lo que marcó la revisión
+
+    def con_cheque(self, f, dias=20, **otros):
+        self.pagar(f, cuenta='cheque', vence_cheque=str(HOY + timedelta(days=dias)), **otros)
+        return m.Marca.objects.filter(clave=str(f.clave if isinstance(f, m.Carga) else f.pk)).latest('pk')
+
+    def test_el_saldo_de_hoy_ya_tiene_lo_que_entro_hoy(self):
+        self.saldo(self.galicia, HOY, 1100)
+        self.pagar(self.factura())
+        self.assertEqual(self.caja(), [(0, 1100)])  # Los 1.100 del saldo, sin sumarle otros 100.
+
+    def test_lo_cobrado_por_mercado_pago_no_se_suma_dos_veces(self):
+        mp = self.cuenta(entidad='Mercado Pago', identificador='mp')
+        m.SaldoDiario.objects.create(cliente=self.a, base_identidad='x', cuenta=mp, moneda='ARS', fecha=HOY - timedelta(days=1), fuente='mp_saldo.csv', disponible=0, saldo=0)
+        m.Movimiento.objects.create(cliente=self.a, base_identidad='x', cuenta=mp, moneda='ARS', corrida=self.corrida(0), fecha=HOY, fecha_acreditacion=HOY, fuente='mp_movimientos.csv', clave='1', monto=100,
+                                    liberado_en=timezone.make_aware(datetime.combine(HOY + timedelta(days=2), time(12))))
+        self.pagar(self.factura(), cuenta='ARS Mercado Pago mp')
+        self.assertEqual(self.caja(), [(2, 1100)])
+
+    def test_el_cheque_cargado_a_mano_antes_es_el_mismo(self):
+        self.cargar(quien='Cliente inventado', cheque='1', vence=str(HOY + timedelta(days=20)))
+        cheque, f = m.Comprobante.objects.get(), self.factura()
+        marca = self.con_cheque(f)
+        self.assertEqual((self.lista(), self.caja()), ([('Cheques', 100, 20, False)], [(20, 1100)]))
+        self.hacer(cheque, 'quitar', bien=False)
+        # Otra factura igual ya no puede usar ese cheque: es otro.
+        self.con_cheque(self.factura(2))
+        self.assertEqual(self.caja(), [(20, 1200)])
+        self.pagar(cheque)
+        self.deshacer(bien=False, marca=marca)
+
+    def test_un_cheque_de_tango_paga_una_sola_factura(self):
+        self.cheque(dias=20)
+        self.con_cheque(self.factura(1))
+        self.con_cheque(self.factura(2))
+        self.assertEqual((self.caja(), m.Comprobante.objects.count()), ([(20, 1200)], 1))
+        self.cheque(2, dias=20, llega=1)  # Llega el segundo: es el que faltaba.
+        self.assertEqual(self.caja(), [(20, 1200)])
+
+    def test_el_cheque_que_ya_se_acredito(self):
+        cheque, f = self.cheque(dias=0), self.factura()
+        self.pagar(cheque)
+        marca = self.con_cheque(f, 0)
+        self.assertEqual((self.lista(), self.caja()), ([], [(0, 1100)]))
+        self.assertNotContains(self.client.get('/c/a/cobros/'), 'Ahora falta cobrar el cheque')
+        self.deshacer(marca=marca)  # El cheque se había cobrado antes: no molesta.
+        self.assertEqual(self.lista(), [('Facturas', 100, 5, False)])
+        # Uno rechazado, o uno ya depositado de otro día, no es este.
+        cheque.datos.update(estado='Rechazado', codigo_estado='R')
+        cheque.save()
+        self.con_cheque(f, 0)
+        self.assertEqual(m.Comprobante.objects.count(), 1)
+
+    def test_no_se_deshace_la_factura_si_el_cheque_que_ya_estaba_se_cobro(self):
+        cheque = self.cheque(dias=20)
+        marca = self.con_cheque(self.factura())
+        self.pagar(cheque)
+        self.deshacer(bien=False, marca=marca)
+        self.deshacer(marca=m.Marca.objects.get(origen=TERCEROS))
+        self.deshacer(marca=marca)
+        self.assertCountEqual(self.lista(), [('Facturas', 100, 5, False), ('Cheques', 100, 20, False)])
+
+    def test_se_sigue_reconociendo_cuando_tango_baja_lo_pendiente(self):
+        self.cargar(quien='Cliente inventado', importe='60')
+        f = self.factura(llega=1, total='100', pendiente='60')
+        self.assertEqual(self.caja(), [(5, 1060)])
+        antes = dict(datos=dict(f.datos))
+        f.datos['pendiente'] = '40'
+        f.save()
+        m.Cambio.objects.create(cliente=self.a, corrida=self.corrida(2), tipo='carga', registro=f.pk, accion='modificado', antes=antes, despues=dict(datos=f.datos))
+        self.assertEqual((self.lista(), self.caja()), ([('Facturas', 40, 5, False)], [(5, 1040)]))
+
     def test_una_factura_cargada_no_es_el_cheque_del_mismo_importe(self):
         self.cargar(quien='Cliente inventado')
         self.cheque(llega=1)

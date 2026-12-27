@@ -16,3 +16,11 @@ Pedido de Thomas (27/12): «Dale, seguí con los cobros». Es la otra mitad de �
 - Los cheques en cartera con fecha pasada van aparte y no suman, como en «Pagos y cobros».
 - Una factura y un cheque del mismo importe son dos cosas: un cheque cargado acá solo puede ser un cheque de Tango.
 - Sin marcas, todos los números tienen que ser iguales a los de antes.
+
+## Qué hice
+- `gestion.py`: el motor de los pagos ahora sirve para los dos lados. `Comprobante.tipo` dice si es a pagar, a cobrar o un cheque (migración 0023, solo agrega esa columna).
+- `vistas_pagos.py`: las dos pantallas y los dos formularios comparten el código. En el menú se suma «Por cobrar».
+- Inicio avisa lo vencido de clientes y los cheques con fecha pasada. En «Pagos y cobros», cada nombre lleva a su lista ya filtrada.
+- Mercado Pago va con un renglón por día.
+- Pruebas nuevas en `test_cobros.py`. Con una copia de datos reales, los importes de 14 pantallas son los de antes: lo único nuevo son los dos avisos de Inicio.
+- Usada como una persona en el navegador (computadora y teléfono): cargar, cobrar con cheque y retención, deshacer, otra fecha, corregir y quitar.
