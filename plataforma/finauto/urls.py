@@ -1,10 +1,28 @@
 from django.contrib.auth.views import LoginView, LogoutView
 from django.urls import path
 
-from datos.vistas import estado
+from datos.recepcion import recibir
+from datos.seguridad import ElegirClave
+from datos.vistas import estado, portada, inicio, caja, cuentas, cruce, stock, ventas, mes, buscador, nueva_busqueda, tablas, tabla, historial
 
 urlpatterns = [
+    path("", portada, name="portada"),
+    path("c/<slug:codigo>/", inicio, name="inicio"),
+    path("c/<slug:codigo>/caja/", caja, name="caja"),
+    path("c/<slug:codigo>/cuentas/", cuentas, name="cuentas"),
+    path("c/<slug:codigo>/cruce/", cruce, name="cruce"),
+    path("c/<slug:codigo>/stock/", stock, name="stock"),
+    path("c/<slug:codigo>/ventas/", ventas, name="ventas"),
+    path("c/<slug:codigo>/mes/", mes, name="mes"),
+    path("c/<slug:codigo>/buscar/", buscador, name="buscar"),
+    path("c/<slug:codigo>/busqueda/", nueva_busqueda, name="nueva_busqueda"),
+    path("c/<slug:codigo>/tablas/", tablas, name="tablas"),
+    path("c/<slug:codigo>/tablas/<slug:tabla>/", tabla, name="tabla"),
+    path("c/<slug:codigo>/tablas/<slug:tabla>/excel/", tabla, {"excel": True}, name="excel"),
+    path("c/<slug:codigo>/historial/", historial, name="historial"),
+    path("recibir/<slug:codigo>/<slug:tipo>/", recibir, name="recibir"),
     path("estado/", estado, name="estado"),
     path("cuentas/entrar/", LoginView.as_view(), name="login"),
+    path("cuentas/clave/", ElegirClave.as_view(), name="clave"),
     path("cuentas/salir/", LogoutView.as_view(), name="logout"),
 ]

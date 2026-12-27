@@ -1,0 +1,9 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Tablas{% endblock %}
+{% block contenido %}
+<header><h1>Tablas</h1><p class="resumen">{{ cliente.nombre }} · Todo lo que tiene guardado la plataforma</p></header>
+{% regroup tablas by tabla.grupo as grupos %}
+{% for grupo in grupos %}<section class="caja"><h2>{{ grupo.grouper }}</h2><div class="recuadro" tabindex="0" aria-label="{{ grupo.grouper }}"><table class="corta">
+<thead><tr><th>Tabla</th><th class="num">Filas</th><th>Último dato</th></tr></thead><tbody>
+{% for fila in grupo.list %}<tr><th scope="row"><a href="{% url 'tabla' cliente.codigo fila.tabla.codigo %}">{{ fila.tabla.titulo }}</a></th><td class="num">{{ fila.cantidad }}</td><td class="fecha">{% if fila.tabla.fecha %}{{ fila.ultimo|date:'d/m/Y'|default:'—' }}{% else %}No lleva fecha{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></section>{% endfor %}{% endblock %}

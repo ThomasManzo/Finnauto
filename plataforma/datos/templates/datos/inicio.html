@@ -1,0 +1,46 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Inicio{% endblock %}
+{% block contenido %}
+{% if cinta or noticias %}<div class="marco" role="region" aria-label="Indicadores y novedades">
+  <button type="button" id="pausar" hidden>Pausar</button>
+  <div class="corre" tabindex="0" aria-label="Cinta de indicadores"><div class="cinta">
+    <ul>{% for n in cinta %}<li>{{ n.que }} <strong{% if not n.publico %} class="plata"{% endif %}>{{ n.valor }}</strong>{% if n.extra %} <span{% if n.tono %} class="flecha {{ n.tono }}"{% endif %}>{{ n.extra }}</span>{% endif %}</li>{% endfor %}{% for n in noticias %}<li><a href="{{ n.link }}" target="_blank" rel="noopener noreferrer">{{ n.titulo }}</a> <span>{{ n.medio }} · {{ n.cuando }}</span></li>{% endfor %}</ul>
+    <ul aria-hidden="true">{% for n in cinta %}<li>{{ n.que }} <strong{% if not n.publico %} class="plata"{% endif %}>{{ n.valor }}</strong>{% if n.extra %} <span{% if n.tono %} class="flecha {{ n.tono }}"{% endif %}>{{ n.extra }}</span>{% endif %}</li>{% endfor %}{% for n in noticias %}<li><a href="{{ n.link }}" target="_blank" rel="noopener noreferrer" tabindex="-1">{{ n.titulo }}</a> <span>{{ n.medio }} · {{ n.cuando }}</span></li>{% endfor %}</ul>
+  </div></div>
+</div>{% endif %}
+<div class="titulo"><h1>{{ hoy|date:'l j \d\e F'|capfirst }}</h1>
+  <span class="suave" id="elegir">Quiero ver primero</span>
+  <nav class="elegir" aria-labelledby="elegir">{% for codigo, nombre in primeros %}<a href="?primero={{ codigo }}" {% if primero == codigo %}aria-current="true"{% endif %}>{{ nombre }}</a>{% endfor %}</nav>
+</div>
+{% if primero != 'caja' %}{% include 'datos/inicio_tira.html' %}{% endif %}
+<div class="principal">
+  <div class="columna">
+    {% if primero == 'caja' %}{% include 'datos/inicio_caja.html' %}{% elif primero == 'ventas' %}{% include 'datos/inicio_ventas.html' %}{% else %}{% include 'datos/inicio_pagos.html' %}{% endif %}
+  </div>
+  <section class="caja resolver{% if avisos_graves %} urgente{% endif %}" aria-labelledby="resolver"><h2 id="resolver">Para resolver{% if avisos_total %} <span class="cuantos">{{ avisos_total }}</span>{% endif %}</h2>
+  {% if avisos %}<ul class="avisos">{% for a in avisos %}{% include 'datos/inicio_aviso.html' %}{% endfor %}</ul>
+    {% if avisos_resto %}<details class="mas"><summary>Y {{ avisos_mas }} más</summary><ul class="avisos">{% for a in avisos_resto %}{% include 'datos/inicio_aviso.html' %}{% endfor %}</ul></details>{% endif %}
+  {% else %}<p class="suave">Nada pendiente por ahora.</p>{% endif %}</section>
+</div>
+<div class="tarjetas">
+  {% if con_ventas %}{% if primero != 'ventas' %}<article class="tarjeta"><h2 class="nombre">Ventas{% if ventas_mes %} de {{ ventas_mes.nombre }}{% endif %}</h2>
+    {% if ventas_mes %}{% include 'datos/importe.html' with i=ventas_mes.ventas clase='valor' %}{% if ventas_mes.comparacion %}<p class="cambio {{ ventas_mes.tono }}">{{ ventas_mes.comparacion }}</p>{% endif %}<small>Sin canceladas ni devueltas. Hasta el {{ ventas_mes.dia|date:'d/m' }}.{% for a in ventas_mes.ventas.avisos %} {{ a }}{% endfor %}</small><a href="{% url 'mes' cliente.codigo %}?mes={{ ventas_mes.clave }}">Ver el mes</a>
+    {% else %}<p class="valor">Sin dato</p>{% endif %}</article>{% endif %}
+  <article class="tarjeta"><h2 class="nombre">Ventas menos comisiones y envíos</h2>
+    {% if ventas_mes %}{% include 'datos/importe.html' with i=ventas_mes.neto clase='valor' %}<small>De {{ ventas_mes.nombre }}. No descuenta la mercadería ni la publicidad.{% for a in ventas_mes.neto.avisos %} {{ a }}{% endfor %}</small><a href="{% url 'mes' cliente.codigo %}?mes={{ ventas_mes.clave }}">Ver por canal</a>
+    {% else %}<p class="valor">Sin dato</p>{% endif %}</article>{% endif %}
+  {% if tango %}{% include 'datos/inicio_tango.html' with nombre='A cobrar en Tango' t=tango.cobrar %}{% include 'datos/inicio_tango.html' with nombre='A pagar en Tango' t=tango.pagar %}{% endif %}
+  {% if primero != 'pagos' and not tango or primero != 'pagos' and pagos_sumas %}<article class="tarjeta"><h2 class="nombre">Falta pagar{% if tango %}, cargado a mano{% endif %}</h2>
+    {% for suma in pagos_sumas %}{% include 'datos/importe.html' with i=suma clase='valor' %}{% empty %}<p class="valor">Nada cargado</p>{% endfor %}
+    <small>Deudas sin pagar y pagos previstos de contenedores.</small>{% for a in pagos_revisar %}<small class="amarillo">{{ a }}</small>{% endfor %}<a href="?primero=pagos">Ver los pagos</a></article>{% endif %}
+</div>
+<div class="tarjetas chicas">
+  {% if con_ventas %}<article class="tarjeta"><h2 class="nombre">Publicidad{% if ventas_mes %} de {{ ventas_mes.nombre }}{% endif %}</h2>
+    <p{% if ventas_mes %} class="plata"{% endif %}>{{ ventas_mes.publicidad.exacto|default:'Sin dato' }}</p>{% for a in ventas_mes.publicidad.avisos %}<small{% if '$' in a %} class="plata"{% endif %}>{{ a }}</small>{% endfor %}</article>{% endif %}
+  {% if con_stock %}<article class="tarjeta"><h2 class="nombre">Mercadería en camino</h2>
+    <p>{% if camino %}{{ camino }} contenedor{{ camino|pluralize:'es' }}{% else %}Nada en camino{% endif %}</p>{% if camino %}<small>{{ camino_estados|capfirst }}.{% if llegada %} Próxima llegada estimada: {{ llegada|date:'d/m/Y' }}.{% endif %}</small>{% endif %}
+    <a href="{% url 'stock' cliente.codigo %}">Ver el stock</a></article>{% endif %}
+  <article class="tarjeta"><h2 class="nombre">Datos al día</h2>
+    <p>{% if fuentes_total %}{{ fuentes_bien }} de {{ fuentes_total }}{% else %}Sin fuentes{% endif %}</p>{% if fuentes_total %}<div class="medidor" aria-hidden="true">{% for c in fuentes_colores %}<i class="{{ c }}"></i>{% endfor %}</div>{% endif %}<a href="{% url 'estado' %}">Ver las conexiones</a></article>
+</div>
+{% endblock %}

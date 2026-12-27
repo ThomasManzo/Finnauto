@@ -1,5 +1,5 @@
 # 149 — Plataforma: Tango, qué falta cobrar y pagar
-Estado: en curso (la programa Claude; Codex y Astra sin cupo hasta el 26/12/2026)
+Estado: programada, espera la revisión de Astra (Codex y Astra sin cupo hasta el 26/12/2026)
 
 ## Contexto
 La plataforma solo entiende e-commerce. Para que entre un cliente con Tango faltan sus listas de pendientes: a cobrar, a pagar, cheques de terceros y cheques propios.
@@ -26,7 +26,7 @@ Los Excel ya los baja `ingestas/tango_live.py`; acá se leen esos mismos archivo
 3. Las cuatro listas en Tablas (grupo «Tango», solo si hay datos), en el Historial, en la verificación de integridad y en Conexiones, con la fecha de la foto.
 
 ## Archivos permitidos
-`plataforma/datos/`: `cuentas.py` y `adaptadores/tango_excel.py` (nuevos), `management/commands/importar_tango.py` (nuevo), `management/commands/parametro.py`, `cargas.py`, `integridad.py`,
+`plataforma/datos/`: `inicio.py` (que «Falta pagar» no diga «nada» si está en Tango), `cuentas.py` y `adaptadores/tango_excel.py` (nuevos), `management/commands/importar_tango.py` (nuevo), `management/commands/parametro.py`, `cargas.py`, `integridad.py`,
 `verificacion.py`, `tablas.py`, `historial.py`, `estado_bajadas.py`, `vistas.py`, `templates/`, `static/datos/`, `pruebas/`; `plataforma/finauto/urls.py`, `plataforma/LEEME.md` y esta consigna.
 Sin migraciones ni dependencias.
 
@@ -38,5 +38,19 @@ sin tope; columna faltante, celda con error y archivo roto (no cambia nada); tod
 Bancos y tesorería del cliente (sin eso «Caja» sigue diciendo «Falta el saldo»), la lista de proveedores de la administración, categorías, y la bajada automática desde la notebook (con el servidor).
 
 ## Qué hice
+La programó Claude, porque Codex no tenía cupo.
+- `adaptadores/tango_excel.py` e `importar_tango`: la última foto de cada lista y empresa. Se guardan como `Carga`, con esquemas propios en `cargas.py` (`TANGO`): sin tablas ni migraciones nuevas.
+- `publicar` acepta un tope de bajas propio de cada fuente. La verificación rehace las fotos desde los originales, igual que el resto.
+- `cuentas.py` y «Cuentas»: cuatro totales, seis tramos de vencimiento, los diez que más pesan de cada lado y lo que no suma, con el motivo. Si una lista no llega, lo dice.
+- Inicio: a cobrar y a pagar, y un aviso con lo vencido y los cheques propios de la semana. «Caja» aclara que lo de Tango no está en esa cuenta.
+- A un cliente sin Tango no le cambia nada: comprobado, sus ocho pantallas salen idénticas a las de la 148.
+- Comprobado con datos reales en una copia descartable: tres meses de fotos cargadas día por día y comparadas cada día contra `lector/tango.py`, 588 listas, ninguna diferencia.
+  Se rechazaron solo las 27 primeras, exportadas a mano y sin todas las columnas. Ningún freno saltó de más. La reconstrucción completa coincide.
+- Batería completa: 393 pruebas bien.
+
+### Para más adelante
+- La lista de proveedores de la administración (qué deuda es real y qué ajuste lleva): sin eso «A pagar» difiere un poco de lo que hoy ve el cliente.
+- Bancos y tesorería, para que «Caja» funcione; y la bajada sola desde la máquina del cliente, con el servidor.
+- «Ventas», «Publicidad» y «Mercadería» dicen «Sin dato» en un cliente sin e-commerce: conviene que Inicio se arme según lo que cada uno tiene.
 
 ## Revisión

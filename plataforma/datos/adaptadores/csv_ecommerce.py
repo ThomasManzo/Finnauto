@@ -198,10 +198,12 @@ def guardar_venta(cliente, fuente, filas):
         cantidad = entero(fila[unidades])
         if not cantidad:
             raise FilaInvalida("Un producto trae cero unidades.")
-        items.append(dict(
+        # El renglón del paquete dice «Paquete de 2 productos»: si se canceló, lo dice cada producto.
+        propio = requerido(fila["estado"]) if es_ml else ""
+        items.append(VentaItem.comparable(dict(
             posicion=posicion, sku=fila[sku], titulo=fila[titulo], unidades=cantidad,
-            precio_unitario=monto(fila[precio]), moneda=ARS,
-        ))
+            precio_unitario=monto(fila[precio]), moneda=ARS, estado=propio if propio != valores["estado"] else "",
+        )))
     return guardar_fila(Venta, {
         "cliente": cliente, "fuente": fuente, "tienda": tienda, "id_externo": clave,
     }, valores, items)[0]

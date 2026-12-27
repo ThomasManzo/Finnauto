@@ -214,6 +214,10 @@ class SeguridadPrueba(TransactionTestCase):
         for remoto, esperado in [('192.0.2.3', '203.0.113.7'), ('198.51.100.2', '198.51.100.2')]:
             request = RequestFactory().get('/', REMOTE_ADDR=remoto, HTTP_X_FORWARDED_FOR='203.0.113.1, 203.0.113.7')
             self.assertEqual(ip_del_pedido(request), esperado)
+        # Con dos proxies propios en fila, el último valor es uno de ellos: la persona es la primera dirección ajena.
+        for cadena, esperado in [('203.0.113.1, 203.0.113.7, 192.0.2.9', '203.0.113.7'), ('192.0.2.8, 192.0.2.9', '192.0.2.8'), ('cualquier cosa, 192.0.2.9', None)]:
+            request = RequestFactory().get('/', REMOTE_ADDR='192.0.2.3', HTTP_X_FORWARDED_FOR=cadena)
+            self.assertEqual(ip_del_pedido(request), esperado)
         from datos.seguridad import ProxySeguro
         request = RequestFactory().get('/', REMOTE_ADDR='198.51.100.2', HTTP_X_FORWARDED_PROTO='https')
         self.assertFalse(ProxySeguro(lambda r: r.is_secure())(request))

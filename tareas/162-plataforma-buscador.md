@@ -1,5 +1,5 @@
 # 162 — Plataforma: buscador
-Estado: en curso
+Estado: en revisión (falta Astra)
 
 ## Contexto
 Para encontrar un pago hay que adivinar en cuál de las 33 tablas está. Va encima de la 159. **Repo público: pruebas con datos inventados.**
@@ -16,3 +16,15 @@ Para encontrar un pago hay que adivinar en cuál de las 33 tablas está. Va enci
 
 ## Pruebas
 Acentos, orden, importes escritos de cada forma, negativos, texto con símbolos raros, demasiado corto, otro cliente, permisos, y que el enlace muestre la misma cantidad.
+
+## Qué hice
+La programó Claude, porque Codex no tenía cupo.
+- `buscador.py` (nuevo) con el criterio, que también usa `tablas.filtrar`; `buscar.html` (nuevo), la dirección `/c/<cliente>/buscar/` y el cuadro en `base.html`. En el celular se entra desde el menú de la cuenta.
+- El texto se compara con una expresión que se arma escapando cada letra, así que un símbolo raro se busca como símbolo.
+- Batería completa bien, con 6 pruebas propias. Con datos reales tarda alrededor de una décima de segundo y cada grupo da la misma cantidad que su tabla.
+
+### Límites
+- Una cuota guardada como capital e interés se encuentra por cualquiera de los dos, no por la suma.
+- No perdona errores de tipeo.
+
+## Revisión

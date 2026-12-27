@@ -1,5 +1,5 @@
 # 157 — Plataforma: vencimientos que figuran impagos y el banco ya debitó
-Estado: en curso
+Estado: en revisión (falta Astra)
 
 ## Contexto
 Las listas de cuotas e impuestos se arman a mano, más o menos una vez por mes. Entre una y otra, el banco debita y la lista sigue diciendo «Pendiente». Va encima de la 156. **Repo público: pruebas con datos inventados.**
@@ -16,3 +16,12 @@ Las listas de cuotas e impuestos se arman a mano, más o menos una vez por mes. 
 
 ## Pruebas
 Exacto, con recargo, en partes, devuelto, otro banco, fuera de plazo, dos cuotas iguales, una ya marcada pagada, impuesto exacto, impuesto redondo, y un vencimiento de mañana que ya salió.
+
+## Qué hice
+La programó Claude, porque Codex no tenía cupo.
+- `compromisos.py`: `vencimientos()`, `salidas_sueltas()` y `buscar_debitos()`. `con_fecha()` devuelve también lo que figura impago y ya salió. `caja_futura.py`, `inicio.py` y `caja.html` lo muestran.
+- Con datos reales, en una copia: los débitos que encontró son exactos al centavo. Cuando el banco cobró un importe distinto del previsto, no lo fuerza.
+- La cuenta de la caja no cambia: esos vencidos no se restaban. Cambia el «¿Y si se paga hoy lo vencido?», que los sumaba.
+- Batería completa bien, con 5 pruebas nuevas.
+
+## Revisión

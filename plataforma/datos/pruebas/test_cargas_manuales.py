@@ -83,7 +83,7 @@ class CargasPrueba(TestCase):
             self.hoja(nombre, [fila], explicacion=True)
         self.libro.create_sheet('Capital').append(['CONTENIDO PRIVADO INVENTADO'])
         corridas = self.cargar()
-        self.assertEqual(m.Carga.objects.count(), 12)
+        self.assertEqual(m.Carga.objects.count(), len(ESQUEMAS))
         self.assertTrue(all(corridas[n].estado == 'ok' for n in ESQUEMAS))
         self.assertEqual(self.informes, ['Capital: omitida a propósito'])
         self.assertFalse(m.Carga.objects.filter(solapa='Capital').exists())
@@ -95,7 +95,7 @@ class CargasPrueba(TestCase):
         self.assertEqual(m.Carga.objects.get(solapa='Impuestos_parametros').datos['tasa'], '0.123456789012345')
         self.assertEqual(m.Carga.objects.get(solapa='DDJJ').fecha, date(2026, 11, 1))
         self.cargar()
-        self.assertEqual(m.Carga.objects.count(), 12)
+        self.assertEqual(m.Carga.objects.count(), len(ESQUEMAS))
         self.assertFalse(m.Cambio.objects.exists())
         self.comprobar()
 

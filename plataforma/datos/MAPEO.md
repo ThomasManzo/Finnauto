@@ -27,6 +27,8 @@ En Mercado Libre se guardan los importes de la cabecera una sola vez:
 
 En Mercado Libre el tablero toma `total` como neto de la venta. Las liquidaciones de Mercado Pago se muestran también como referencia. En Tiendanube se guarda el neto que informa el CSV y se puede estimar en el resumen. El campo `costo_envio` de ese CSV corresponde al envío cobrado.
 
+En un paquete de Mercado Libre, el renglón principal no dice si se canceló: lo dice cada producto. Ese estado se guarda en el producto cuando es distinto al de la venta.
+
 La posición identifica cada producto dentro de la venta. Al actualizarla se guarda la lista completa junto con la cabecera. Se conserva el estado y los importes originales de ventas canceladas y devueltas. Un reembolso ya incluido en el total de origen no se vuelve a restar. Se guarda una venta por cabecera, cualquiera sea su estado. El resumen aplica los filtros de cada canal.
 
 Se omiten los datos auxiliares de producto, cuotas y diagnósticos del exportador que quedan en los CSV. Cada archivo de ventas representa una tienda del piloto. El identificador de tienda permite incorporar otras tiendas con el mismo canal en futuros adaptadores.
@@ -102,7 +104,7 @@ Galicia reúne movimientos y saldos. La fuente de saldo de Mercado Pago reúne e
 
 ## Números del resumen
 
-- **Ventas válidas.** Una cabecera por venta o paquete. Mercado Libre excluye estados que contienen `cancel` o `devuelt`. Tiendanube cuenta órdenes pagadas. El resumen muestra cantidad, total original y precio de productos de las ventas excluidas, con el estado que las dejó afuera.
+- **Ventas válidas.** Una cabecera por venta o paquete. Mercado Libre excluye estados que contienen `cancel` o `devuelt`. Un paquete se excluye si todos sus productos cayeron; si cayó una parte, se descuenta esa parte del precio, repartida por precio × unidades. Tiendanube cuenta órdenes pagadas. El resumen muestra cantidad, total original y precio de productos de las ventas excluidas, con el estado que las dejó afuera.
 - **Venta bruta y venta sin canceladas ni devueltas.** La bruta suma `ingresos_productos` de Mercado Libre de todos los estados, precio por unidades de Tiendanube pagadas y mostrador. La segunda aplica el filtro de ventas válidas a los mismos importes. Las dos indican si cargaron mostrador para el mes.
 - **Neto de ventas.** El neto del tablero para Mercado Libre suma `total` de todos los estados, donde ya están los cargos, envíos y reembolsos. La referencia de liquidaciones suma `monto_neto` para los ID de pago de las ventas del mes, incluidos los movimientos registrados en otro mes. Se muestran los cargos e impuestos y los otros cargos. En Tiendanube, un `neto_cobrado` informado, incluido cero, tiene prioridad. Si está vacío, se reparte el total entre los productos, se resta la comisión redondeada por producto y se suma el neto estimado. Se muestra cuántas órdenes tienen neto informado, estimado o pendiente de valor. El neto total suma el neto del tablero de Mercado Libre, el de Tiendanube disponible y el de mostrador cargado.
 - **Flex.** Costo de las cargas mensuales repartido entre los envíos de Mercado Libre válidos con entrega Flex. El resumen lo muestra con signo negativo si hay envíos válidos y en cero si hay una carga y ningún envío. Queda sin dato si falta la carga.

@@ -1,5 +1,5 @@
 # 136 — Plataforma: pantalla interna para ver el mes, las tablas y el historial
-Estado: lista para programar
+Estado: lista; espera el control final de Astra (sin cupo hasta el 26/12/2026)
 
 ## Contexto
 La plataforma ya guarda los datos y calcula el mes, pero la única pantalla es el estado de las bajadas. Thomas, dueño de Finauto, no programa y
@@ -136,7 +136,48 @@ Además `plataforma/finauto/urls.py`, `plataforma/finauto/settings.py` (solo `LO
 Correr: `FINAUTO_DEBUG=1 plataforma/.venv/bin/python plataforma/datos/pruebas/entorno_temporal.py`.
 
 ## Qué hice
-(lo completa quien programa)
+
+- Implementé la portada y las pantallas de mes, catálogo, tablas, Excel e historial, con navegación entre clientes, menú marcado y tablas desplazables dentro de su recuadro. Todo es de lectura; solamente se escribe la auditoría de accesos.
+- Sumé `consulta_interna` en `acceso.py`: exige el permiso explícito (directo o por grupo), cliente activo y modelo autorizado, y devuelve una consulta para paginar en la base. No modifiqué `consultar`. Los rechazos quedan registrados por conexión independiente y también llevan la cabecera para no guardarlos en caché.
+- Extraje el armado de indicadores y la validación del mes a `resumen.py`, compartidos por pantalla y comando. Dejé intactos los criterios de ventas, publicidad y caja y el formato de salida del comando. La pantalla cuenta fuentes por separado, distingue falta de datos de cero real, separa monedas y cuentas y muestra cobertura, estimaciones, fechas y controles. El detalle conserva también el valor original calculado.
+- Agregué `tablas.py`, catálogo de 21 tablas: nueve de datos importados y las doce cargas a mano, cuyas columnas salen de sus esquemas. Incluye filtros completos, orden estable, 50 filas por página y enlaces al historial.
+- Agregué `excel.py`: libro en modo `write_only`, números y fechas tipados, períodos mensuales, encabezado fijo y en negrita, textos sin fórmulas ni caracteres de control. Valida los límites antes de escribir y rechaza la descarga completa si no entra, con fila y columna cuando corresponde.
+- Agregué `historial.py`: referencias buscadas en bloque, incluidas las bajas, siempre dentro del cliente y la solapa correspondiente. Muestra solamente diferencias de negocio, desarma el JSON de las cargas y presenta productos de ventas en texto legible.
+- Agregué `usuario_finauto`, `abrir.command` ejecutable y las instrucciones breves en el LEEME. No agregué dependencias, modelos ni migraciones. En settings solo cambié `LOGIN_REDIRECT_URL`.
+
+### Pruebas y resultado
+
+- Corrí la suite original antes de incorporar las nuevas pruebas: **172 pruebas, OK**.
+- Agregué 15 pruebas en `datos/pruebas/test_pantalla_interna.py`, con subcasos: permisos en las cinco rutas internas (incluidos superusuario sin permiso, grupo e inactivo), clientes inexistentes/inactivos, aislamiento, portada y menú, mes inválido/vacío, ceros y fuentes faltantes, dos monedas y dos cuentas, órdenes estimadas y sin neto, mes en curso, catálogo completo vacío y con datos, filtros literales y borde horario de Buenos Aires, Excel releído y tipado, textos peligrosos y límites, historial de cargas/baja/vuelta/productos, auditoría, comando de usuario y paginación.
+- Comprobé que tablas e historial usan la misma cantidad de consultas con 5 y 50 filas mostradas, manteniendo los mismos modelos.
+- Corrí al final `FINAUTO_DEBUG=1 <python-del-entorno-indicado> plataforma/datos/pruebas/entorno_temporal.py`: **187 pruebas, OK**, sin problemas en `check` y sin migraciones pendientes de generar. Todas usaron Postgres descartable y datos inventados.
+- `bash -n plataforma/abrir.command` y `git diff --check`: **OK**.
+
+### Decisiones y dudas para revisión
+
+- Para una persona existente, el comando agrega únicamente el permiso de lectura y conserva sus permisos y grupos anteriores; pide confirmación antes de cambiar nada. No agrega el grupo Finauto ni privilegios de administración.
+- `9999-12` se informa como mes inválido, igual que el comando anterior: no existe el primer día del mes siguiente que necesitan los cálculos. No se cambió ese criterio.
+- Si solo existen cargas sin fecha, la pantalla aclara que todavía no hay datos con fecha para elegir un mes; no inventa un período ni dice que no existen esas cargas.
+- El selector de cliente es una lista de enlaces dentro de «Cambiar cliente», sin JavaScript. La elección lleva al mes del cliente elegido.
+- No abrí la instalación habitual, planillas, Drive ni datos reales. No ejecuté el lanzador contra la base habitual ni hice una revisión visual en navegador/celular: quedan para la revisión manual. La sintaxis del lanzador y el HTML generado se verificaron con las comprobaciones anteriores.
+- No hice push ni merge.
 
 ## Revisión
-(la completa Claude)
+### Lo que rehizo Claude (22/12/2026)
+- Rehíce las pantallas para leerlas sin saber de sistemas: arriba los números principales; después ventas por canal, publicidad, caja y pases en
+  tablas; "Datos hasta"; y todos los números con su explicación en un desplegable. Son los mismos valores: `tablas_mes` no calcula nada.
+- Números sin redondear en tablas, vacíos como "—", nombres en criollo, historial en columnas Dato / Antes / Después.
+- **Cambios respecto de la consigna, a propósito:** el selector ofrece los meses de ventas, bancos y publicidad, y usa los demás datos con fecha solo
+  si no hay nada de eso (el dólar tiene años de historia y dejaría decenas de meses vacíos). Las flechas saltan los meses sin datos.
+- Si falta el total de publicidad, dice cuántos días faltan y cuánto suma lo bajado. Los controles de saldo muestran la diferencia.
+- Un filtro con el carácter nulo daba error 500: ahora avisa.
+- Comprobado con una copia local de la base (nada de eso se versiona): la pantalla da los mismos números que el comando `resumen` en tres meses, abren
+  las 21 tablas y cada Excel trae todas las filas. Mirada en navegador, en escritorio y celular.
+
+### Astra (22/12/2026): revisión INCOMPLETA, falta repetirla
+Se quedó sin cupo a mitad del control final (vuelve el 26/12 a las 21:19) y no llegó a dar su veredicto. **Por la regla del proyecto, no se mergea
+hasta que lo dé.** Alcanzó a leer todo el diff y marcó dos casos; Claude confirmó y corrigió los dos, y uno más que Astra estaba probando:
+- El detalle del mes mostraba cero cuando faltaba la fuente. Ahora dice "Sin datos este mes" y aclara cuánto da el cálculo.
+- La tabla Ventas y su Excel mostraban la clave interna de las ventas de mostrador. Ahora va vacío.
+- Si había ventas pero ninguna con neto, "Neto de ventas" daba cero. Ahora dice "Sin dato".
+- Además, `?mes=` en blanco abre el último mes. En total, 197 pruebas OK.

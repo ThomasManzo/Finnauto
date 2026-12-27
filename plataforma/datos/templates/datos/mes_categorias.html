@@ -1,0 +1,33 @@
+{% if c.empezo_despues %}<p class="rojo">Este mes está incompleto: los datos empiezan el {{ c.empezo_despues|date:'d/m/Y' }}.</p>{% endif %}
+<div class="tarjetas de-a-cuatro">{% for t in c.tarjetas %}<article class="tarjeta"><h2 class="nombre">{{ t.titulo }}</h2>{% include 'datos/importe.html' with i=t.importe clase='valor' %}<small>{{ t.nota }}</small></article>{% endfor %}</div>
+{% for b in c.bloques %}<section class="caja"><h2>{{ b.titulo }}</h2>
+<div class="recuadro" tabindex="0" aria-label="{{ b.titulo }}"><table class="meses">
+  <thead><tr><th>Categoría</th>{% for x in c.meses %}<th class="num{% if x.elegido %} elegido{% endif %}">{{ x.nombre }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for f in b.filas %}<tr><th scope="row">{{ f.nombre }}</th>{% for v in f.valores %}<td class="num{% if v.elegido %} elegido{% endif %}">{{ v.texto }}</td>{% endfor %}</tr>{% endfor %}
+  <tr class="termino"><th scope="row">{{ b.total.nombre }}</th>{% for v in b.total.valores %}<td class="num{% if v.elegido %} elegido{% endif %}">{{ v.texto }}</td>{% endfor %}</tr></tbody>
+</table></div></section>{% endfor %}
+<section class="caja"><h2>¿Eso explica los saldos?</h2>
+<div class="recuadro" tabindex="0" aria-label="Saldos del mes"><table class="meses">
+  <thead><tr><th><span class="saltar">Concepto</span></th>{% for x in c.meses %}<th class="num{% if x.elegido %} elegido{% endif %}">{{ x.nombre }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for f in c.saldo %}<tr class="{{ f.clase }}"><th scope="row">{{ f.nombre }}</th>{% for v in f.valores %}<td class="num{% if v.elegido %} elegido{% endif %}">{{ v.texto }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table></div>
+{% if c.no_cierran %}<p class="rojo" style="margin-top:14px">Este mes no cierra con sus movimientos:</p><ul class="supone">{% for x in c.no_cierran %}<li>{{ x.nombre }}: <strong class="plata">{{ x.texto }}</strong>{% if x.caja %}. Lo contado en el cierre no coincide con lo cargado{% else %}. Puede faltar un movimiento o un día del extracto, o haber uno repetido{% endif %}.</li>{% endfor %}</ul>
+{% elif c.total_no_cierra %}<p class="rojo" style="margin-top:14px">Cada cuenta cierra por su lado, pero el total no: hay movimientos que no son de ninguna de estas cuentas.</p>
+{% elif c.cierra %}<p style="margin-top:14px">Este mes cierra: los movimientos explican los saldos de todas las cuentas.</p>
+{% elif c.cierran_bancos %}<p style="margin-top:14px">Los movimientos explican los saldos de los bancos. Las cajas de este mes no se pueden controlar.</p>{% endif %}
+{% if c.pases %}<p style="margin-top:14px">Los pases entre cuentas propias de este mes no suman cero: puede faltar una de las dos puntas, o haber caído en otro mes.</p>{% endif %}
+{% if c.sin_cuenta %}<p class="rojo" style="margin-top:14px">Hay movimientos de cuentas que no se pueden controlar: {{ c.sin_cuenta|join:', ' }}.</p>{% endif %}
+{% if c.calculados %}<small>Sin cierre contado este mes: {{ c.calculados|join:', ' }}. Su saldo sale del último cierre más lo que se cargó, así que no sirve para controlar.</small>{% endif %}
+{% if c.cortos %}<p class="rojo" style="margin-top:14px">Este mes puede estar incompleto. Lo último que hay es: {% for nombre, dia in c.cortos %}{{ nombre }}, {{ dia|date:'d/m' }}{% if not forloop.last %}; {% endif %}{% endfor %}. Si esas cuentas se movieron después, falta en estos números.</p>{% endif %}
+{% if c.sin_saldo %}<small>Sin saldo para comparar este mes: {{ c.sin_saldo|join:', ' }}. Por eso el total queda sin dato.</small>{% endif %}
+{% if c.hasta %}<small>El mes todavía no está completo. Último saldo de cada banco: {% for nombre, dia in c.hasta %}{{ nombre }}, {{ dia|date:'d/m' }}{% if not forloop.last %}; {% endif %}{% endfor %}.</small>{% endif %}</section>
+<section class="caja"><h2>Los movimientos más grandes de cada categoría</h2>
+{% for d in c.detalle %}<details class="serie"><summary>{{ d.nombre }}: <span class="plata">{{ d.total }}</span> en {{ d.cantidad }} movimiento{{ d.cantidad|pluralize }}</summary>
+<div class="recuadro"><table class="corta"><thead><tr><th>Día</th><th>Qué</th><th class="num">Importe</th></tr></thead><tbody>{% for v in d.filas %}<tr><td class="fecha">{{ v.fecha|date:'d/m' }}</td><td>{{ v.concepto|default:'Sin detalle' }}<small>{{ v.cuenta }}</small></td><td class="num">{{ v.texto }}</td></tr>{% endfor %}</tbody></table></div>
+{% if d.hay_mas and interno %}<div>{% for e in d.enlaces %}<form class="enlinea" method="post" action="{% url 'nueva_busqueda' cliente.codigo %}">{% csrf_token %}<input type="hidden" name="tabla" value="{{ e.tabla }}"><input type="hidden" name="texto" value="{{ e.texto }}"><input type="hidden" name="desde" value="{{ e.desde }}"><input type="hidden" name="hasta" value="{{ e.hasta }}"><button>{{ e.nombre }}</button></form> {% endfor %}</div>{% endif %}</details>{% endfor %}</section>
+<section class="caja"><h2>Cómo se arma</h2><ul class="supone">
+<li>Suma los movimientos de bancos y cajas, con la categoría que ya traen.</li>
+<li>Una corrección resta de su propia categoría. Préstamos, cheques y «Otros» muestran por separado lo que entró y lo que salió.</li>
+<li>Los pases entre cuentas propias no son ingresos ni gastos. Solo se muestran si en el mes no suman cero.</li>
+<li>El descuento de cheques cuenta como entrada: es plata de ventas, cobrada antes de tiempo.</li>
+</ul></section>

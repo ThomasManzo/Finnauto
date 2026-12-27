@@ -14,9 +14,9 @@ from django.utils.dateparse import parse_datetime
 from openpyxl import load_workbook
 
 from datos import models as m
-from datos.cargas import seleccionar
+from datos.cargas import ARCHIVO_PROVEEDORES, BANCOS, DE_TANGO, PLANILLA, es_completa, partir_tango, seleccionar
 from datos.integridad import ArchivoMemoria, fecha, pendientes, publicar, serializar
-from datos.adaptadores import csv_ecommerce as csv, cargas_excel as excel
+from datos.adaptadores import csv_ecommerce as csv, bancos_excel as bancos, cargas_excel as excel, planilla_excel as planilla, proveedores_json as proveedores, tango_excel as tango
 
 MODELOS = {c._meta.model_name: c for c in (
     m.Venta, m.Movimiento, m.SaldoDiario, m.Liberacion, m.PublicidadDiaria,
@@ -42,7 +42,7 @@ def bytes_original(original):
 
 def fuente(dato):
     if isinstance(dato, m.Carga):
-        return dato.solapa
+        return f"{dato.solapa} {dato.datos['empresa']}" if dato.solapa in DE_TANGO else dato.solapa
     if isinstance(dato, m.Cotizacion):
         return dato.origen
     if isinstance(dato, m.FlexMensual):
@@ -59,9 +59,8 @@ def fuente_corrida(c):
 def datos(cliente, bajas=False):
     resultado = []
     productos = defaultdict(list)
-    for item in m.VentaItem.todos.filter(cliente=cliente).order_by('posicion').values(
-            'venta_id', 'posicion', 'sku', 'titulo', 'unidades', 'precio_unitario', 'moneda'):
-        productos[item.pop('venta_id')].append(item)
+    for item in m.VentaItem.todos.filter(cliente=cliente).order_by('posicion').values('venta_id', *m.VentaItem.CAMPOS):
+        productos[item.pop('venta_id')].append(m.VentaItem.comparable(item))
     for modelo in MODELOS.values():
         consulta = modelo.todos if bajas else modelo.objects
         consulta = consulta.filter(cliente=cliente)
@@ -104,7 +103,7 @@ def cubre(corrida, dato):
     p = corrida.parametros
     if p.get('rango'):
         return dato.base_identidad in excel.claves_rango(p['rango'])
-    if corrida.original.fuente == 'cargas.xlsx':
+    if es_completa(corrida.original.fuente):
         return True
     desde, hasta = p.get('desde'), p.get('hasta')
     if not desde:
@@ -121,8 +120,21 @@ def repetir(cliente, corrida, contenido_bytes):
     filas = []
     token = pendientes.set(filas)
     libro = None
+    completa = es_completa(corrida.original.fuente)
     try:
-        if corrida.original.fuente == 'cargas.xlsx':
+        if partir_tango(corrida.original.fuente)[0]:
+            totales, errores = tango.leer_lista(cliente, corrida.fuente, contenido_bytes)
+            _, existentes = seleccionar(cliente, corrida.fuente)
+        elif corrida.original.fuente == PLANILLA:
+            totales, errores = planilla.leer_recorte(cliente, corrida.fuente, contenido_bytes)
+            _, existentes = seleccionar(cliente, corrida.fuente)
+        elif corrida.original.fuente == ARCHIVO_PROVEEDORES:
+            totales, errores = proveedores.leer_lista(cliente, corrida.fuente, contenido_bytes)
+            _, existentes = seleccionar(cliente, corrida.fuente)
+        elif corrida.fuente in BANCOS:
+            totales, errores = bancos.leer_lista(cliente, corrida.fuente, contenido_bytes)
+            _, existentes = seleccionar(cliente, corrida.fuente)
+        elif completa:
             libro = load_workbook(BytesIO(contenido_bytes), read_only=True, data_only=True)
             rango = corrida.parametros.get('rango')
             if rango:
@@ -140,7 +152,7 @@ def repetir(cliente, corrida, contenido_bytes):
                 'origen' if modelo is m.Cotizacion else 'fuente': corrida.fuente})
         if totales['rechazadas'] or errores:
             raise ValueError('No se pudo repetir una unidad aprobada.')
-        publicar(nueva, filas, existentes, excel=libro is not None,
+        publicar(nueva, filas, existentes, excel=completa,
                  confirmar=corrida.parametros.get('confirmar_bajas', False), omitir_freno=True)
     finally:
         pendientes.reset(token)
@@ -225,6 +237,10 @@ def verificar(cliente, completo=False, anunciar=None):
     for nombre, sano in sorted(fuentes_originales.items()):
         lineas.append(f'Originales / {nombre}: ' + ('coinciden.' if sano else 'hay diferencias.'))
     lineas.append('Originales: ' + ('coinciden.' if sanos else 'hay diferencias.'))
+    # De qué día es cada foto lo dice el nombre del archivo, no su contenido: se compara con el sello puesto al guardarla.
+    corridas_mal = [c for c in corridas if 'sello' in c.parametros and c.parametros['sello'] != tango.sello(c)]
+    for c in corridas_mal:
+        lineas.append(f'Fecha de la foto / {c.fuente} (corrida {c.pk}): no coincide.')
     actuales = datos(cliente, bajas=True)
     errores = revisar_historial(cliente, actuales)
     lineas.append('Historial: ' + ('hay diferencias.' if errores else 'coincide.'))
@@ -240,7 +256,7 @@ def verificar(cliente, completo=False, anunciar=None):
         for pk in ids[:max(0, 8 - ejemplos[origen])]:
             ejemplos[origen] += 1
             lineas.append(f'  {tipo} #{pk}: historial no coincide.')
-    mal = bool(errores) or not sanos or not corridas
+    mal = bool(errores) or not sanos or not corridas or bool(corridas_mal)
     if not corridas:
         lineas.append('Sin unidades de negocio: no se pudo comprobar.')
     reconstruidos = []
@@ -294,7 +310,7 @@ def verificar(cliente, completo=False, anunciar=None):
         faltantes = [d for cola in por_firma.values() for d in cola]
         posteriores_mal = False
         # También en el completo: es la única forma de ver que falta una fila vieja, sin original.
-        if cargas[-1].original.fuente != 'cargas.xlsx':
+        if not es_completa(cargas[-1].original.fuente):
             ultima = cargas[-1]
             hasta = ultima.parametros.get('hasta')
             if hasta:

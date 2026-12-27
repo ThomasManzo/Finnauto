@@ -1,5 +1,5 @@
 # 163 — Plataforma: cruce entre el banco y Tango
-Estado: en curso
+Estado: hecha, falta la revisión de Astra
 
 ## Contexto
 El cruce ya corre todos los miércoles (`lector/cruce.py`, tareas 40, 45-47 y 49) y sale por mail. La plataforma tiene los bancos, pero no lo que Tango
@@ -29,3 +29,20 @@ de la base en lugar de los Excel.
 ## Pruebas
 Tramo que avanza, renglón repetido, cliente sin perfil o sin tesorería, permisos, atraso de 7 días, control que no da, cuentas que comparten código.
 Con datos reales, en una copia: el mismo resultado que `lector/cruce_semanal.py`, renglón por renglón, en varias fechas.
+
+## Qué hice
+La programó Claude, porque Codex no tenía cupo.
+- `Tango_tesoreria` (`cargas.py`, `tango_excel.py`): identificada por empresa, número interno, renglón y cuenta. Da de baja solo dentro del tramo que trae el archivo. Se frena si desaparecen más de 15 renglones y 2%.
+- `cruce.py` (nuevo) pasa los datos de la base a `armar_informe` de `lector/cruce.py`, que se abre por su ruta y no se cambió. `cruce.html`, la dirección `/c/<cliente>/cruce/`, el menú y el aviso en Inicio.
+- El importe «Falta en Tango» suma entradas y salidas sin signo: dos olvidos no se compensan. Es lo mismo que hace el mail semanal.
+- Hasta qué día se conoce cada cuenta sale del último movimiento o del último saldo leído: una cuenta quieta no está atrasada.
+- Con datos reales, en una copia: seis meses iguales al cruce actual renglón por renglón (pares, criterios, pistas, lo que falta y los totales por cuenta), y cinco fechas iguales a `cruce_semanal.py`. Seis archivos seguidos del
+  detalle de Tesorería: el que traía renglones repetidos se frenó solo y en los demás «Todo coincide». Las otras pantallas dan igual que en la 162, salvo el renglón nuevo del menú y el aviso.
+- Batería completa, con 16 pruebas propias.
+
+### Límites
+- Los días atrasados y los meses se miran con lo que hay hoy en la base: no reconstruye qué se sabía en una fecha pasada.
+- Solo ofrece meses que la tesorería trae enteros desde el día 1.
+- Los originales de Tesorería suman unos 190 MB por año por cliente en el respaldo.
+
+## Revisión

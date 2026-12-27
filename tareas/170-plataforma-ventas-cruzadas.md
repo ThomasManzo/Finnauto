@@ -25,3 +25,11 @@ después la IA solo tendrá que traducir la pregunta a ese pedido.
   en todas las combinaciones de producto, provincia, canal y mes, en pesos y en unidades.
 - «Sin provincia» en Mercado Libre son las ventas con entrega a acordar con el comprador.
 - 878 pruebas.
+
+## Segunda vuelta de Astra
+Corregida en la rama de la 171, que reescribe la misma pantalla. Se suben juntas.
+- El centavo del redondeo va a los productos que más perdieron, nunca a uno que vale cero. Sin precios, el paquete se reparte por unidades.
+- El cruce sigue sin centavos, y ahora avisa que la suma de lo que se ve puede diferir en algún peso. Los totales se calculan con centavos.
+- Cambiar de mes ya no saca el filtro: dice que no hubo ventas con esos filtros.
+- Una venta con fecha anterior al 2000 ya no rompe la pantalla.
+- Con filtros dice «Con el mismo criterio que El mes». Los avisos de datos incompletos salen aunque no haya ventas. Dos productos con el mismo nombre llevan su código.

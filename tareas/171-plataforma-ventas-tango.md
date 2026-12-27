@@ -30,3 +30,22 @@ Cambia `ingestas/tango_live.py`, el perfil del cliente y el total de bajadas del
   de Tango (por renglón), por vendedor, cliente y mes.
 - Falta: probar con artículo y provincia reales, y con la segunda empresa. Recién se puede cuando exista la consulta.
 - 888 pruebas.
+
+## Segunda vuelta de Astra
+- **Códigos repetidos entre empresas:** el mismo código con el mismo nombre es el mismo vendedor, cliente o producto. Con otro nombre van por separado.
+  Si las dos empresas lo escriben distinto también quedan separados: es preferible a sumar a dos personas en una.
+- **Renglón negativo en una factura:** es un descuento y resta. El signo se mira en el comprobante entero, también en el control de la base.
+- **Filtro de empresa:** se mantiene al cambiar de mes, aunque ese mes haya vendido una sola.
+- **Factura corregida con muchos renglones iguales:** cada renglón se corresponde con el anterior; ya no da de baja y de alta la factura entera.
+- **Al frenar por bajas**, el mensaje dice cuántas filas posteriores al archivo se irían si se confirma.
+- **«Hasta el»:** si las empresas llegan a días distintos, se dice el de cada una.
+- **Mes con solo notas de débito:** dice cuánto suman.
+- **Cliente que vende online y factura por Tango:** elige entre las dos vistas. No se suman, porque sería contar dos veces la misma venta.
+- Avisa cuánto se vendió sin cantidad cargada. La tarjeta aclara «sin IVA ni percepciones».
+- Con los datos reales de ensayo no cambió ningún importe de las dos vistas; solo se agregan códigos a los nombres repetidos.
+
+## Tercera vuelta de Astra
+- El reparto al centavo es uno solo y también se usa en «El mes» para lo que se cae de un paquete: un producto gratis ya no puede quedar en menos un centavo.
+- Un código que justo coincide con la marca de otro no se mezcla.
+- Una factura que vuelve con otra fecha se corrige aunque el archivo empiece después de la fecha vieja: no quedan las dos versiones.
+- Ventas online anteriores al 2000 (mal cargadas) no tapan la vista de Tango.

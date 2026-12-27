@@ -3,6 +3,9 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
+
+from .conectores import ARCHIVOS
 
 
 class Moneda(models.TextChoices):
@@ -320,7 +323,15 @@ class VentaItem(DatoCliente):
     unidades = models.PositiveIntegerField()
     precio_unitario = dinero()
     moneda = models.CharField(max_length=3, choices=Moneda.choices)
+    # Mercado Libre puede cancelar un producto de un paquete y no los otros. Vacío: el mismo estado de la venta.
+    estado = models.TextField(blank=True, default="")
     vinculos_cliente = ("venta",)
+    CAMPOS = ("posicion", "sku", "titulo", "unidades", "precio_unitario", "moneda", "estado")
+
+    @staticmethod
+    def comparable(fila):
+        """Sin estado propio no se nombra: así el historial anterior a esta columna se sigue leyendo igual."""
+        return {campo: valor for campo, valor in fila.items() if campo != "estado" or valor}
 
     class Meta:
         constraints = [models.UniqueConstraint(
@@ -353,6 +364,12 @@ class ParametroCliente(DatoCliente):
         constraints = [models.UniqueConstraint(
             fields=("cliente", "nombre"), name="parametro_cliente_nombre",
         )]
+
+    def save(self, *args, **kwargs):
+        from .cuentas import CORTE, leer_corte  # Esa regla usa los modelos.
+        if self.nombre == CORTE and leer_corte(self.valor) is None:
+            raise ValidationError('La fecha de corte tiene que ser un día posible, que no sea futuro.')
+        super().save(*args, **kwargs)
 
 
 class FlexMensual(Importado):
@@ -457,7 +474,7 @@ class Secreto(models.Model):
 
 
 class Bajada(DatoCliente):
-    fuente = models.CharField(max_length=20, choices=[(f, f) for f in ('dolar', 'dolar_tipos', 'galicia')])
+    fuente = models.CharField(max_length=30, choices=[(f, f) for f in ARCHIVOS])
     activa = models.BooleanField(default=False)
     ultimo_intento = models.DateTimeField(null=True)
     ultimo_exito = models.DateTimeField(null=True)
@@ -467,3 +484,55 @@ class Bajada(DatoCliente):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=('cliente', 'fuente'), name='bajada_cliente_fuente')]
+
+
+class LlaveEnvio(DatoCliente):
+    """La llave con la que una computadora manda archivos. Se guarda su huella: la llave queda solo en esa computadora."""
+    nombre = models.CharField(max_length=60)
+    huella = models.CharField(max_length=64, unique=True)
+    tipos = models.JSONField(default=list)
+    activa = models.BooleanField(default=True)
+    creada = models.DateTimeField(default=timezone.now)
+    contactos = models.JSONField(default=dict)  # Cuándo llamó por última vez para cada tipo, aunque fuera para decir que no hay nada nuevo.
+    con_problemas = models.JSONField(default=list)  # Los tipos cuyo último paquete no entró bien.
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('cliente', 'nombre'), name='llave_envio_nombre')]
+
+    def __str__(self):
+        return f'Llave de {self.nombre}'
+
+
+class Aviso(models.Model):
+    """Un problema abierto y cuándo se avisó. Sin cliente, es del servidor."""
+    cliente = models.ForeignKey(Cliente, null=True, on_delete=models.CASCADE)
+    clave = models.CharField(max_length=60)
+    texto = models.TextField()
+    desde = models.DateTimeField()
+    avisado_en = models.DateTimeField(null=True)
+    cerrado_en = models.DateTimeField(null=True)
+    # Quiénes ya tienen este aviso, o el de que se arregló. Si a uno no le llegó, se le insiste solo a ese.
+    recibieron = models.JSONField(default=list)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('cliente', 'clave'),
+                       nulls_distinct=False, name='aviso_cliente_clave')]
+
+
+class Guardado(DatoCliente):
+    """Un archivo que la próxima bajada necesita. Se puede volver a pedir, salvo la publicidad vieja."""
+    fuente = models.CharField(max_length=30)
+    nombre = models.CharField(max_length=80)
+    sha256 = models.CharField(max_length=64)
+    contenido = models.BinaryField()
+    actualizado = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('cliente', 'fuente', 'nombre'), name='guardado_clave')]
+
+
+class Titulares(models.Model):
+    """Los últimos títulos de un canal de noticias. Es público y no pertenece a ningún cliente."""
+    canal = models.CharField(max_length=40, unique=True)
+    titulares = models.JSONField(default=list)
+    intentado = models.DateTimeField(null=True)

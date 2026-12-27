@@ -1,22 +1,16 @@
 {% extends "datos/base.html" %}
-{% block titulo %}Estado de las bajadas{% endblock %}
-{% block sesion %}
-<form method="post" action="{% url 'logout' %}">
-  {% csrf_token %}
-  <button type="submit">Cerrar sesión</button>
-</form>
-{% endblock %}
+{% block titulo %}Conexiones{% endblock %}
 {% block contenido %}
 <header>
-  <h1>Estado de las bajadas</h1>
+  <h1>Conexiones</h1>
   <p class="resumen">{{ panel|length }} cliente{{ panel|length|pluralize }} · {{ total_fuentes }} fuente{{ total_fuentes|pluralize }} · {{ verdes }} bien, {{ amarillos }} para mirar, {{ rojos }} sin bajar</p>
-  <p class="zona">Hora de Buenos Aires</p>
+  <p class="resumen">De dónde vienen los datos y hasta cuándo llegan. Hora de Buenos Aires.</p>
 </header>
 {% for bloque in panel %}
-<section aria-labelledby="cliente-{{ bloque.cliente.id }}">
+<section class="caja" aria-labelledby="cliente-{{ bloque.cliente.id }}">
   <h2 id="cliente-{{ bloque.cliente.id }}">{{ bloque.cliente.nombre }}</h2>
   {% if bloque.fuentes %}
-  <table role="table" aria-labelledby="cliente-{{ bloque.cliente.id }}">
+  <table class="fichas" role="table" aria-labelledby="cliente-{{ bloque.cliente.id }}">
     <thead role="rowgroup">
       <tr role="row">
         <th role="columnheader" scope="col">Fuente</th>
@@ -32,7 +26,7 @@
       {% for fuente in bloque.fuentes %}
       <tr role="row">
         <th role="rowheader" scope="row">{{ fuente.nombre }}</th>
-        <td role="cell" class="color {{ fuente.color }}"><span aria-hidden="true">●</span> {{ fuente.color }}</td>
+        <td role="cell" class="color"><span class="punto {{ fuente.color }}"><span aria-hidden="true">●</span> {{ fuente.color }}</span></td>
         <td role="cell" class="por-que">{{ fuente.motivo }}</td>
         <td role="cell">
           <span class="et-movil" aria-hidden="true">Última bajada</span>
@@ -72,15 +66,15 @@
   <p>Todavía no hay fuentes registradas.</p>
   {% endif %}
 {% if bloque.manuales %}
-  <h3>Cargas a mano</h3>
-  <table>
+  <h3 style="margin-top:22px">Cargas a mano</h3>
+  <div class="recuadro" tabindex="0" aria-label="Cargas a mano"><table>
     <thead><tr><th>Solapa</th><th>Última lectura buena</th><th>Último intento</th><th>Motivo si falló</th></tr></thead>
     <tbody>{% for carga in bloque.manuales %}
       <tr><th scope="row">{{ carga.nombre }}</th>
         <td>{{ carga.buena.fin|date:"d/m/Y H:i"|default:"Sin lectura buena" }}</td>
         <td>{{ carga.ultima.get_estado_display }}</td><td>{{ carga.ultima.mensaje }}</td></tr>
     {% endfor %}</tbody>
-  </table>
+  </table></div>
   {% endif %}
 </section>
 {% empty %}

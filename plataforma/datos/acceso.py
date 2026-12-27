@@ -16,13 +16,21 @@ REGLAS = {
 REGLAS.update({m.Membresia: {'ver': {'dueno'}, 'guardar': set()},
                m.Cuenta: {'ver': {'dueno', 'operativo'}, 'guardar': {'dueno'}},
                m.ParametroCliente: {'ver': {'dueno', 'operativo'}, 'guardar': {'dueno'}}})
-SOLO_CONSOLA = {m.Bajada, m.Original, m.Secreto, m.RegistroAcceso}
+# Qué pantallas ve cada persona de un cliente. Tablas, Historial y Buscar son del equipo de finauto.
+PANTALLAS = {'dueno': {'inicio', 'caja', 'cuentas', 'cruce', 'stock', 'mes', 'ventas'}, 'operativo': {'cuentas', 'cruce', 'stock'}}
+# Titulares no es de ningún cliente: son noticias públicas.
+SOLO_CONSOLA = {m.Aviso, m.Bajada, m.Guardado, m.LlaveEnvio, m.Original, m.Secreto, m.RegistroAcceso, m.Titulares}
 EDITABLES = tuple(modelo for modelo, reglas in REGLAS.items() if reglas['guardar'])
 CONSULTABLES = tuple(REGLAS)
 
 
 def para_usuario(usuario, request=None):
     return DatosDelUsuario(usuario, request)
+
+
+def es_del_equipo(usuario):
+    """Alguien de finauto: ve a todos los clientes o entra a la administración. Su contraseña nunca se cambia con un link."""
+    return usuario.is_staff or usuario.is_superuser or para_usuario(usuario).es_interno()
 
 
 class DatosDelUsuario:
@@ -38,6 +46,26 @@ class DatosDelUsuario:
             Q(user=self.usuario) | Q(group__user=self.usuario),
             content_type__app_label='datos', content_type__model='cliente', codename=nombre,
         ).exists()
+
+    def es_interno(self):
+        return self._habilitado() and self._permiso('ver_todos_los_clientes')
+
+    def pantallas(self):
+        """Los clientes activos que puede ver esta persona, con las pantallas que le tocan en cada uno."""
+        if self.es_interno():
+            return [(c, PANTALLAS['dueno']) for c in m.Cliente.objects.filter(activo=True).order_by('nombre', 'pk')]
+        if not self._habilitado():
+            return []
+        return [(x.cliente, PANTALLAS[x.rol]) for x in m.Membresia.objects.filter(usuario=self.usuario, cliente__activo=True)
+                .select_related('cliente').order_by('cliente__nombre', 'cliente_id')]
+
+    def cliente_en_pantalla(self, codigo, pantalla):
+        from django.http import Http404
+        for cliente, permitidas in self.pantallas():
+            if cliente.codigo == codigo and pantalla in permitidas:
+                return cliente
+        self._registrar('consulta_rechazada', m.Cliente, independiente=True, detalle={'pantalla': pantalla})
+        raise Http404
 
     def _clientes(self, modelo, accion):
         if modelo not in REGLAS or not self._habilitado():
@@ -75,6 +103,18 @@ class DatosDelUsuario:
                 cantidad = sum((fila['id'] if modelo is m.Cliente else fila['cliente_id']) == cid for fila in filas)
                 self._registrar('consulta', modelo, cliente_id=cid, filas=cantidad)
         return filas
+
+    def consulta_interna(self, modelo, codigo, *, incluir_bajas=False):
+        # Devolvemos la consulta sin leer filas: la base puede contar y paginar.
+        from django.http import Http404
+        cliente = m.Cliente.objects.filter(codigo=codigo, activo=True).first()
+        if (modelo not in REGLAS or not self._habilitado()
+                or not self._permiso('ver_todos_los_clientes') or cliente is None):
+            self._registrar('consulta_rechazada', modelo, independiente=True)
+            raise Http404
+        gestor = modelo.todos if incluir_bajas and hasattr(modelo, 'todos') else modelo.objects
+        campo = 'pk' if modelo is m.Cliente else 'cliente_id'
+        return gestor.filter(**{campo: cliente.pk})
 
     def guardar(self, dato):
         modelo = type(dato)

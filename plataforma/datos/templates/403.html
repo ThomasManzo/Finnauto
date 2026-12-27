@@ -1,0 +1,5 @@
+{% extends "datos/base.html" %}
+{% block titulo %}Sin acceso{% endblock %}
+{% block ingreso %}<section class="caja entrar"><h1>No tenés acceso</h1>
+<p>Tu usuario no puede ver esta página.</p>
+<p><a href="{% url 'portada' %}">Ir al inicio</a></p></section>{% endblock %}

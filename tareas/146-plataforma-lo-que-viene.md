@@ -1,5 +1,5 @@
 # 146 — Plataforma: «Caja», lo que viene
-Estado: en curso (Claude; Codex y Astra sin cupo hasta el 26/12/2026)
+Estado: hecha en la rama; falta la revisión de Astra (sin cupo hasta el 26/12/2026) y el OK de Thomas
 
 ## Contexto
 El diseño que eligió Thomas tiene una pantalla de caja hacia adelante con casos «¿Y si…?». Esta es la primera versión: **solo lo que ya tiene fecha e
@@ -25,5 +25,18 @@ Empieza en el saldo de Inicio y las semanas encadenan; lo que entra más lo post
 socios; gastos fijos con y sin deuda cargada, vencidos y futuros; cada caso solo y todos juntos; sin saldo; otro cliente; permisos; sin JavaScript.
 
 ## Qué hice
+La programó Claude, porque Codex no tenía cupo.
+- `caja_futura.py`: junta liberaciones, deudas, contenedores y gastos fijos en una sola lista de cobros y pagos; `proyectar` la ordena por día y aplica los casos.
+- `inicio.py`: `linea` acepta los valores de otra línea, para que las dos compartan la escala. No cambia ningún número.
+- Un gasto fijo que no se reconoce entre las deudas del mes se resta igual: ante la duda, resta de más. Se compara por proveedor o concepto.
+- Un caso solo se ofrece si cambia algo. Ej.: «el dólar sube» no aparece si lo único en dólares lo pagan los socios.
+- En el teléfono cada semana es una ficha, para que no quede ningún importe cortado.
+- Comprobado con datos reales en una copia descartable, contra una cuenta aparte hecha desde los archivos y la planilla: entra, sale, queda y el día más justo
+  dan igual al centavo. Lo que entra es igual a «Por liberar».
+- Batería completa: 294 pruebas bien.
+
+### Para más adelante
+- Estimar ventas y gastos que todavía no pasaron, sin sumarlos a lo esperado (tomar el mayor), y medir cuánto se acertó.
+- El día 10 es igual para todos los clientes; cuando entre otro, pasarlo a un dato de cada cliente.
 
 ## Revisión

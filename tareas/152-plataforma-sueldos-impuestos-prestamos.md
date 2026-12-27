@@ -1,5 +1,5 @@
 # 152 — Plataforma: sueldos, impuestos y préstamos en «Lo que viene»
-Estado: en curso
+Estado: programada, espera la revisión de Astra (Codex y Astra sin cupo hasta el 26/12/2026)
 
 ## Contexto
 Con la 151, «Lo que viene» de un cliente con Tango resta proveedores y cheques, pero no sueldos, impuestos ni cuotas de préstamos: la caja se ve mejor de lo que es.
@@ -30,5 +30,19 @@ no restar dos veces un impuesto; cada «¿Y si…?»; listas viejas o que faltan
 Comisiones, gastos bancarios y honorarios; el capital total de cada préstamo; refinanciaciones; cambiar los lectores actuales.
 
 ## Qué hice
+La programó Claude, porque Codex no tenía cupo.
+- `compromisos.py`: las cuotas y los impuestos con fecha, y la estimación de sueldos e impuestos de todos los meses. `caja_futura.py` los suma a los demás.
+- `importar_bancos` lee también `para_pegar_deuda` y `para_pegar_impuestos`: dos listas más, con la misma lectura, los mismos frenos y la misma verificación. Sin tablas ni migraciones.
+- Frenan si faltan más de 15 filas y 40%. Las dos primeras
+  de cada una no entraron, porque a ese formato le faltaba una columna.
+- La regla de la estimación se probó parada en 13 días de septiembre a noviembre contra lo que salió en los 30 días siguientes. Por eso la pantalla muestra el mes más bajo y el más alto.
+- Comprobado con datos reales en una copia descartable: cuotas e impuestos iguales, al centavo, a una cuenta aparte sobre los Excel, y los totales iguales a los del lector actual.
+- A un cliente sin estas listas no le cambia nada: diez pantallas iguales a las de la 151.
+- De paso, los gastos fijos salen siempre en el mismo orden (una prueba fallaba según cómo los devolvía la base).
+- Batería completa bien, con 12 pruebas nuevas.
+
+### Para más adelante
+- Comisiones, honorarios y gastos bancarios. Avisar cuando un vencimiento figura impago y el banco ya lo debitó.
+- Las listas de cuotas e impuestos dependen de planillas que manda el cliente: si no las renueva, la pantalla lo avisa pero no lo resuelve.
 
 ## Revisión

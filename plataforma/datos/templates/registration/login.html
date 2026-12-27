@@ -1,11 +1,12 @@
 {% extends "datos/base.html" %}
 {% block titulo %}Ingresar{% endblock %}
-{% block contenido %}
-<h1>Ingresar</h1>
-<form method="post" class="entrar">
+{% block ingreso %}
+<section class="caja entrar"><h1>Ingresar</h1>
+<form method="post">
   {% csrf_token %}
-  {{ form.as_p }}
+  {{ form.non_field_errors }}
+  {% for campo in form %}<div>{{ campo.label_tag }}{{ campo }}{{ campo.errors }}</div>{% endfor %}
   <input type="hidden" name="next" value="{{ next }}">
   <button type="submit">Entrar</button>
-</form>
+</form></section>
 {% endblock %}

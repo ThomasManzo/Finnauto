@@ -16,6 +16,7 @@ LIMITE_BAJAS_CSV = 5
 PORCENTAJE_BAJAS_CSV = .05
 LIMITE_BAJAS_EXCEL = 3
 PORCENTAJE_BAJAS_EXCEL = .25
+REEMPLAZO_TOTAL = 3  # De acá para arriba, que no quede ni una de las filas anteriores no es normal.
 pendientes = ContextVar('pendientes', default=None)
 
 
@@ -81,6 +82,26 @@ def identidad_variable(dato):
     return hasattr(dato, 'clave') or (isinstance(dato, m.Venta) and dato.fuente == 'Ventas_mostrador')
 
 
+def unico(dato):
+    """La clave la pone la plataforma, pero la fuente dice cuál es cuál: si vuelve con otra fecha, es la misma fila corregida."""
+    from .cargas import TODOS
+    return isinstance(dato, m.Carga) and TODOS[dato.solapa][2]
+
+
+def de_comprobante(dato):
+    """Los renglones de un comprobante no traen número propio, pero se sabe de qué comprobante son: si vuelven distintos, son los mismos corregidos."""
+    from .cargas import VENTAS_TANGO
+    return isinstance(dato, m.Carga) and dato.solapa in VENTAS_TANGO
+
+
+def comprobante(dato):
+    return tuple(dato.datos.get(c) for c in ('empresa', 'tipo', 'comprobante')) if de_comprobante(dato) else None
+
+
+def parecido(dato):
+    return [str(dato.datos.get(c)) for c in ('total', 'bonificado', 'cantidad')], dato.pk or 0
+
+
 def fecha(dato):
     valor = getattr(dato, 'periodo', None) or dato.fecha
     if isinstance(dato, m.Movimiento) and dato.fuente == 'mp_movimientos.csv':
@@ -88,9 +109,11 @@ def fecha(dato):
     return timezone.localdate(valor) if isinstance(valor, datetime) else valor
 
 
-def publicar(corrida, filas, existentes, *, excel=False, confirmar=False, solo_validar=False, omitir_freno=False):
+def publicar(corrida, filas, existentes, *, excel=False, confirmar=False, solo_validar=False, omitir_freno=False, limites=None):
     existentes = list(existentes)
     vigentes = [d for d in existentes if d.baja_en is None]
+    # Un comprobante viene entero: si está en el archivo, lo que había de él se reemplaza aunque antes tuviera otra fecha.
+    en_archivo = {comprobante(modelo(**clave, **valores)) for modelo, clave, valores, _, _ in filas} - {None}
     fechas = [fecha(modelo(**clave, **valores)) for modelo, clave, valores, _, _ in filas]
     fechas = [f for f in fechas if f is not None]
     desde, hasta = (min(fechas), max(fechas)) if fechas else (None, None)
@@ -98,13 +121,12 @@ def publicar(corrida, filas, existentes, *, excel=False, confirmar=False, solo_v
     # La excepción es la que tiene un número único de verdad (una venta, el saldo de un día): si vuelve
     # con otra fecha, es la misma.
     elegibles = [d for d in existentes
-                 if excel or desde is None or not identidad_variable(d) or desde <= fecha(d) <= hasta]
+                 if excel or desde is None or not identidad_variable(d) or unico(d) or desde <= fecha(d) <= hasta or comprobante(d) in en_archivo]
     productos = defaultdict(list)
     ventas = [d.pk for d in elegibles if isinstance(d, m.Venta)]
     if ventas:
-        for item in m.VentaItem.todos.filter(venta_id__in=ventas).order_by('posicion').values(
-                'venta_id', 'posicion', 'sku', 'titulo', 'unidades', 'precio_unitario', 'moneda'):
-            productos[item.pop('venta_id')].append(item)
+        for item in m.VentaItem.todos.filter(venta_id__in=ventas).order_by('posicion').values('venta_id', *m.VentaItem.CAMPOS):
+            productos[item.pop('venta_id')].append(m.VentaItem.comparable(item))
     legacy = {d.id_externo: d for d in existentes if isinstance(d, m.Venta) and not d.base_identidad}
     claves_existentes = {d.id_externo for d in existentes if isinstance(d, m.Venta)}
     grupos = defaultdict(list)
@@ -149,7 +171,18 @@ def publicar(corrida, filas, existentes, *, excel=False, confirmar=False, solo_v
             por_contenido[firma(viejo)].append(viejo)
             por_clave[tuple(getattr(viejo, viejo._meta.get_field(c).attname) for c in campos_clave)] = viejo
         vigentes_grupo = [d for d in anteriores if d.baja_en is None]
-        for dato, clave, valores, items, peso in entradas:
+        corregidos = {}
+        if de_comprobante(dato_grupo):
+            # Primero los que volvieron iguales; los que cambiaron se corresponden de a uno, sin dar de baja y de alta la factura entera.
+            iguales, quedan = {f: list(cola) for f, cola in por_contenido.items()}, []
+            for n, (dato, *_) in enumerate(entradas):
+                if iguales.get(firma(dato)):
+                    iguales[firma(dato)].pop(0)
+                else:
+                    quedan.append(n)
+            libres = sorted((d for cola in iguales.values() for d in cola if d.baja_en is None), key=parecido)
+            corregidos = dict(zip(sorted(quedan, key=lambda n: (parecido(entradas[n][0])[0], n)), libres))
+        for n, (dato, clave, valores, items, peso) in enumerate(entradas):
             variable = identidad_variable(dato)
             cola = por_contenido[firma(dato)]
             while cola and cola[0].pk in usados:
@@ -162,19 +195,21 @@ def publicar(corrida, filas, existentes, *, excel=False, confirmar=False, solo_v
                 anterior = por_clave.get(tuple(getattr(v, "pk", v) for v in clave.values()))
             if anterior is None and variable and base(dato)[1] and len(entradas) == len(vigentes_grupo) == 1:
                 anterior = vigentes_grupo[0]
+            anterior = anterior or corregidos.get(n)
             if anterior:
                 usados.add(anterior.pk)
             elif variable:
                 campo = 'clave' if 'clave' in clave else 'id_externo'
                 clave[campo] = uuid4().hex
             parejas.append((anterior, type(dato), clave, valores, items, peso))
-    cubiertos = [d for d in vigentes if excel or (desde and desde <= fecha(d) <= hasta)]
-    posteriores = [d for d in vigentes if hasta and fecha(d) > hasta and d.pk not in usados] if not excel else []
-    alcance = ([d for d in vigentes if excel or desde is None or fecha(d) >= desde]
+    cubiertos = [d for d in vigentes if excel or desde and (desde <= fecha(d) <= hasta or comprobante(d) in en_archivo)]
+    posteriores = [d for d in vigentes if hasta and fecha(d) > hasta and d.pk not in usados and comprobante(d) not in en_archivo] if not excel else []
+    alcance = ([d for d in vigentes if excel or desde is None or fecha(d) >= desde or comprobante(d) in en_archivo]
                if confirmar else cubiertos)
     bajas = [d for d in alcance if d.pk not in usados]
-    limite = max(LIMITE_BAJAS_EXCEL if excel else LIMITE_BAJAS_CSV,
-                 len(cubiertos) * (PORCENTAJE_BAJAS_EXCEL if excel else PORCENTAJE_BAJAS_CSV))
+    # Cada fuente puede traer su propio tope: en una lista de pendientes, que algo desaparezca es lo normal.
+    minimo, porcentaje = limites or ((LIMITE_BAJAS_EXCEL, PORCENTAJE_BAJAS_EXCEL) if excel else (LIMITE_BAJAS_CSV, PORCENTAJE_BAJAS_CSV))
+    limite = max(minimo, len(cubiertos) * porcentaje)
     corrida.parametros.update(confirmar_bajas=confirmar, desde=str(desde) if desde else None, hasta=str(hasta) if hasta else None)
     motivo = ''
     if vigentes and not confirmar:
@@ -184,10 +219,15 @@ def publicar(corrida, filas, existentes, *, excel=False, confirmar=False, solo_v
             motivo = 'El archivo empieza después del último dato vigente'
         elif len(bajas) > limite:
             motivo = 'Las bajas superan el límite'
+        elif excel and len(bajas) == len(cubiertos) >= REEMPLAZO_TOTAL:
+            # Puede ser la lista de otra empresa, o de otra cosa, con la misma cantidad de filas.
+            motivo = 'Las bajas son todo lo que había'
     if motivo and not omitir_freno:
         # La confirmación debe apuntar al freno real, no a un archivo compañero.
         corrida.parametros['rechazo_por_bajas'] = True
-        raise ValueError(f'{motivo}: {len(bajas) or len(vigentes)} filas; confirmar solo si corresponde.')
+        # Al confirmar se van también las que siguen después de lo último que trae el archivo: hay que saberlo antes.
+        despues = f', más {len(posteriores)} posteriores a lo último del archivo' if posteriores else ''
+        raise ValueError(f'{motivo}: {len(bajas) or len(vigentes)} filas{despues}; confirmar solo si corresponde.')
     if solo_validar:
         return
     totales = Counter()

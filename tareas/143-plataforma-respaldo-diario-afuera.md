@@ -1,5 +1,5 @@
 # 143 — Plataforma: respaldo diario fuera del servidor y permisos de la base
-Estado: en curso (Claude; Codex y Astra sin cupo hasta el 26/12/2026)
+Estado: lista para revisión (la hizo Claude; Codex y Astra sin cupo hasta el 26/12/2026)
 
 ## Contexto
 Va encima de la 142 y usa los respaldos de la 140. La cuenta de almacenamiento la crea Thomas. **Repo público: nada de datos reales ni claves.**
@@ -18,4 +18,9 @@ Contra un almacenamiento de mentira en la misma máquina: subida, archivo que ll
 de la base puede trabajar y no puede lo prohibido.
 
 ## Qué hice
-(pendiente)
+- `datos/afuera.py` (subir, bajar, listar, el de todos los días), acciones `respaldo afuera` y `respaldo traer`, comando `usuario_base`. La tanda lo
+  corre después de las bajadas y antes de los avisos. Sin dependencias nuevas ni migraciones.
+- La firma de los pedidos se comprueba con dos ejemplos publicados por Amazon.
+- Probado: 9 pruebas nuevas contra un almacenamiento de mentira en la misma máquina. El usuario limitado importa datos y hace el respaldo; se le
+  rechazan once operaciones prohibidas.
+- **No probado:** un almacenamiento real. Falta la cuenta.

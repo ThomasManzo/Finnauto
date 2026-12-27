@@ -1,5 +1,5 @@
 # 159 — Plataforma: avisos de la caja, juntos y a tiempo
-Estado: en curso
+Estado: en revisión (falta Astra)
 
 ## Contexto
 En «Caja», cada dato viejo es un renglón rojo: con seis bancos hay cinco renglones antes del primer número. Y lo más importante, qué día falta plata, no aparece en Inicio. Va encima de la 158. **Repo público: pruebas con datos inventados.**
@@ -15,3 +15,11 @@ En «Caja», cada dato viejo es un renglón rojo: con seis bancos hay cinco reng
 
 ## Pruebas
 Cero, uno y varios avisos; caja que alcanza y que no; descubierto sin fecha, lejos, cerca, vencido; planilla sin esa columna; menú con y sin stock.
+
+## Qué hice
+La programó Claude, porque Codex no tenía cupo.
+- `caja_futura.py`: `reunir()` junta los datos y lo usan la pantalla y `peor_dia()`; `datos_a_mirar()` arma los avisos. `inicio.py`: `avisos_caja()`. `planilla_excel.py` y `cargas.py`: la fecha del acuerdo, opcional.
+- Los descubiertos ya importados figuran una vez como actualizados: ganan la columna vacía.
+- Batería completa bien, con 4 pruebas nuevas. Mirado con capturas.
+
+## Revisión

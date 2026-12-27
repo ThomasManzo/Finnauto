@@ -7,21 +7,27 @@ from datos.models import Cliente
 
 
 class Command(BaseCommand):
-    help = 'Compara los cuatro CSV con la base, sin guardar nada ni mostrar importes.'
+    help = 'Compara los CSV de una carpeta con la base, sin guardar nada ni mostrar importes.'
 
     def add_arguments(self, parser):
         parser.add_argument('--cliente', required=True)
         parser.add_argument('--carpeta', required=True)
+        parser.add_argument('--fuente', choices=ARCHIVOS, help='Si falta, compara las que tengan archivos en la carpeta.')
 
-    def handle(self, cliente, carpeta, **opciones):
+    def handle(self, cliente, carpeta, fuente=None, **opciones):
         destino = Cliente.objects.filter(codigo=cliente, activo=True).first()
         if not destino:
             raise CommandError('El cliente no existe o está inactivo.')
         fallo = False
-        for nombres in ARCHIVOS.values():
+        origen = Path(carpeta).expanduser()
+        elegidas = [f for f, nombres in ARCHIVOS.items()
+                    if (f == fuente if fuente else any((origen / n).exists() for n in nombres))]
+        if not elegidas:
+            raise CommandError('En esa carpeta no hay ningún archivo para comparar.')
+        for nombres in (ARCHIVOS[f] for f in elegidas):
             for nombre in nombres:
                 try:
-                    resultado = comparar(destino, nombre, (Path(carpeta).expanduser() / nombre).read_bytes())
+                    resultado = comparar(destino, nombre, (origen / nombre).read_bytes())
                 except (OSError, ValueError, KeyError, UnicodeError, csv.Error):
                     self.stdout.write(f'{nombre}: no se pudo comparar el archivo completo.')
                     fallo = True

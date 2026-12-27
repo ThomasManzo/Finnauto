@@ -19,7 +19,24 @@ Falta la puerta por donde se los mandan, sin tocar los programas que ya andan.
 - Con una copia de los datos reales, mandar todo por la puerta tiene que dar lo mismo que importarlo directo.
 
 ## Qué hice
-- `datos/recepcion.py`, modelo `LlaveEnvio` (migración 0019), comando `llave_envio`, `herramientas/enviar.py` y la guía en `plataforma/LEEME.md`.
+- `datos/recepcion.py`, modelo `LlaveEnvio` (migración 0020), comando `llave_envio`, `herramientas/enviar.py` y la guía en `plataforma/LEEME.md`.
 - La llave se crea en la computadora que manda y no se muestra nunca: a la plataforma se lleva su huella, que no es secreta.
 - Ensayo con una copia real de los dos clientes: todo «repetidas», cero filas nuevas o cambiadas. Segunda vuelta: «sin cambios».
 - Queda para después: armar la configuración de cada computadora con los nombres justos, y programar el envío. Con el OK de Thomas.
+
+**Segunda vuelta, con Astra (26/12).** Ocho puntos corregidos, cada uno con su prueba:
+1. Tope a lo que ocupa cada Excel al abrirlo (200 MB) y a lo que manda un cliente por día (300 MB).
+2. El error ya no devuelve el nombre del cliente.
+3. Apagar la llave corta también lo que estaba llegando.
+4. La memoria del envío se escribe aparte y se cambia de una: no pisa otro archivo si el nombre es un enlace.
+5. Una foto con fecha imposible no tapa la buena.
+6. Volver a un archivo de antes, después de una falla, se manda de nuevo.
+7. Un paquete roto se avisa, y cada tipo por su lado: que ande uno no tapa al que dejó de llegar.
+8. El resultado se anota con el candado tomado, y dos cuentas del aviso del cruce no se pisan.
+
+Además, la llave queda atada a la dirección con la que se creó.
+
+## Tercera vuelta de Astra
+- Apagar una llave corta también lo que se está importando: se controla después de cada archivo.
+- El tope de un Excel se controla por el contenido, no por el nombre del archivo.
+- `enviar.py` recuerda lo enviado por dirección y por cliente.

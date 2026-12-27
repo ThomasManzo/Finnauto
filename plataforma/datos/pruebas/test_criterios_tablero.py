@@ -152,6 +152,27 @@ class CriteriosTableroPrueba(TestCase):
         neto = self.indicador(datos, "tiendanube_neto")
         self.assertEqual((neto["ordenes_informadas"], neto["ordenes_estimadas"]), (1, 2))
 
+    def test_paquete_con_productos_cancelados(self):
+        # El renglón del paquete no dice que se canceló: lo dice cada producto. El precio se reparte por precio × unidades.
+        for clave, bruto, productos in (
+            ("entero", 100, ((1, 40, ""), (2, 30, ""))),
+            ("parte", 90, ((1, 40, "Cancelada"), (2, 30, "Entregada"), (1, 20, "Devuelta"))),
+            ("todo", 50, ((1, 10, "Cancelada"), (1, 40, "Cancelada"))),
+        ):
+            venta = self.venta(Venta.Canal.ML, clave, f"Paquete de {len(productos)} productos", bruto, 10, forma_entrega="correo")
+            for posicion, (unidades, precio, estado) in enumerate(productos, 1):
+                VentaItem.objects.create(cliente=self.cliente, venta=venta, posicion=posicion, unidades=unidades,
+                                         precio_unitario=precio, moneda="ARS", estado=estado)
+        datos = self.resumen()
+        # Del segundo quedan 60 de 120 partes: 45. Del tercero, nada.
+        self.assertEqual(self.valores(datos, "venta_bruta", "venta_sin_canceladas_ni_devueltas", "ml_neto_tablero"),
+                         ["240.00", "145.00", "30.00"])
+        ml = dict(canal="mercadolibre")
+        self.assertEqual(self.indicador(datos, "ventas_cantidad", **ml)["valor"], 2)
+        for estado, cantidad, importe in (("anuladas", 1, "80.00"), ("devueltas", 0, "15.00")):
+            self.assertEqual(self.indicador(datos, "ventas_excluidas_cantidad", estado=estado, **ml)["valor"], cantidad)
+            self.assertEqual(self.indicador(datos, "ventas_excluidas_bruto", estado=estado, **ml)["valor"], importe)
+
     def test_pendientes_de_liberar_segun_fecha_del_saldo_y_de_liquidacion(self):
         cuenta = self.cuenta("Mercado Pago")
         self.saldo(cuenta, "2026-11-29", disponible=30)

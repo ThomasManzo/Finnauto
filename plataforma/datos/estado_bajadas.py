@@ -6,7 +6,11 @@ from datetime import date, datetime, timedelta
 from django.db.models import Max
 from django.utils import timezone
 
-from .models import Corrida, Cotizacion, Liberacion, Movimiento, PublicidadDiaria, SaldoDiario, Venta
+from .bancos import hasta_donde
+from .cargas import PROVEEDORES, partir_tango
+from .compromisos import CUOTAS, DIAS_LISTA, IMPUESTOS, fechas_listas
+from .cuentas import fecha_lista
+from .models import Carga, Corrida, Cotizacion, Liberacion, Movimiento, PublicidadDiaria, SaldoDiario, Venta
 
 HORAS_AMARILLO = 26
 HORAS_ROJO = 50
@@ -24,8 +28,12 @@ FUENTES = {
     "tiendanube": ("Ventas de Tiendanube", "tn_ordenes.csv"),
     "mercadolibre_publicidad": ("Publicidad de Mercado Libre", "ml_publicidad.csv"),
 }
-DIARIAS = {"galicia", "mercadopago", "mercadopago_saldo", "dolar", "dolar_tipos"}
+DIARIAS = {"galicia", "mercadopago", "mercadopago_saldo", "dolar", "dolar_tipos", "tango", "cajas", "planilla"}
 MODELOS_CON_FECHA = (Movimiento, SaldoDiario, Liberacion, Venta, PublicidadDiaria)
+
+
+LISTAS_TANGO = {'Tango_a_cobrar': 'A cobrar', 'Tango_a_pagar': 'A pagar', 'Tango_cheques_terceros': 'Cheques de terceros', 'Tango_cheques_propios': 'Cheques propios',
+                'Tango_tesoreria': 'Tesorería', 'Tango_ventas': 'Ventas'}
 
 
 @dataclass
@@ -64,6 +72,17 @@ class Fuente:
     archivos: list[Archivo]
     color: str
     motivo: str
+    cuentas: tuple = ()  # Cada cuenta con el día al que llega, cuando hay más de una.
+
+    @property
+    def dato_hasta(self):
+        """Hasta qué día se ve en la plataforma. Lo bajado que no se pudo importar todavía no está."""
+        fechas = [a.ultimo_dato for a in self.archivos if a.ultimo_dato]
+        fallidos = [a for a in self.archivos if a.importacion and a.importacion.estado == 'fallo']
+        if self.hasta and not fallidos:
+            return self.hasta
+        viejas = [a.ultimo_dato for a in fallidos if a.ultimo_dato]
+        return min([self.hasta, *viejas]) if self.hasta and viejas else max(fechas, default=None)
 
 
 def dias_habiles(hasta, hoy):
@@ -111,6 +130,11 @@ def semaforo(clave, bajada, hasta, archivos, ahora):
         elif corrida.estado == Corrida.Estado.PARCIAL or corrida.rechazadas:
             amarillos.append(f"Hay que revisar la importación de {archivo.nombre}")
 
+    corregidos = bajada.detalle_control.get("saldos_corregidos") if bajada else None
+    if corregidos:
+        desde = date.fromisoformat(corregidos[0]).strftime("%d/%m/%Y")
+        amarillos.append(f"Mercado Pago cambió el saldo de {len(corregidos)} días que ya teníamos, desde el {desde}; se conserva el guardado")
+
     # En ventas y publicidad puede haber días sin movimientos aunque la bajada funcione.
     if clave in DIARIAS and hasta:
         atraso = dias_habiles(hasta, ahora.date())
@@ -122,6 +146,54 @@ def semaforo(clave, bajada, hasta, archivos, ahora):
     if amarillos:
         return "amarillo", " · ".join(amarillos)
     return "verde", ""
+
+
+def fuentes_bancos(id_cliente, corridas, ahora):
+    """Un renglón por banco, con el día al que llega su extracto, y otro por las cajas."""
+    fuentes = []
+    saldos, movimientos, cajas = (corridas.get((id_cliente, False, n)) for n in ('Banco_saldos', 'Banco_movimientos', 'Caja_movimientos'))
+    if saldos or movimientos:
+        ultimo = lambda solapa: Carga.objects.filter(cliente_id=id_cliente, solapa=solapa).aggregate(f=Max('fecha'))['f']
+        listas = [Archivo('Saldos', saldos, ultimo('Banco_saldos')), Archivo('Movimientos', movimientos, ultimo('Banco_movimientos'))]
+        color, motivo = semaforo('bancos', None, None, listas, ahora)
+        bancos = hasta_donde(id_cliente)
+        viejos = [f'{nombre} llega al {dia:%d/%m/%Y}' for nombre, dia in bancos if dias_habiles(dia, ahora.date()) > DIAS_HABILES_AMARILLO]
+        if viejos:
+            color, motivo = 'amarillo' if color == 'verde' else color, ' · '.join([motivo] * bool(motivo) + viejos)
+        fuentes.append(Fuente('Bancos', None, min((dia for _, dia in bancos), default=None),
+                              [Archivo(f'Saldos de {nombre}', saldos, dia) for nombre, dia in bancos] + listas[1:] if bancos else listas, color, motivo, tuple(bancos) if len(bancos) > 1 else ()))
+    if cajas:
+        hasta = Carga.objects.filter(cliente_id=id_cliente, solapa='Caja_movimientos').aggregate(f=Max('fecha'))['f']
+        listas = [Archivo('Movimientos de las cajas', cajas, hasta)]
+        fuentes.append(Fuente('Cajas', None, hasta, listas, *semaforo('cajas', None, hasta, listas, ahora)))
+    # Los cierres y descubiertos también se pueden cargar a mano: ahí van con las demás cargas.
+    # Manda lo último que entró bien: un intento a mano que falló no esconde la planilla.
+    de = lambda n, **filtros: Corrida.objects.filter(cliente_id=id_cliente, fuente=n, es_control=False, **filtros).order_by('-pk').first()
+    planilla = {}
+    for n in ('Cierres_caja', 'Descubiertos'):
+        buena, traida = de(n, estado='ok'), de(n, parametros__has_key='foto')
+        if traida and (buena is None or 'foto' in buena.parametros):
+            planilla[n] = traida
+    if planilla:
+        buenas = [de(n, estado='ok', parametros__has_key='foto') for n in planilla]
+        hasta = min((date.fromisoformat(c.parametros['foto']) for c in buenas if c), default=None)
+        ultimo = Carga.objects.filter(cliente_id=id_cliente, solapa='Cierres_caja').aggregate(f=Max('fecha'))['f']
+        listas = [Archivo({'Cierres_caja': 'Cierres de caja'}.get(n, n), c, ultimo if n == 'Cierres_caja' else hasta) for n, c in planilla.items()]
+        color, motivo = semaforo('planilla', None, hasta, listas, ahora)
+        avisos = [c.mensaje for c in planilla.values() if c.estado == 'ok' and c.mensaje]
+        if avisos:
+            color, motivo = 'amarillo' if color == 'verde' else color, ' · '.join([motivo] * bool(motivo) + avisos)
+        fuentes.append(Fuente('Planilla', None, hasta, listas, color, motivo))
+    # Se arman a mano cada tanto: lo que importa es de qué día es la lista, no cuándo se copió.
+    llegaron = fechas_listas(id_cliente)
+    for lista, nombre in ((CUOTAS, 'Cuotas de préstamos'), (IMPUESTOS, 'Impuestos')):
+        corrida, foto = corridas.get((id_cliente, False, lista)), llegaron.get(lista)
+        if corrida:
+            fallo, vieja = corrida.estado == 'fallo', foto and (ahora.date() - foto).days > DIAS_LISTA
+            motivo = ' · '.join(['Falló la importación de Vencimientos'] * fallo + [f'La lista es del {foto:%d/%m/%Y}'] * bool(vieja))
+            color = 'rojo' if fallo else 'amarillo' if vieja else 'verde'
+            fuentes.append(Fuente(nombre, None, foto, [Archivo('Vencimientos', corrida, foto)], color, motivo))
+    return fuentes
 
 
 def fecha_hasta(bajada):
@@ -166,6 +238,10 @@ def panel_bajadas(clientes, *, ahora=None):
     buenas = {(c.cliente_id, c.fuente): c for c in Corrida.objects.filter(
         cliente_id__in=ids, es_control=False, estado='ok', fuente__in=SOLAPAS)
         .order_by('cliente_id', 'fuente', '-fin', '-pk').distinct('cliente_id', 'fuente')}
+    # De Tango interesa de qué día es la última lista buena: la fecha de los comprobantes no dice si está al día.
+    fotos = {(c.cliente_id, c.fuente): date.fromisoformat(c.parametros['foto']) for c in Corrida.objects.filter(
+        cliente_id__in=ids, es_control=False, estado='ok', fuente__startswith='Tango_')
+        .order_by('cliente_id', 'fuente', '-pk').distinct('cliente_id', 'fuente')}
     fechas = _ultimos_datos(ids)
     # Cada cliente consulta solamente su propia serie.
     cotizaciones = {
@@ -188,10 +264,20 @@ def panel_bajadas(clientes, *, ahora=None):
                 hasta = fecha_hasta(bajada)
                 color, motivo = semaforo(clave, bajada, hasta, archivos, ahora)
                 fuentes.append(Fuente(nombre, bajada, hasta, archivos, color, motivo))
+        listas = [Archivo(f'{LISTAS_TANGO[lista]}, empresa {empresa}', corrida, fotos.get((id_cliente, archivo)))
+                  for (dueno, control, archivo), corrida in corridas.items() if dueno == id_cliente and not control
+                  for lista, empresa in [partir_tango(archivo)] if lista]
+        if listas:
+            hasta = min((a.ultimo_dato for a in listas if a.ultimo_dato), default=None)
+            if revisada := corridas.get((id_cliente, False, PROVEEDORES)):
+                # Se arma a mano y vale hasta que manden otra: su fecha no dice si Tango está al día.
+                listas.append(Archivo('Proveedores revisados', revisada, fecha_lista(id_cliente)))
+            fuentes.append(Fuente('Tango', None, hasta, listas, *semaforo('tango', None, hasta, listas, ahora)))
+        fuentes += fuentes_bancos(id_cliente, corridas, ahora)
         fuentes.sort(key=lambda fuente: (ORDEN[fuente.color], fuente.nombre.casefold()))
         manuales = [{'nombre': nombre, 'ultima': corridas.get((id_cliente, False, nombre)),
                      'buena': buenas.get((id_cliente, nombre))} for nombre in SOLAPAS
-                    if (id_cliente, False, nombre) in corridas]
+                    if (id_cliente, False, nombre) in corridas and 'foto' not in corridas[id_cliente, False, nombre].parametros]
         panel.append({"cliente": cliente, "fuentes": fuentes, "manuales": manuales})
     return panel
 
