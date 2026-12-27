@@ -226,7 +226,8 @@ def completar(ruta, renglones, desde):
     corte, vistos, salida = min(fechas), {clave(r) for r in renglones}, []
     libres = _guardados(ruta)
     while corte > desde:
-        sirven = [x for x in libres if (x[0] - corte).days >= MARGEN_VIEJO]
+        # Ni tan cerca que estuviera incompleto, ni tan nuevo que ya no traiga nada anterior a `corte`.
+        sirven = [x for x in libres if MARGEN_VIEJO <= (x[0] - corte).days <= DIAS_TANGO]
         if not sirven:
             break
         # El más nuevo que ya llega hasta `desde`; si ninguno llega, el más viejo.

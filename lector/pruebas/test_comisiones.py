@@ -78,6 +78,24 @@ class Archivos(unittest.TestCase):
             with self.assertRaises(ValueError):
                 comisiones.cargar_vendedores(raiz)
 
+    def test_lo_que_tango_ya_no_trae_sale_de_los_archivos_guardados(self):
+        enc = ["Fecha", "Cód. comprobante", "Comprobante", "Nro. interno", "Desc. cuenta", "Desc. contable",
+               "Debe (cte) (renglón)", "Haber (cte) (renglón)", "CUIT proveedor (encab.)"]
+        with tempfile.TemporaryDirectory() as raiz:
+            os.makedirs(os.path.join(raiz, "Tesoreria A detalle"))
+            for dia, ordenes in (("2026-06-20", [(1, datetime.datetime(2026, 1, 5), 500.0), (2, datetime.datetime(2026, 4, 14), 600.0)]),
+                                 ("2026-10-10", [(2, datetime.datetime(2026, 4, 14), 600.0), (3, datetime.datetime(2026, 9, 1), 700.0)])):
+                wb = openpyxl.Workbook()
+                wb.active.append(enc)
+                for interno, fecha, importe in ordenes:
+                    wb.active.append([fecha, "O/P", "0-%d" % interno, interno, "BANCO MACRO 1", "BANCO MACRO 1", 0, importe, "20-22222222-3"])
+                wb.save(os.path.join(raiz, "Tesoreria A detalle", "A detalle %s.xlsx" % dia))
+            ruta = os.path.join(raiz, "Tesoreria A detalle", "A detalle 2026-10-10.xlsx")
+            os.utime(ruta, (4e9, 4e9))
+            importes = lambda desde: sorted(p["importe"] for p in comisiones.pagos_de_banco(raiz, {VENDEDOR}, desde))
+            self.assertEqual([600.0, 700.0], importes(None))
+            self.assertEqual([500.0, 600.0, 700.0], importes(datetime.date(2026, 1, 1)))
+
     def test_lee_las_ordenes_de_pago_del_detalle(self):
         with tempfile.TemporaryDirectory() as raiz:
             os.makedirs(os.path.join(raiz, "Tesoreria A detalle"))

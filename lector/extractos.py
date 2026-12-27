@@ -1209,7 +1209,8 @@ def procesar(carpeta, empresa="A"):
     # Comisiones a vendedores: la lista está en Drive, al lado de la carpeta de bancos (lector/comisiones.py).
     raiz = os.path.dirname(os.path.abspath(carpeta))
     vendedores = comisiones.cargar_vendedores(raiz)
-    comisiones.marcar_banco(filas, vendedores, comisiones.pagos_de_banco(raiz, vendedores))
+    desde = min((m["fecha"] for m in movs), default=None)
+    comisiones.marcar_banco(filas, vendedores, comisiones.pagos_de_banco(raiz, vendedores, desde))
     for fila, (m, tipo, interno) in zip(filas, marcas):
         interno = interno or fila["Categoria"] == pases_internos.INTERNA
         por_cat[(m["banco"], tipo, fila["Categoria"], interno)][0] += 1

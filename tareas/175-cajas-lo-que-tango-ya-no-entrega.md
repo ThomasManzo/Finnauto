@@ -7,6 +7,9 @@ La lista Movimientos perdía un día por día, y al rearmar el Cash histórico s
 misma carpeta de Drive, hasta `perfil.json → cajas.desde`. No pisa días ni comprobantes que ya estén, no usa un archivo a menos de 60
 días de lo que completa (podía estar incompleto) y saltea los que no se leen. La planilla no cambia: el importador es el mismo.
 
+**También las comisiones por banco.** `lector/comisiones.py` reconoce un pago a un vendedor buscando su orden de pago en Tango. Con los
+180 días, las más viejas volvían a figurar como proveedores. Ahora usa los mismos archivos guardados, desde el primer movimiento bancario.
+
 **Pruebas.** Casos inventados en `lector/pruebas/test_cajas.py`. Con los datos del cliente: no se pierde ni se repite ninguna fila y el
 período recuperado coincide día por día con el histórico anterior.
 
