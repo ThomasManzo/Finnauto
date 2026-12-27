@@ -60,7 +60,7 @@ const estadoDe = (e, clave) => e.fuentes.find(x => x.clave === clave);
   assert.equal(m.asunto, 'NAVAR 07/10 · falta el extracto de Prueba');
   assert.match(m.texto, /Llegó todo menos 1/);
   assert.match(m.texto, /desde el 06\/10 y subirlo a la carpeta Bancos › prueba/);
-  assert.match(m.texto, /Último extracto: 05\/10 \(1 día hábil sin datos\)\. Responsable: a definir$/m);
+  assert.match(m.texto, /Último extracto: 05\/10 \(1 día hábil sin datos\)\.$/m);
   assert.match(ctx._armarDiarioNuevo_(ahora, e, 'Fulana', []).html, /Responsable: Fulana/);
 
   // Un extracto subido vale hasta la fecha de su nombre, no hasta el día en que se subió.
@@ -96,7 +96,8 @@ const estadoDe = (e, clave) => e.fuentes.find(x => x.clave === clave);
   e = ctx._estadoDiario_(ahora, apagada);
   const n = ctx._armarDiarioNuevo_(ahora, e, '', []);
   assert.equal(n.asunto, 'NAVAR 07/10 · faltan Tango y el extracto de Galicia');
-  assert.equal(n.texto.match(/Responsable/g).length, 1);
+  assert.equal(n.texto.match(/^- /gm).length, 1);
+  assert.doesNotMatch(n.texto + n.html, /Responsable/);      // sin la propiedad no se nombra a nadie
 }
 
 // ---- diario: el ritmo (3 días hábiles y después los lunes)

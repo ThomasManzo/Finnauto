@@ -22,7 +22,7 @@ la revisa Astra antes del merge.
 - Pruebas: `lector/pruebas/probar_avisos_nuevos.cjs`, `test_cruce_mail.py` y `test_gastos_banco.py`.
 
 ## Decisiones
-- El nombre del responsable va en la propiedad `AVISO_RESPONSABLE`: el repo es público.
+- El nombre del responsable va en la propiedad `AVISO_RESPONSABLE`: el repo es público. Sin ella no se nombra a nadie (27/12).
 - "Extracto hasta" no es el último movimiento: vale también el saldo leído en pantalla y la fecha del nombre
   del archivo. Una cuenta quieta no está atrasada.
 - Las semanas anteriores se recalculan desde los Excel guardados con la misma regla de anulaciones.

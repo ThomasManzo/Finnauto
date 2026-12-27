@@ -11,7 +11,7 @@
  * OTRAS PROPIEDADES
  *   DESTINATARIOS y DESTINATARIOS_CRUCE  los de siempre (los mails no van en el código: el repo es público).
  *   DESTINATARIOS_FALLA   a quién van los errores técnicos. Si falta, no se le mandan a nadie más.
- *   AVISO_RESPONSABLE     el texto del responsable de lo que falta. Si falta, "a definir".
+ *   AVISO_RESPONSABLE     opcional: quién tiene que subir lo que falta. Sin ella, el mail no nombra a nadie.
  *   FERIADOS              opcional: días que no son hábiles y no salen de la ley (puentes turísticos, asuetos),
  *                         como 2027-03-22, 2027-12-24. Los feriados nacionales ya los calcula el script.
  *   aviso_racha y aviso_tecnico  las escribe el script: qué falta desde cuándo y qué ya se avisó.
@@ -310,7 +310,7 @@ function _armarDiarioNuevo_(ahora, estado, responsable, pasanALunes) {
       "Último extracto: " + _ddmmAviso_(g.desde) + " (" + _plural_(_habilesEntre_(g.desde, estado.cierre), "día hábil", "días hábiles") + " sin datos)." :
       "Último dato: " + _ddmmAviso_(g.desde) + ".";
     return {nombre: _listar_(g.nombres), accion: g.accion.charAt(0).toUpperCase() + g.accion.slice(1) + ".", cuando: cuando,
-      responsable: "Responsable: " + (responsable || "a definir")};
+      responsable: responsable ? "Responsable: " + responsable : ""};
   });
   estado.tecnicos.forEach(function (f) {
     lineas.push({nombre: f.nombre, accion: "Lo está viendo finauto. No hay que hacer nada.", cuando: "", responsable: ""});
