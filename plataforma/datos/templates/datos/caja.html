@@ -27,6 +27,7 @@
   {% for d in detalle %}<tbody><tr class="dia"><th scope="rowgroup">{{ d.fecha|date:'l j \d\e F'|capfirst }}</th><td class="num{% if d.negativo %} rojo{% endif %}">{{ d.termina }}</td></tr>
   {% for f in d.filas %}<tr><td>{{ f.quien }}{% if f.estimado %} <span class="chip">estimado</span>{% endif %}<small>{{ f.concepto|capfirst }}{% if f.original %} · <span class="plata">{{ f.original }}</span>{% endif %}{% if f.atrasado %} · <span class="rojo">Era para el {{ f.atrasado|date:'d/m' }}</span>{% endif %}</small></td><td class="num">{{ f.texto }}</td></tr>{% endfor %}</tbody>{% endfor %}</table></div></details>
 <details class="como"><summary>Cómo se calcula</summary><ul>
+  {% for c in casos %}{% if c.detalle %}<li>«{{ c.nombre }}»: {{ c.detalle }}</li>{% endif %}{% endfor %}
   {% if otros %}<li>No cuenta ventas ni compras nuevas, ni gastos que no se repitan todos los meses.</li>
   {% for e in otros.explicacion %}{% if e.falta %}<li><strong>No está lo de {{ e.nombre|lower }}</strong>: hacen falta tres meses completos de movimientos para estimarlos.</li>
   {% else %}<li><strong>{{ e.nombre }}, estimado: <span class="plata">{{ e.valor }}</span> por mes.</strong> Es el mes del medio de los últimos {{ e.meses }}; el más bajo fue de <span class="plata">{{ e.minimo }}</span> y el más alto, de <span class="plata">{{ e.maximo }}</span>. Se resta cerca del día {{ e.dia }}, sin lo que ya se pagó{% if e.sueldos %}. En junio y diciembre se suma medio sueldo de aguinaldo{% endif %}.</li>{% endif %}{% endfor %}

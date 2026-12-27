@@ -140,6 +140,7 @@ th, td { text-align: left; vertical-align: middle; padding: 13px 0 13px 22px; bo
 thead th { font: 500 11.5px/1.3 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--suave); border-bottom: 1px solid var(--tinta); padding-block: 8px 10px; white-space: nowrap; vertical-align: bottom; }
 .num, .fin { text-align: right; white-space: nowrap; } .num small:not(.plata) { white-space: normal; }
 .rec + :is(p, h3, small, ul), table + p, .lista + p, section p + p, .rec + details, p + .rec { margin-top: 12px; } section h3:not(:first-child) { margin: 28px 0 8px; } .pe h3 { margin: 9px 0 0 !important; }
+.kpi .gr.entero { font-size: 20px; line-height: 1.9; }
 .et-movil { display: none; } .archivo + .archivo { margin-top: 6px; }
 tfoot > tr > *, tr.total > *, tr.termino > * { font-weight: 600; border-top: 1px solid var(--tinta); }
 tbody tr:hover > * { background: #F1EEE5; }

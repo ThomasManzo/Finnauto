@@ -56,7 +56,7 @@
     var g = caja.querySelector('.globo') || globo(caja), punto = svg.lastChild;
     svg.onpointermove = function (e) {
       var i = Math.max(0, Math.min(n, Math.round((e.clientX - svg.getBoundingClientRect().left - L) / paso)));
-      mostrar(g, X(i), Y(P[i][1]), W, (i === c ? 'Hoy' : dia(P[i][0])) + (i > c ? ' · previsto' : ''), corto(P[i][1], moneda));
+      mostrar(g, X(i), Y(P[i][1]), W, (i === c ? 'Hoy' + (datos.saldo ? ' · saldo del ' + datos.saldo : '') : dia(P[i][0])) + (i > c ? ' · previsto' : ''), corto(P[i][1], moneda));
       punto.setAttribute('cx', X(i)); punto.setAttribute('cy', Y(P[i][1])); punto.setAttribute('visibility', 'visible');
     };
     svg.onpointerleave = function () { g.style.opacity = 0; punto.setAttribute('visibility', 'hidden'); };
@@ -109,6 +109,8 @@
         otras = filas[0].cloneNode(true); otras.hidden = false; otras.removeAttribute('data-cuenta');
         [].forEach.call(otras.cells, function (c) { c.textContent = ''; c.removeAttribute('title'); });
         otras.cells[0].textContent = juntas.length === 1 ? 'Otra' : 'Otras ' + juntas.length;
+        // Un dato viejo o un descubierto pasado se sigue avisando, aunque la cuenta no esté a la vista.
+        if (juntas.some(function (f) { return f.querySelector('.chip.rojo, .uso.rojo'); })) { var ojo = document.createElement('span'); ojo.className = 'chip rojo'; ojo.textContent = 'A revisar'; otras.cells[0].append(' ', ojo); }
         var ultima = otras.cells[otras.cells.length - 1]; ultima.textContent = (suma < 0 ? '-' : '') + moneda + numero(suma, 2); ultima.classList.toggle('rojo', suma < 0);
         tabla.tBodies[0].appendChild(otras);
       }
@@ -153,6 +155,8 @@
       cinta.style.animationDuration = Math.max(40, Math.round(lista.scrollWidth * veces / 45)) + 's';
       cinta.classList.add('anda');
     }
+    // El importe completo de un número grande: con el mouse sale solo; en el teléfono, tocándolo.
+    document.querySelectorAll('.kpi .gr[title]').forEach(function (e) { var breve = e.textContent; e.addEventListener('click', function () { if (e.title) { e.textContent = e.textContent === breve ? e.title : breve; e.classList.toggle('entero', e.textContent !== breve); } }); });
     var mes = document.getElementById('mes'), ver = document.getElementById('ver-mes');
     if (mes && ver) { ver.hidden = true; mes.addEventListener('change', function () { mes.form.submit(); }); }
     // Los formularios de una sola elección se mandan solos; sin este archivo tienen su botón.

@@ -1,5 +1,4 @@
 """Pantalla de Inicio: reúne lo que ya está guardado. Los números del mes salen de «El mes», no se recalculan."""
-import re
 from bisect import bisect_right
 from collections import defaultdict
 from datetime import datetime, time, timedelta
@@ -156,9 +155,10 @@ def presentar_caja(grupo, hoy, previsto=None):
     # Del último saldo hasta hoy no hay nada nuevo: se repite, como en el total.
     pasado = [(d, v, d in grupo['repite']) for d, v in grupo['serie'] if d < hoy] + [(grupo['ultimo'] + timedelta(days=n), total, True) for n in range(1, (hoy - grupo['ultimo']).days)]
     futuro = [(d['fecha'], d['termina']) for d in (previsto or [])[1:]]
-    grupo['recorrido'] = dict(hoy=len(pasado), puntos=[(d.isoformat(), None if v is None else float(v)) for d, v in [*((d, v) for d, v, _ in pasado), (hoy, total), *futuro]])
+    # Si el último saldo no es de hoy, el gráfico lo dice al lado de «Hoy».
+    grupo['recorrido'] = dict(hoy=len(pasado), saldo=None if grupo['ultimo'] == hoy else dia_corto(grupo['ultimo']), puntos=[(d.isoformat(), None if v is None else float(v)) for d, v in [*((d, v) for d, v, _ in pasado), (hoy, total), *futuro]])
     grupo['id_datos'] = f'recorrido-{moneda}'
-    grupo['dias'] = [dict(fecha=d, texto='Sin dato' if v is None else mostrar(v, 'n', moneda), repite=repite) for d, v, repite in [*pasado, (hoy, total, False)]][::-1]
+    grupo['dias'] = [dict(fecha=d, texto='Sin dato' if v is None else mostrar(v, 'n', moneda), repite=repite) for d, v, repite in [*pasado, (hoy, total, grupo['ultimo'] != hoy or hoy in grupo['repite'])]][::-1]
     grupo['previsto'] = [dict(fecha=d, texto=mostrar(v, 'n', moneda), negativo=v < 0) for d, v in futuro]
     return grupo
 
@@ -429,24 +429,27 @@ def cinta_publica(cliente, hoy):
                  tono={'subió': 'sube', 'bajó': 'baja'}.get(d['cambio'].split(' ')[0], ''), publico=True) for d in dolares(cliente, hoy)]
 
 
-def principales(grupos, mes, datos, tango):
+def principales(grupos, mes, datos, tango, hoy):
     """Los números de arriba, con los nombres que eligió Thomas. Salen de los mismos lugares que cada pantalla: acá no se calcula nada."""
-    numeros = [dict(nombre=g['titulo'], importe=g.get('importe'), pie=g.get('cambio', ''), tono=g.get('tono', '')) for g in grupos] or [dict(nombre='Caja', importe=None)]
+    numeros = [dict(nombre=g['titulo'] + ('' if g['total'] is None or g['ultimo'] == hoy else f" al {dia_corto(g['ultimo'])}"), importe=g.get('importe'), pie=g.get('cambio', ''), tono=g.get('tono', '')) for g in grupos] or [dict(nombre='Caja', importe=None)]
     if mes:
         nombre = mes['nombre'].capitalize()
+        ventas_hasta = f"1 al {dia_corto(mes['dia'])}" if mes['dia'].day > 1 else dia_corto(mes['dia'])
         for tecnico, titulo in NOMBRES_MES:
             for i in (i for moneda, filas in datos['destacados'] if moneda == 'ARS' for i in filas if i['tecnico'] == tecnico):
                 compara = tecnico == 'venta_sin_canceladas_ni_devueltas' and mes['comparacion']
                 numeros.append(dict(nombre=titulo, importe=importe(i['numero'], 'ARS') if i['numero'] is not None else None, incompleto=' '.join(i['ojo']),
-                                    pie=re.sub(r', del \d+ al \d+', '', compara).rstrip('.') if compara else nombre, tono=mes['tono'] if compara else ''))
+                                    pie=nombre if tecnico == 'caja_consolidada_neto' else f'{ventas_hasta} · {compara[0].lower()}{compara[1:]}'.rstrip('.') if compara else ventas_hasta, tono=mes['tono'] if compara else ''))
     for g in grupos:
         for l in g['liberar']:
             numeros.append(dict(nombre='Por liberar' + (f" · {l['cuenta']}" if l['cuenta'] else '') + ('' if g['moneda'] == 'ARS' else f" en {g['moneda']}"), importe=None if l['sin_dato'] else l,
+                                pie=f"desde el {dia_corto(l['desde'])}" if not l['sin_dato'] and l['desde'] and l['desde'] < hoy else '',
                                 incompleto='Falta el saldo de esta cuenta.' if l['sin_dato'] else ''))
     if tango:
         vencido = tango['pagar'].get('vencido')
         numeros.append(dict(nombre='Vencido con proveedores', importe=None if tango['pagar']['sin_dato'] else vencido or importe(Decimal(0), 'ARS'), malo=bool(vencido),
-                            pie=f"{tango['pagar']['atrasados']} comprobante{'' if tango['pagar']['atrasados'] == 1 else 's'}" if vencido else ''))
+                            pie=f"{tango['pagar']['atrasados']} comprobante{'' if tango['pagar']['atrasados'] == 1 else 's'}" if vencido else '',
+                            incompleto=f"Falta la lista de {', '.join(tango['pagar']['faltan'])}." if tango['pagar'].get('faltan') else ''))
         for nombre, t in (('A cobrar', tango['cobrar']), ('A pagar', tango['pagar'])):
             numeros.append(dict(nombre=nombre, importe=None if t['sin_dato'] else t, pie=f"{t['parte']}% vencido" if t.get('vencido') else '',
                                 incompleto=f"Falta la lista de {', '.join(t['faltan'])}." if t.get('faltan') else ''))
@@ -486,5 +489,5 @@ def pantalla_inicio(cliente, interno=True):
     a_la_vista = max(AVISOS_A_LA_VISTA, sum(a['grave'] for a in avisos))
     # El punto al lado de la fecha tiene el color de la peor conexión.
     peor = max((f.color for f in fuentes), key=('verde', 'amarillo', 'rojo').index, default='')
-    return dict(hoy=hoy, cinta=cinta, numeros=principales(grupos, mes, datos, tango), cajas=grupos, avisos=avisos[:a_la_vista], avisos_resto=avisos[a_la_vista:], avisos_total=len(avisos), avisos_mas=max(len(avisos) - a_la_vista, 0),
+    return dict(hoy=hoy, cinta=cinta, numeros=principales(grupos, mes, datos, tango, hoy), cajas=grupos, avisos=avisos[:a_la_vista], avisos_resto=avisos[a_la_vista:], avisos_total=len(avisos), avisos_mas=max(len(avisos) - a_la_vista, 0),
         ventas_mes=mes, tango=bool(tango), pagos=lista_pagos[:8], pagos_total=len(lista_pagos), pagos_sumas=sumar(lista_pagos), pagos_revisar=para_revisar(lista_pagos, hoy), datos_color=peor)

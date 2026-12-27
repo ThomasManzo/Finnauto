@@ -130,7 +130,8 @@ class InicioPrueba(TestCase):
         grupo, = self.ver().context['cajas']
         # Antes de tener los dos saldos no hay un total. Después del último, se repite y lo dice.
         self.assertEqual(self.pasado(grupo)[-6:], [('2026-12-17', None), ('2026-12-18', None)] + [(f'2026-12-{d}', 100.0) for d in (19, 20, 21, 22)])
-        self.assertEqual([(d['texto'], d['repite']) for d in grupo['dias'][:5]], [('$ 100,00', False), ('$ 100,00', True), ('$ 100,00', True), ('$ 100,00', True), ('Sin dato', False)])
+        self.assertEqual([(d['texto'], d['repite']) for d in grupo['dias'][:5]], [('$ 100,00', True)] * 4 + [('Sin dato', False)])
+        self.assertEqual((grupo['recorrido']['saldo'], self.ver().context['numeros'][0]['nombre']), ('19 dic', 'Caja al 19 dic'))
 
     def test_lo_previsto_sigue_desde_hoy_y_es_lo_de_cash_flow(self):
         self.saldo(self.cuenta(), HOY, 1000)
@@ -236,10 +237,10 @@ class InicioPrueba(TestCase):
             self.assertEqual(numeros[nombre]['importe']['exacto'], mes[tecnico])
         # Hoy no entra en la comparación, tampoco lo vendido en noviembre después del 21.
         self.assertEqual(r.context['ventas_mes']['comparacion'], '50% más que en noviembre, del 1 al 21.')
-        self.assertEqual((numeros['Venta bruta']['pie'], numeros['Venta bruta']['tono']), ('50% más que en noviembre', 'sube'))
+        self.assertEqual((numeros['Venta bruta']['pie'], numeros['Venta bruta']['tono']), ('1 al 22 dic · 50% más que en noviembre, del 1 al 21', 'sube'))
         # Si la comparación deja un canal afuera, también lo dice arriba.
         self.venta(date(2026, 11, 6), 1000, canal='tiendanube', estado='paid')
-        self.assertEqual({n['nombre']: n.get('pie') for n in self.ver().context['numeros']}['Venta bruta'], '50% más que en noviembre, sin contar Tiendanube')
+        self.assertEqual({n['nombre']: n.get('pie') for n in self.ver().context['numeros']}['Venta bruta'], '1 al 22 dic · 50% más que en noviembre, del 1 al 21, sin contar Tiendanube')
 
     def comparar(self):
         return comparar_ventas(self.a, date(2026, 12, 1), HOY, HOY)
@@ -379,7 +380,7 @@ class InicioPrueba(TestCase):
         self.importado()
         r = self.ver()
         self.assertContains(r, 'class="flecha baja"><span class="plata">$ 60,00</span> menos en 30 días')
-        self.assertContains(r, 'class="flecha sube">50% más que en noviembre')
+        self.assertContains(r, 'class="flecha sube">1 al 3 dic · 50% más que en noviembre')
         self.assertContains(r, 'class="pe grave"')
         self.assertContains(r, f'class="cuantos">{r.context["avisos_total"]}<')
 

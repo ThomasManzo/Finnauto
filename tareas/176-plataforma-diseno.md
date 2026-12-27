@@ -33,3 +33,6 @@ Los números de cada pantalla tienen que ser iguales a los de antes, con las dos
   donde termina Cash flow y que los números de arriba sean los de «El mes».
 - Probado con el navegador: panel con mouse, teclado y fijo; elegir cuentas; tapar importes; cambiar de cliente; sin JavaScript; teléfono.
 - **Al instalar:** sumar `FINAUTO_LOGOS` en `abrir.py`. No hay cambios en la base.
+- **Revisión de Astra 6.3 (27/12), una sola:** sin sumas cambiadas ni datos cruzados entre clientes. Corregido lo que marcó: la fecha del saldo cuando no es de hoy, el período de las ventas y de «Por liberar», el aviso si a lo
+  vencido le falta la lista de una empresa, «A revisar» en la fila «Otras», y el importe completo también en el teléfono (tocándolo). El código de cliente ya no admite barras (`SlugField`), así que el logo no puede leer otra carpeta.
+  No se cambió el nombre «Ventas menos gastos operativos», que eligió Thomas: no descuenta publicidad ni mercadería, y lo dice «Cómo se calcula» de «El mes».
