@@ -32,6 +32,7 @@ Pedido de Thomas (27/12): «que se pueda gestionar desde la propia plataforma» 
 
 ## Revisión de Astra
 Marcó 8 cosas y se corrigieron todas, con prueba: que una coincidencia suelta no alcance para aceptar un extracto (0 de 949 cruces con cuentas ajenas pasan), qué saldo gana entre dos extractos, PDF con dos cuentas, no adivinar signos salvo centavos, banco que se conecta mientras se mira la vista previa, pases solo con el mismo importe del otro lado, tope de memoria y de lecturas a la vez, y poder elegir otra cuenta aunque todo parezca repetido.
+En el cierre marcó tres casos más, corregidos con prueba: dos cuentas que arrancan el día en cero, un pase con fechas lejanas y un PDF de BBVA con dos cuentas. Si el archivo no dice de qué cuenta es, siempre se puede cambiar.
 
 ## Límites conocidos
 - El saldo queda al día del último movimiento, no al día en que se bajó el archivo.

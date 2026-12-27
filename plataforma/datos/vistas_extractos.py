@@ -78,7 +78,7 @@ def extracto(request, cliente, acceso, pk):
             x.refresh_from_db()
     conocidas = [] if x.cargado_en or x.con_numero else list(cuentas_de(cliente, x.banco).values())
     # Con una sola cuenta conocida se compara contra esa: la persona igual la ve y la puede cambiar.
-    cuenta = x.cuenta or (puesta if puesta in conocidas else conocidas[0] if len(conocidas) == 1 else '')
+    cuenta = x.cuenta if x.con_numero or x.cargado_en else puesta if puesta in conocidas else x.cuenta or (conocidas[0] if len(conocidas) == 1 else '')
     hay = comparar(cliente, x, cuenta) if not x.cargado_en else None
     nada = bool(hay and cuenta and not hay['nuevos'] and not hay['dias_nuevos'])
     if hay and hay['ajena'] and not error:

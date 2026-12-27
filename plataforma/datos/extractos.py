@@ -100,17 +100,13 @@ def sumar_saldos(cliente, filas, cargados):
         for dia, saldo in x.saldos.items():
             esta = por_dia.get((cuenta, dia))
             if esta is not None:
-                if Decimal(esta['saldo']) == Decimal(saldo):
-                    if (cuenta, dia) in vio:
-                        vio[cuenta, dia] = max(vio[cuenta, dia], propios[dia])
-                    continue
-                if (cuenta, dia) not in vio:
-                    if en_lista is None:
-                        lista = de_lista(cliente, MOVIMIENTOS, fecha__gte=min(e.desde for e in cargados), fecha__lte=max(e.hasta for e in cargados))
-                        en_lista = Counter((clave_cuenta(d['cuenta']), d['fecha']) for d in lista)
-                    vio[cuenta, dia] = en_lista[cuenta, dia]
-                # Uno de los dos es de antes de que terminara el día: vale el que vio más movimientos.
-                if propios[dia] <= vio[cuenta, dia]:
+                if en_lista is None:
+                    lista = de_lista(cliente, MOVIMIENTOS, fecha__gte=min(e.desde for e in cargados), fecha__lte=max(e.hasta for e in cargados))
+                    en_lista = Counter((clave_cuenta(d['cuenta']), d['fecha']) for d in lista)
+                antes = vio.get((cuenta, dia), en_lista[cuenta, dia])
+                vio[cuenta, dia] = max(antes, propios[dia])
+                # Si no coinciden, uno de los dos es de antes de que terminara el día: vale el que vio más movimientos.
+                if propios[dia] <= antes or Decimal(esta['saldo']) == Decimal(saldo):
                     continue
             vio[cuenta, dia] = propios[dia]
             por_dia[cuenta, dia] = dict(fecha=dia, banco=como['banco'], cuenta=como['cuenta'], empresa=como.get('empresa'), saldo=saldo, notas='Extracto cargado')
@@ -139,7 +135,7 @@ def marcar_pases(filas, nuevas):
         cifras = re.sub(r'\D', '', d.get('concepto') or '')
         nombradas = {cuenta for cuenta, n in numeros.items() if len(n) >= 7 and n in cifras and cuenta != d['cuenta']}
         # El número solo no alcanza (podría ser el de una factura): del otro lado tiene que estar el mismo importe.
-        if f['Categoria'] in pases().CORREGIBLES and any(o['cuenta'] in nombradas and Decimal(o['importe']) == -Decimal(d['importe']) for o in cerca):
+        if f['Categoria'] in pases().CORREGIBLES and any(o['cuenta'] in nombradas and Decimal(o['importe']) == -Decimal(d['importe']) and abs(date.fromisoformat(o['fecha']) - date.fromisoformat(d['fecha'])) <= CERCA for o in cerca):
             f.update({'Categoria': pases().INTERNA, 'Medio de Pago': 'Transferencia', 'Observaciones': ' · '.join(p for p in ('INTERNO (no es ingreso ni gasto)', f['Observaciones']) if p)})
     pases().marcar(fichas)
     for d, f in zip(cerca, fichas):
@@ -204,22 +200,21 @@ def movimientos_de(cliente, extracto, cuenta):
 
 
 def coincide(extracto, saldos, estan):
-    """¿Es la misma cuenta? Mira los días que comparten: cada uno tiene que terminar o empezar con el mismo saldo. None si no comparten ninguno.
+    """¿Es la misma cuenta? Mira los días que comparten. None si no comparten ninguno.
 
-    Empezar igual y terminar distinto es el mismo día visto a dos horas. Alcanza con la mayoría, porque el banco a veces corre un movimiento de día;
-    cuando corre varios, lo que muestra que es la misma son los movimientos."""
+    Un día es el mismo si cierra igual, o si empieza igual y uno de los dos vio solo una parte de los movimientos. Un cero no prueba nada: lo tiene cualquiera.
+    Alcanza con la mayoría de los días, porque el banco a veces corre un movimiento de día; cuando corre varios, lo prueban los movimientos."""
     dias = [(dia, Decimal(v)) for dia, v in extracto.saldos.items() if date.fromisoformat(dia) in saldos]
     if not dias:
         return None
-    suma = lambda filas, dia: sum((Decimal(d['importe']) for d in filas if d['fecha'] == dia), Decimal(0))
-    iguales = 0
+    iguales, repetidos, total = 0, 0, 0
     for dia, saldo in dias:
         otro = saldos[date.fromisoformat(dia)]
-        iguales += otro == saldo or abs(otro - suma(estan, dia) - (saldo - suma(extracto.movimientos, dia))) <= CENTAVOS
-    compartidos = {dia for dia, _ in dias}
-    propios, otros = (Counter((d['fecha'], Decimal(d['importe'])) for d in filas if d['fecha'] in compartidos) for filas in (extracto.movimientos, estan))
-    repetidos = (propios & otros).total()
-    return iguales * 2 > len(dias) or repetidos >= 3 and repetidos * 2 > propios.total()
+        propios, otros = (Counter(Decimal(d['importe']) for d in filas if d['fecha'] == dia) for filas in (extracto.movimientos, estan))
+        empieza, empezaba = (cierre - sum(c.elements()) for cierre, c in ((saldo, propios), (otro, otros)))
+        iguales += bool(otro == saldo and saldo) or abs(empieza - empezaba) <= CENTAVOS and (propios <= otros or otros <= propios) and bool(propios & otros or empieza)
+        repetidos, total = repetidos + (propios & otros).total(), total + propios.total()
+    return iguales * 2 > len(dias) or repetidos >= 3 and repetidos * 2 > total
 
 
 def comparar(cliente, extracto, cuenta):
@@ -281,9 +276,9 @@ class Cargador:
         if leido['cuenta']:
             nuevo.cuenta = conocidas.get(clave_cuenta(leido['cuenta']), leido['cuenta'])
         else:
-            # No dice de qué cuenta es. Si los saldos son los de una sola, es esa.
+            # No dice de qué cuenta es. Si los saldos son los de una sola, se propone esa y se puede cambiar.
             iguales = [c for c in conocidas.values() if coincide(nuevo, saldos_de(self.cliente, nuevo.banco, c), movimientos_de(self.cliente, nuevo, c))]
-            nuevo.cuenta, nuevo.con_numero = (iguales[0], True) if len(iguales) == 1 else ('', False)
+            nuevo.cuenta = iguales[0] if len(iguales) == 1 else ''
         with transaction.atomic():
             self._trabar()
             # Los que se subieron y nadie cargó no se guardan.
@@ -295,7 +290,7 @@ class Cargador:
         """La cuenta: la que dice el archivo o la que escribió la persona."""
         if extracto.con_numero:
             return extracto.cuenta
-        numero = ' '.join((puesta or '').split())
+        numero = ' '.join((puesta or extracto.cuenta).split())
         if not re.fullmatch(r'[0-9][0-9 /.-]{2,38}[0-9]', numero):
             raise ValidationError('Falta el número de cuenta.')
         return cuentas_de(self.cliente, extracto.banco).get(clave_cuenta(numero), numero)

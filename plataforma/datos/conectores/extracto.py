@@ -53,8 +53,8 @@ def leer_pdf(ruta):
     texto = lector._texto_pdf(str(ruta))
     if len(texto.strip()) < 50:
         raise Problema('Este PDF es una imagen y no se puede leer. Bajá los movimientos en Excel desde el banco.')
-    for encabezado in (r'Movimientos de C[CA] (\S+ \d{7}-\d \d{3}-\d)', r'CUENTA CORRIENTE BANCARIA NRO\.:?\s*(\S+)', r'N° (\d{7}-\d \d{3}-\d)'):
-        if len(set(re.findall(encabezado, texto))) > 1:
+    for encabezado in (r'Movimientos de C[CA] (\S+ \d{7}-\d \d{3}-\d)', r'CUENTA CORRIENTE BANCARIA NRO\.:?\s*(\S+)', r'N° (\d{7}-\d \d{3}-\d)', r'^(C[CA] \S+ \d{3}-\d{6}/\d)'):
+        if len(set(re.findall(encabezado, texto, re.M))) > 1:
             raise Problema(VARIAS)
     if re.search(r'Movimientos de C[CA] ', texto) and 'Office Banking' in texto:
         if not re.search(r'Movimientos de C[CA] \$ \d{7}-\d \d{3}-\d', texto):

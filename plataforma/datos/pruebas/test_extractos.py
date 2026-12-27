@@ -119,7 +119,7 @@ class ExtractosPrueba(TestCase):
         previos, saldos = [(-3, 500, 'Cobranza'), (-2, -200.5, 'Servicios')], [(-3, 1500), (-2, 1299.5)]
         self.lista(previos, saldos, dias=-1)
         x = self.subir(galicia(MOVS))
-        self.assertEqual((x.cuenta, x.con_numero), (GALICIA, True))   # Los saldos dicen de cuál es.
+        self.assertEqual((x.cuenta, x.con_numero), (GALICIA, False))  # Los saldos dicen de cuál es, y se puede cambiar.
         self.assertEqual(self.ver(x).context['hay']['estaban'], 2)
         self.assertEqual(self.cargar(x).agrego, 2)
         self.assertEqual(self.cantidad(), 4)
@@ -189,8 +189,11 @@ class ExtractosPrueba(TestCase):
         x = self.subir(macro([(-3, 'a', 500), (-2, 'b', 8000), (-1, 'c', -1000)], 500))
         self.bancos([fila(SALDOS, n, banco='MACRO', cuenta='3-033-0000012345-1', saldo=s) for n, s in ((-3, 1000), (-2, 2000), (-1, 3000))], [fila(BANCO, -9)])
         self.assertIn('no coinciden', self.cargar(x, bien=False))
+        # Dos cuentas que empiezan el día en cero, con movimientos distintos.
+        self.bancos([fila(SALDOS, -1, cuenta=GALICIA, saldo=100)], [fila(BANCO, -1, cuenta=f'GALICIA {GALICIA}', importe=100)], confirmar=(SALDOS, BANCO))
+        self.assertEqual(self.subir(galicia([(-1, 'x', 500)], 0)).cuenta, '')
         # Un solo día en común, y no es el mismo saldo.
-        self.assertIn('no coinciden', self.cargar(self.subir(macro([(-1, 'c', -1000)], 9000)), bien=False))
+        self.assertIn('no coinciden', self.cargar(self.subir(galicia([(-1, 'c', -1000)], 9000)), GALICIA, bien=False))
 
     def test_entre_dos_extractos_gana_el_que_vio_mas(self):
         self.cargar(galicia([(-2, 'a', 100), (-2, 'b', 100), (-2, 'c', 100), (-2, 'd', 100), (-2, 'e', 100)]), GALICIA)
@@ -205,9 +208,7 @@ class ExtractosPrueba(TestCase):
     def test_con_todo_repetido_igual_se_puede_decir_que_es_de_otra(self):
         self.lista([(-2, 500, 'Cobranza')], [(-2, 1500)])
         x = self.subir(galicia([(-2, 'Transferencia', 500)]))
-        m.Extracto.objects.filter(pk=x.pk).update(con_numero=False, cuenta='')
         self.assertContains(self.ver(x), 'Otra cuenta')
-        x.refresh_from_db()
         self.assertEqual(self.cargar(x, otra='0009999-1 070-2').agrego, 1)
 
     def test_macro_dice_su_cuenta_aunque_este_escrita_distinto(self):
