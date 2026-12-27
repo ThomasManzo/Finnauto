@@ -15,3 +15,10 @@ Pedido de Thomas (27/12): que la plataforma no sea solo información. Primero: c
 - Un comprobante cargado que después aparece en Tango es uno solo.
 - Solo guarda quien tiene permiso (dueño del cliente o equipo con permiso de administrar). Queda registrado quién hizo cada cosa.
 - Sin marcas, todos los números tienen que ser iguales a los de antes.
+
+## Qué hice (27/12)
+- Programado por Claude. 26 pruebas nuevas; toda la batería bien (1.182).
+- Con una copia de los datos reales: los importes de 14 pantallas son idénticos a los de antes, y vuelven a serlo después de marcar y deshacer todo.
+- Uso real en el navegador, 58 pasos: cargar con y sin archivo, repetido, ya pagado, en dólares, parcial, doble toque, otra fecha, adjuntar, archivos falsos o pesados, corregir, quitar, filtros, buscador. También en el teléfono y sin JavaScript. Tres fallas encontradas así y corregidas: el archivo de un comprobante quitado seguía contando como cargado, adjuntar dos veces el mismo daba error y los totales en dólares se salían de su lugar.
+- Para instalar: migración 0022 y darle el permiso `administrar_todos_los_clientes` a quien vaya a guardar.
+- Queda para después: cobros, extractos, conectar sistemas y leer solos los datos del comprobante.

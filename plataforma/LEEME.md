@@ -611,6 +611,14 @@ sirve una vez y vence en 3 días. Para quien se la olvida, `clave` da un link nu
 - Si el usuario ya existe en otro cliente, el alta frena: con `--es-la-misma-persona` se le suma este cliente y entra con la contraseña que ya tiene.
 - La baja corta en el momento, aunque la persona tenga la página abierta. Todo queda en el registro de accesos.
 
+### Por pagar
+La primera pantalla donde se hace algo y no solo se mira (tarea 177). Junta lo que falta pagar de Tango, las cuotas, los impuestos, los contenedores, la planilla y los comprobantes cargados ahí mismo (`gestion.py` hace las cuentas, `vistas_pagos.py` las pantallas).
+- **Marcar pagado** (todo o una parte), **Otra fecha**, **Adjuntar** y **Cargar comprobante**. Todo se deshace. Nada de esto escribe en Tango, en los bancos ni en las planillas: queda en las tablas `Marca`, `Comprobante` y `Adjunto`.
+- Lo marcado se resta hoy en Cash flow hasta que el saldo de esa cuenta sea de ese día o posterior. Lo que salió de «Otra» cuenta no se resta.
+- Los archivos (PDF, JPG o PNG, hasta 10 MB) viven en la base, así entran en el respaldo. El tipo se mira en el contenido.
+- Guarda el dueño del cliente o quien tenga el permiso `administrar_todos_los_clientes`. El operativo no ve la pantalla.
+- **La base no se puede rehacer de cero sin perder lo marcado:** cada marca apunta a la clave del renglón. Hay que importar siempre sobre la misma base.
+
 ### Pantalla interna de finauto
 
 Con el entorno de la plataforma instalado, corré `./.venv/bin/python manage.py usuario_finauto --usuario operador`

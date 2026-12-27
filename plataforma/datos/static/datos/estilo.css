@@ -232,6 +232,7 @@ tbody tr:hover > * { background: #F1EEE5; }
 .pagos .cuando { width: 108px; white-space: nowrap; font: 400 13.5px var(--mono); } .pagos .cuando small { font: inherit; font-size: 12px; }
 .pagos th a { font-weight: 600; text-decoration: none; } .pagos th a:hover { text-decoration: underline; } .pagos th .chip { margin-top: 6px; } .pagos th { overflow-wrap: anywhere; }
 .pagos .num { width: 170px; font-weight: 500; font-size: 16px; } .pagos .hacer { width: 260px; text-align: right; white-space: nowrap; } .pagos .hacer .bt { margin-left: 6px; } .pagos .hacer form { display: inline; }
+.buscando :is(.tramo .cuantos, .tramo .sumas, .mas > summary) { display: none; }
 .clip { width: 15px; height: 15px; vertical-align: -2px; fill: none; stroke: var(--tenue); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .aire { flex: 1; }
 .ficha { max-width: 560px; } .ficha h1 { font-size: 29px; overflow-wrap: anywhere; outline: 0; } .ficha > .suave { margin: 8px 0 14px; } .ficha > .gr { font-size: 36px; margin-bottom: 8px; } .ficha > [role="alert"] { margin-top: 14px; }
@@ -240,7 +241,7 @@ tbody tr:hover > * { background: #F1EEE5; }
 .paso .datos { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .paso .datos .bt { grid-column: 1 / -1; justify-self: start; }
 .partes { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--linea); } .partes h2 { font: 600 16px var(--sans); margin-bottom: 10px; letter-spacing: 0; }
 .partes ul { list-style: none; padding: 0; margin-bottom: 12px; } .partes li { display: flex; gap: 14px; justify-content: space-between; padding: 8px 0; overflow-wrap: anywhere; }
-.subir { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 14px; } .subir input { flex: 1 1 220px; }
+.subir { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 14px; } .subir input { flex: 1 1 220px; min-width: 0; } input::file-selector-button { font: 500 13.5px var(--sans); min-height: 32px; padding: 0 12px; margin-right: 10px; border: 1px solid #CFCABC; border-radius: 6px; background: transparent; color: var(--tinta); cursor: pointer; } input::file-selector-button:hover { border-color: var(--tinta); }
 .carga { display: grid; grid-template-columns: minmax(220px, 340px) minmax(0, 560px); gap: 34px 48px; align-items: start; }
 .soltar { min-height: 270px; display: flex !important; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 24px; border: 1.5px dashed #BDB7A8; border-radius: 10px; cursor: pointer; position: relative; }
 .soltar:hover, .soltar.encima, .soltar:focus-within { border-color: var(--bordo); background: var(--panel); } .soltar svg { width: 34px; height: 34px; fill: none; stroke: var(--bordo); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }

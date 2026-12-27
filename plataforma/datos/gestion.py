@@ -182,7 +182,7 @@ def buscar(cliente, hoy, origen, clave):
 def leer_importe(texto, que='el importe'):
     limpio = re.sub(r'(?i)^(u\$s|us\$|usd|ars|\$)', '', re.sub(r'\s+', '', texto or ''))
     if not limpio:
-        raise ValidationError(f'Falta {que}.')
+        raise ValidationError(f'Falta poner {que}.')
     if not NUMERO.fullmatch(limpio):
         raise ValidationError(f'No se entiende {que}. Escribilo así: 1.250.000,50')
     limpio = limpio.replace('.', '').replace(',', '.') if ',' in limpio or re.fullmatch(r'\d{1,3}(\.\d{3})+', limpio) else limpio
@@ -377,4 +377,8 @@ class Gestion:
         if c is None:
             raise ValidationError('Este comprobante tiene algo marcado. Deshacelo primero.')
         c.borrado_en = timezone.now()
+        # Sus archivos se van con él: si no, volver a cargar el mismo avisaría que ya está.
+        for archivo in adjuntos(self.cliente).filter(origen=COMPROBANTE, clave=str(c.pk)):
+            archivo.borrado_en = c.borrado_en
+            self.acceso.guardar(archivo)
         return self.acceso.guardar(c)

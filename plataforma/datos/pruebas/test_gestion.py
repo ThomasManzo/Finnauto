@@ -161,7 +161,7 @@ class GestionPrueba(TestCase):
 
     def test_datos_que_no_van(self):
         f = self.deuda(HOY)
-        for datos, dice in ((dict(importe=''), 'Falta el importe'), (dict(importe='mil'), 'No se entiende'), (dict(importe='1000'), 'bastante más'), (dict(importe='-5'), 'No se entiende'), (dict(importe='0'), 'Revisá el importe'),
+        for datos, dice in ((dict(importe=''), 'Falta poner el importe'), (dict(importe='mil'), 'No se entiende'), (dict(importe='1000'), 'bastante más'), (dict(importe='-5'), 'No se entiende'), (dict(importe='0'), 'Revisá el importe'),
                             (dict(dia=''), 'Falta el día'), (dict(dia='2026-12-23'), 'Otra fecha'), (dict(dia='2020-01-01'), 'Revisá el día'), (dict(cuenta=''), 'De qué cuenta'.lower()), (dict(cuenta='ARS Inventada'), 'de qué cuenta')):
             with self.subTest(datos):
                 r = self.hacer(f, 'pagar', bien=False, **dict(dict(importe='100', dia=str(HOY), cuenta=GALICIA), **datos))
@@ -266,6 +266,10 @@ class GestionPrueba(TestCase):
         self.assertEqual((m.Adjunto.objects.get().clave, len(self.lista())), (f.clave, 1))
         r = self.cargar(200, quien='Alguien distinto', archivo=self.archivo())
         self.assertContains(r, 'Este archivo ya está cargado')
+        # El mismo archivo en el mismo pago no se duplica ni da error.
+        r = self.cargar(200, archivo=self.archivo())
+        self.assertEqual(self.client.post('/c/a/pagos/cargar/', dict(es=f'{PAGAR}/{f.clave}', borrador=r.context['borrador'].pk)).status_code, 302)
+        self.assertEqual(m.Adjunto.objects.exclude(clave='').count(), 1)
         self.cargar(igual='si')
         self.assertEqual(len(self.lista()), 2)
 
@@ -297,6 +301,12 @@ class GestionPrueba(TestCase):
         self.deshacer()
         self.hacer(c, 'quitar')
         self.assertEqual((self.lista(), self.client.get(self.ruta(c)).status_code, m.Comprobante.objects.count()), ([], 404, 1))
+
+    def test_quitar_y_volver_a_cargar_el_mismo_archivo(self):
+        for _ in range(2):
+            self.cargar(archivo=self.archivo())  # La segunda vez no avisa que ya está.
+            self.hacer(m.Comprobante.objects.get(borrado_en=None), 'quitar')
+        self.assertFalse(m.Adjunto.objects.filter(borrado_en=None).exists())
 
     def test_adjuntar_y_quitar_el_archivo(self):
         f = self.deuda(HOY)

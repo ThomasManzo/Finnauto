@@ -1,6 +1,7 @@
 """«Por pagar»: ver todo lo pendiente, marcarlo y cargar comprobantes. Es la primera pantalla donde se puede hacer algo y no solo mirar."""
+from collections import defaultdict
 from datetime import timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -42,7 +43,30 @@ def presentar(f, hoy):
         chips.append((f"Parece pagado el {dia_corto(f['debito']['fecha'])}", 'ambar'))
     if f.get('socios'):
         chips.append(('Lo pagan los socios', ''))
-    return dict(f, texto=texto(f['importe'], f['moneda']), chips=chips, dias=(f['cuando'] - hoy).days if f['cuando'] else None)
+    dias = (f['cuando'] - hoy).days if f['cuando'] else None
+    return dict(f, texto=texto(f['importe'], f['moneda']), chips=chips, dias=dias, falta=falta(dias))
+
+
+def falta(dias):
+    if dias is None:
+        return ''
+    if -1 <= dias <= 1:
+        return ('ayer', 'hoy', 'mañana')[dias + 1]
+    cuanto = f'{abs(dias)} días' if abs(dias) < 365 else 'un año' if abs(dias) < 730 else f'{abs(dias) // 365} años'
+    return f'hace {cuanto}' if dias < 0 else f'en {cuanto}'
+
+
+def redondos(filas):
+    """Los totales de arriba, sin centavos: el importe exacto está en cada pago y al pasar el mouse."""
+    enteros = [dict(f, importe=f['importe'].quantize(Decimal(1), ROUND_HALF_UP)) for f in sumas(filas)]
+    return [dict(s, corto=e['corto'].removesuffix(',00')) for s, e in zip(sumar(filas), sumar(enteros))]
+
+
+def sumas(filas):
+    totales = defaultdict(Decimal)
+    for f in filas:
+        totales[f['moneda']] += f['importe']
+    return [dict(moneda=moneda, importe=v) for moneda, v in totales.items()]
 
 
 def secciones(filas, hoy):
@@ -52,8 +76,10 @@ def secciones(filas, hoy):
     for nombre, sirve, abierta in (('Vencido', lambda d: d is not None and d < 0, True), ('Próximos 7 días', lambda d: d is not None and 0 <= d <= 7, True),
                                    ('De 8 a 30 días', lambda d: d is not None and 8 <= d <= 30, True), ('Más adelante', lambda d: d is not None and d > 30, False), ('Sin fecha', lambda d: d is None, True)):
         suyas = [f for f in filas if sirve(dias(f))]
+        if nombre == 'Vencido':
+            suyas = suyas[::-1]  # Primero lo que venció recién: es lo que se está por pagar.
         if suyas:
-            lista.append(dict(nombre=nombre, abierta=abierta, rojo=nombre == 'Vencido', cantidad=len(suyas), sumas=sumar(suyas), filas=[presentar(f, hoy) for f in suyas[:A_LA_VISTA]], resto=[presentar(f, hoy) for f in suyas[A_LA_VISTA:]]))
+            lista.append(dict(nombre=nombre, abierta=abierta, rojo=nombre == 'Vencido', cantidad=len(suyas), sumas=redondos(suyas), filas=[presentar(f, hoy) for f in suyas[:A_LA_VISTA]], resto=[presentar(f, hoy) for f in suyas[A_LA_VISTA:]]))
     return lista
 
 
@@ -99,7 +125,7 @@ def pagos(request, cliente, acceso):
     clase = clase if clase in dict(clases) else ''
     filas = [f for f in todas if not clase or (f.get('debito') if clase == 'parecen' else slugify(f['clase']) == clase)]
     con_fecha = [f for f in filas if f['cuando']]
-    numeros = [(nombre, sumar(suyas), len(suyas), malo) for nombre, suyas, malo in (
+    numeros = [(nombre, redondos(suyas), len(suyas), malo) for nombre, suyas, malo in (
         ('Vencido', [f for f in con_fecha if f['cuando'] < hoy], True), ('Próximos 7 días', [f for f in con_fecha if 0 <= (f['cuando'] - hoy).days <= 7], False),
         ('Próximos 30 días', [f for f in con_fecha if 0 <= (f['cuando'] - hoy).days <= 30], False), ('Total', filas, False))]
     anotar(acceso, cliente, m.Comprobante, len(filas))
@@ -219,8 +245,10 @@ def adjuntar_a(request, cliente, gestion, borrador, origen, clave):
     if buscar(cliente, gestion.hoy, origen, clave) is None:
         raise ValidationError('Ese pago ya no está pendiente.')
     if borrador:
-        gestion.asignar(borrador, origen, clave)
-        avisar(request, 'Archivo adjuntado a este pago.')
+        esta = adjuntos(cliente).filter(origen=origen, clave=clave, sha256=borrador.sha256).exists()
+        if not esta:
+            gestion.asignar(borrador, origen, clave)
+        avisar(request, 'Ese archivo ya estaba en este pago.' if esta else 'Archivo adjuntado a este pago.')
     return redirect('pago', codigo=cliente.codigo, origen=origen, clave=clave)
 
 

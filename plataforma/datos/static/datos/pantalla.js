@@ -197,6 +197,7 @@
         document.querySelectorAll('.pagos [data-busca]').forEach(function (f) { var si = liso(f.dataset.busca).indexOf(q) > -1; f.hidden = !si; hay += si; });
         tramos.forEach(function (d, i) { var si = !q || d.querySelector('[data-busca]:not([hidden])'); d.hidden = !si; d.open = q ? !!si : estaban[i]; });
         document.getElementById('sin-resultados').hidden = !!hay;
+        document.body.classList.toggle('buscando', !!q); // Los totales de cada tramo no son los de la búsqueda.
       });
     }
     // Cargar un comprobante: el nombre del archivo elegido, arrastrarlo, y lo del pago solo si ya se pagó.
