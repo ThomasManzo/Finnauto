@@ -1,7 +1,7 @@
-"""Lo que se hace desde la plataforma con los pagos: marcarlos, pasarlos a otra fecha y cargar comprobantes.
+"""Lo que se hace desde la plataforma con los pagos y los cobros: marcarlos, pasarlos a otra fecha y cargar comprobantes.
 
 Lo marcado se anota encima de lo que llegó y nunca lo cambia: el importe pendiente se calcula juntando las dos cosas cada vez.
-Así, cuando el pago después aparece en Tango o en el banco, no se descuenta dos veces.
+Así, cuando después aparece en Tango o en el banco, no se cuenta dos veces.
 """
 from collections import defaultdict
 from datetime import date, timedelta
@@ -15,12 +15,24 @@ from django.db import transaction
 from django.utils import timezone
 
 from . import models as m
+from .cargas import TANGO
 
 COMPROBANTE = 'Comprobante'
-OTRA = 'otra'            # Pagado desde una cuenta que la plataforma no ve: no toca la caja.
+COBRO = 'Cobro'          # Lo mismo, pero para cobrar: una factura o un cheque cargados a mano.
+MERCADO = 'Mercado_Pago'  # Lo que se libera solo: se ve en la lista y no hay nada que marcar.
+COBRAR, _, TERCEROS, _ = TANGO
+DE_COBRO = (COBRAR, TERCEROS, COBRO)
+OTRA = 'otra'            # Una cuenta que la plataforma no ve: no toca la caja.
+CHEQUE = 'cheque'        # Se cobró con un cheque: no es caja hasta que se acredita.
+SIN_CAJA = (OTRA, CHEQUE)
 MEGAS = 10
 DE_MAS = Decimal('1.20')  # Un pago con intereses puede ser mayor que lo que faltaba. Mucho mayor es un error de tipeo.
 CERO = Decimal(0)
+# La misma pantalla para los dos lados: cambia lo que dice.
+PAGOS = dict(lista='pagos', cargar='cargar', corregir='corregir', cobro=False, titulo='Por pagar', hecho='Pagado', uno='pago', quien='A quién', marcar='Marcar pagado', cuanto='Cuánto se pagó', que_cuenta='De qué cuenta', cuando='Cuándo se va a pagar',
+             pesos='Cuántos pesos salieron', movio='salieron', ya='Ya está pagado', nada='Todavía no se marcó ningún pago.', otra='Otra, que no está acá')
+COBROS = dict(lista='cobros', cargar='cargar_cobro', corregir='corregir_cobro', cobro=True, titulo='Por cobrar', hecho='Cobrado', uno='cobro', quien='De quién', marcar='Marcar cobrado', cuanto='Cuánto se cobró', que_cuenta='En qué cuenta', cuando='Cuándo se va a cobrar',
+              pesos='Cuántos pesos entraron', movio='entraron', ya='Ya está cobrado', nada='Todavía no se marcó ningún cobro.', otra='Otra, que no está acá')
 FIRMAS = ((b'%PDF-', 'application/pdf'), (b'\xff\xd8\xff', 'image/jpeg'), (b'\x89PNG\r\n\x1a\n', 'image/png'))
 NUMERO = re.compile(r'(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?|\d+\.\d{1,2}', re.ASCII)
 
@@ -38,9 +50,21 @@ def la_cuenta(cuentas, clave):
     return cuentas.get(clave) or next((c for c in cuentas.values() if clave in c['ids']), None)
 
 
+def es_cobro(origen):
+    return origen in DE_COBRO
+
+
+def lado(origen):
+    return COBROS if es_cobro(origen) else PAGOS
+
+
+def origen_de(comprobante):
+    return COMPROBANTE if comprobante.tipo == comprobante.Tipo.PAGAR else COBRO
+
+
 def en_el_saldo(marca, cuentas, hoy):
-    """¿El saldo de esa cuenta ya tiene este pago? El de hoy todavía puede ser de antes de pagar."""
-    if marca.cuenta == OTRA or marca.dia >= hoy:
+    """¿El saldo de esa cuenta ya tiene este pago o este cobro? El de hoy todavía puede ser de antes."""
+    if marca.cuenta in SIN_CAJA or marca.dia >= hoy:
         return False
     cuenta = la_cuenta(cuentas, marca.cuenta)
     # Si esa cuenta ya no está, no se sabe: se sigue restando y en «Pagado» dice que falta verlo.
@@ -64,7 +88,7 @@ class Marcas:
             self.por_pago[x.origen, x.clave].append(x)
         # El mismo pago por dos caminos: lo que se marcó en uno vale para el otro, aunque haya llegado después.
         parejas = {(COMPROBANTE, str(pk)): f['pago'] for pk, f in vinculos(cliente).items()}
-        parejas |= deudas_repetidas(cliente, set(parejas.values()))
+        parejas |= deudas_repetidas(cliente, set(parejas.values())) | {(COBRO, str(pk)): f['pago'] for pk, f in vinculos(cliente, cobros=True).items()}
         for uno, otro in parejas.items():
             suyas, ajenas = (list(self.por_pago.get(p, ())) for p in (uno, otro))
             for pago, propias, otras in ((uno, suyas, ajenas), (otro, ajenas, suyas)):
@@ -74,7 +98,7 @@ class Marcas:
                     self.por_pago[pago] = juntas
 
     def queda(self, origen, clave, importe):
-        """Lo que falta pagar. Si el origen bajó después de marcar, ese descuento ya está hecho; si subió, se suma la diferencia."""
+        """Lo que falta pagar o cobrar. Si el origen bajó después de marcar, ese descuento ya está hecho; si subió, se suma la diferencia."""
         pagos = [x for x in self.por_pago.get((origen, clave), ()) if x.tipo == m.Marca.Tipo.PAGO]
         if not pagos:
             return importe
@@ -89,17 +113,20 @@ class Marcas:
         return next((x.dia for x in reversed(self.por_pago.get((origen, clave), ())) if x.tipo == m.Marca.Tipo.FECHA), None)
 
 
-def salidas_marcadas(cliente, hoy):
-    """Lo marcado como pagado que el saldo de la cuenta todavía no muestra: se resta hoy, para no contar plata que ya salió."""
-    marcas = list(m.Marca.objects.filter(cliente=cliente, deshecha_en=None, tipo=m.Marca.Tipo.PAGO, repetida=False).exclude(cuenta=OTRA).order_by('pk'))
+def falta_en_el_saldo(cliente, hoy):
+    """Lo marcado que el saldo de la cuenta todavía no muestra. Lo pagado se resta hoy, para no contar plata que ya salió; lo cobrado se suma."""
+    marcas = list(m.Marca.objects.filter(cliente=cliente, deshecha_en=None, tipo=m.Marca.Tipo.PAGO, repetida=False).exclude(cuenta__in=SIN_CAJA).order_by('pk'))
     cuentas = cuentas_de_pago(cliente, hoy) if marcas else {}
     eventos = []
     for x in marcas:
         cuenta = la_cuenta(cuentas, x.cuenta)
         if en_el_saldo(x, cuentas, hoy) or not x.cuenta.startswith('ARS'):
             continue
-        eventos.append(dict(fecha=hoy, tipo='pagados', quien=x.quien, concepto=f"pagado el {x.dia:%d/%m}, falta verlo en {cuenta['nombre'] if cuenta else 'la cuenta'}",
-                            importe=-(x.pesos or x.importe), moneda='ARS' if x.pesos else x.moneda))
+        cobro = es_cobro(x.origen)
+        if cobro and cuenta is None:
+            continue  # Un pago se sigue restando aunque la cuenta ya no esté. Un cobro no: sería plata que nadie puede ver.
+        eventos.append(dict(fecha=hoy, tipo='cobrados' if cobro else 'pagados', quien=x.quien, concepto=f"{'cobrado' if cobro else 'pagado'} el {x.dia:%d/%m}, falta verlo en {cuenta['nombre'] if cuenta else 'la cuenta'}",
+                            importe=(x.pesos or x.importe) * (1 if cobro else -1), moneda='ARS' if x.pesos else x.moneda))
     return eventos
 
 
@@ -109,15 +136,18 @@ def adjuntos(cliente):
 
 # --- Lo cargado a mano ----------------------------------------------------------------------
 
-def comprobantes(cliente):
-    return m.Comprobante.objects.filter(cliente=cliente, borrado_en=None).order_by('vence', 'pk')
+def comprobantes(cliente, cobros=False):
+    suyos = m.Comprobante.objects.filter(cliente=cliente, borrado_en=None).order_by('vence', 'pk')
+    return suyos.exclude(tipo=m.Comprobante.Tipo.PAGAR) if cobros else suyos.filter(tipo=m.Comprobante.Tipo.PAGAR)
 
 
-def candidatas(cliente, desde, hasta, vigentes=False):
+def candidatas(cliente, desde, hasta, vigentes=False, tipo=m.Comprobante.Tipo.PAGAR):
     """Lo que hay en las otras listas en esas fechas, con el importe que figura: {(nombre, importe): [renglones]}. Por orden de llegada."""
     from .compromisos import CUOTAS, IMPUESTOS, nombre_simple
     from .cuentas import PAGAR, PROPIOS
-    campos = {PAGAR: ('proveedor', 'vencimiento'), PROPIOS: ('proveedor', 'fecha'), CUOTAS: ('banco', 'vencimiento'), IMPUESTOS: ('impuesto', 'vencimiento')}
+    # Un cheque solo puede ser un cheque: la factura que paga suele tener el mismo nombre y el mismo importe.
+    campos = {m.Comprobante.Tipo.COBRAR: {COBRAR: ('cliente', 'vencimiento')}, m.Comprobante.Tipo.CHEQUE: {TERCEROS: ('cliente', 'fecha')},
+              m.Comprobante.Tipo.PAGAR: {PAGAR: ('proveedor', 'vencimiento'), PROPIOS: ('proveedor', 'fecha'), CUOTAS: ('banco', 'vencimiento'), IMPUESTOS: ('impuesto', 'vencimiento')}}[tipo]
     filas, lista = (m.Carga.objects if vigentes else m.Carga.todos).filter(cliente=cliente, solapa__in=campos), defaultdict(list)
     for solapa, clave, d, baja, llego in filas.order_by('corrida_alta__fin', 'pk').values_list('solapa', 'clave', 'datos', 'baja_en', 'corrida_alta__fin'):
         nombre, fecha = d.get(campos[solapa][0]), date.fromisoformat(d[campos[solapa][1]])
@@ -130,14 +160,14 @@ def candidatas(cliente, desde, hasta, vigentes=False):
     return lista
 
 
-def emparejar(cliente, propios, vigentes=False, fijos=None, ocupados=()):
+def emparejar(cliente, propios, vigentes=False, fijos=None, ocupados=(), tipo=m.Comprobante.Tipo.PAGAR):
     """Cada cosa cargada a mano con su renglón de las otras listas: mismo nombre, mismo importe y casi el mismo día. Uno con uno.
     `propios`: (clave, nombres, importe, fecha, desde cuándo puede haber llegado el otro). `fijos`: las parejas que ya no se cambian."""
     from .compromisos import CERCA, nombre_simple
     if not propios:
         return {}
     margen, fijos = timedelta(days=CERCA), fijos or {}
-    otras = candidatas(cliente, min(p[3] for p in propios) - margen, max(p[3] for p in propios) + margen, vigentes)
+    otras = candidatas(cliente, min(p[3] for p in propios) - margen, max(p[3] for p in propios) + margen, vigentes, tipo)
     por_pago = {f['pago']: f for filas in otras.values() for f in filas}
     de = {fijos[p[0]]: p[0] for p in propios if fijos.get(p[0]) in por_pago}  # Renglón: a quién le tocó.
     quietos = {*de, *ocupados}
@@ -160,10 +190,13 @@ def emparejar(cliente, propios, vigentes=False, fijos=None, ocupados=()):
     return {clave: por_pago[pago] for pago, clave in de.items()}
 
 
-def vinculos(cliente):
+def vinculos(cliente, cobros=False):
     """Los comprobantes cargados acá que después llegaron por otro lado: {comprobante: renglón}. Manda el otro, también cuando allá se paga y sale de la lista.
     Lo que ya estaba al cargarlo no cuenta: la pantalla lo mostró y se contestó que era otro."""
-    suyos = [(c.pk, (c.quien, c.concepto), c.importe, c.vence, c.revisado) for c in comprobantes(cliente) if c.moneda == 'ARS']
+    suyos = defaultdict(list)
+    for c in comprobantes(cliente, cobros):
+        if c.moneda == 'ARS':
+            suyos[c.tipo].append((c.pk, (c.quien, c.concepto), c.importe, c.vence, c.revisado))
     if not suyos:
         return {}
     # Si ya se marcaron juntos, quedan juntos.
@@ -171,10 +204,10 @@ def vinculos(cliente):
     for grupo, origen, clave in m.Marca.objects.filter(cliente=cliente, deshecha_en=None).order_by('pk').values_list('grupo', 'origen', 'clave'):
         grupos[grupo].append((origen, clave))
     for juntos in grupos.values():
-        otro = next((p for p in juntos if p[0] not in (COMPROBANTE, 'Deudas')), None)
+        otro = next((p for p in juntos if p[0] not in (COMPROBANTE, COBRO, 'Deudas')), None)
         if otro:
-            fijos.update({int(clave): otro for origen, clave in juntos if origen == COMPROBANTE})
-    return emparejar(cliente, suyos, fijos=fijos)
+            fijos.update({int(clave): otro for origen, clave in juntos if origen in (COMPROBANTE, COBRO)})
+    return {pk: f for tipo, lista in suyos.items() for pk, f in emparejar(cliente, lista, fijos=fijos, tipo=tipo).items()}
 
 
 def deudas_repetidas(cliente, ocupados=()):
@@ -261,6 +294,11 @@ def por_pagar(cliente, hoy):
             iguales[0]['gemelos'].append(fila)
         else:
             filas.append(fila)
+    return completar(cliente, hoy, filas)
+
+
+def completar(cliente, hoy, filas):
+    """Para cuándo es cada cosa y cuántos archivos tiene, por fecha."""
     archivos = defaultdict(int)
     for x in adjuntos(cliente).values_list('origen', 'clave'):
         archivos[x] += 1
@@ -270,8 +308,50 @@ def por_pagar(cliente, hoy):
     return sorted(filas, key=lambda f: (f['cuando'] is None, f['cuando'] or hoy, f['quien'], f['clave']))
 
 
+def a_mano(cliente, hoy):
+    """Lo que falta cobrar cargado acá y que no llegó por Tango. Si llegó, manda Tango, también para decir que ya se cobró."""
+    suyos = list(comprobantes(cliente, cobros=True))
+    if not suyos:
+        return []
+    unidos, marcas, filas = vinculos(cliente, cobros=True), Marcas(cliente, hoy), []
+    for c in suyos:
+        clave = str(c.pk)
+        if c.pk not in unidos and (queda := marcas.queda(COBRO, clave, c.importe)):
+            filas.append(dict(origen=COBRO, clave=clave, cheque=c.tipo == c.Tipo.CHEQUE, quien=c.quien, concepto=c.concepto or ('cheque' if c.tipo == c.Tipo.CHEQUE else 'sin concepto'), empresa='', fecha=c.vence,
+                              previsto=marcas.dia(COBRO, clave), importe=queda, figura=c.importe, moneda=c.moneda))
+    return filas
+
+
+def por_cobrar(cliente, hoy):
+    """Un renglón por cosa a cobrar. Los cheques con fecha pasada van aparte: no se sabe si ya se depositaron."""
+    from .caja_futura import liberaciones  # Esa pantalla usa funciones de esta.
+    from .cuentas import pendientes, tiene_tango
+    filas = []
+    if tiene_tango(cliente):
+        filas += [dict(origen=f['solapa'], clave=f['clave'], cheque=f['solapa'] == TERCEROS, quien=f['quien'], concepto=f['detalle'], empresa=f['empresa'], fecha=f['fecha'], previsto=f['previsto'],
+                       importe=f['importe'], figura=f['figura'], total=f['total'], moneda='ARS', aparte=f['motivo'] == 'pasado')
+                  for f in pendientes(cliente, hoy) if es_cobro(f['solapa']) and f['motivo'] in ('', 'pasado') and f['importe'] > 0]
+    for f in filas:
+        f.update(gemelos=[], clase='Cheques' if f['cheque'] else 'Facturas')
+    unidos = vinculos(cliente, cobros=True)
+    if unidos:
+        marcas, estan = Marcas(cliente, hoy), {(f['origen'], f['clave']): f for f in filas}
+        for c in comprobantes(cliente, cobros=True):
+            if c.pk in unidos and (f := estan.get(unidos[c.pk]['pago'])):
+                f['gemelos'].append(dict(origen=COBRO, clave=str(c.pk), quien=c.quien, concepto=c.concepto or 'sin concepto', fecha=c.vence, moneda=c.moneda, figura=c.importe, importe=marcas.queda(COBRO, str(c.pk), c.importe)))
+    filas += [dict(f, gemelos=[], clase='Cheques' if f['cheque'] else 'Cargado a mano', aparte=f['cheque'] and (f['previsto'] or f['fecha']) < hoy) for f in a_mano(cliente, hoy)]
+    # Lo que se liberó después del último saldo todavía no se ve ahí: va junto, hoy, como en Cash flow.
+    por_dia = defaultdict(list)
+    for e in liberaciones(cliente, hoy):
+        por_dia[max(e['fecha'], hoy)].append(e)
+    for dia, suyos in por_dia.items():
+        suma, n = sum(e['importe'] for e in suyos), sum(e['cuantos'] for e in suyos)
+        filas.append(dict(origen=MERCADO, clave='', clase='Mercado Pago', cheque=False, quien='Mercado Pago libera', concepto=f"{n} venta{'' if n == 1 else 's'}", empresa='', fecha=dia, previsto=None, importe=suma, figura=suma, moneda=suyos[0]['moneda'], aparte=False, gemelos=[]))
+    return completar(cliente, hoy, filas)
+
+
 def buscar(cliente, hoy, origen, clave):
-    return next((f for f in por_pagar(cliente, hoy) if any((x['origen'], x['clave']) == (origen, clave) for x in (f, *f['gemelos']))), None)
+    return next((f for f in (por_cobrar if es_cobro(origen) else por_pagar)(cliente, hoy) if any((x['origen'], x['clave']) == (origen, clave) for x in (f, *f['gemelos']))), None)
 
 
 # --- Lo que se puede hacer ------------------------------------------------------------------
@@ -330,7 +410,7 @@ class Gestion:
     def _pendiente(self, origen, clave, queda):
         fila = buscar(self.cliente, self.hoy, origen, clave)
         if fila is None:
-            raise ValidationError('Este pago ya no está pendiente.')
+            raise ValidationError(f"Este {lado(origen)['uno']} ya no está pendiente.")
         # Se comparan como números: «100» y «100.00» son lo mismo.
         if not re.fullmatch(r'\d{1,13}(\.\d{1,6})?', queda or '', re.ASCII) or Decimal(queda) != fila['importe']:
             raise ValidationError('El importe cambió mientras lo mirabas. Fijate y volvé a confirmarlo.')
@@ -348,20 +428,37 @@ class Gestion:
     @transaction.atomic
     def pagar(self, origen, clave, datos):
         self._trabar()
-        fila = self._pendiente(origen, clave, datos.get('queda'))
-        dia = leer_dia(datos.get('dia'), 'el día en que se pagó', self.hoy - timedelta(days=365), self.hoy, 'El día del pago no puede ser futuro. Si sale más adelante, usá «Otra fecha».' if (datos.get('dia') or '') > str(self.hoy) else 'Revisá el día del pago.')
+        fila, t = self._pendiente(origen, clave, datos.get('queda')), lado(origen)
+        dia = leer_dia(datos.get('dia'), f"el día del {t['uno']}", self.hoy - timedelta(days=365), self.hoy, f"El día del {t['uno']} no puede ser futuro. Si es más adelante, usá «Otra fecha»." if (datos.get('dia') or '') > str(self.hoy) else f"Revisá el día del {t['uno']}.")
         importe = leer_importe(datos.get('importe'))
         if importe > fila['importe'] * DE_MAS:
-            raise ValidationError('Es bastante más de lo que falta pagar. Revisá el importe.')
+            raise ValidationError(f"Es bastante más de lo que falta {'cobrar' if t['cobro'] else 'pagar'}. Revisá el importe.")
         cuentas, cuenta = cuentas_de_pago(self.cliente, self.hoy), datos.get('cuenta') or ''
-        if cuenta != OTRA and cuenta not in cuentas:
-            raise ValidationError('Elegí de qué cuenta salió.')
-        pesos = None
-        if fila['moneda'] != 'ARS' and cuenta != OTRA and cuentas[cuenta]['moneda'] == 'ARS':
-            pesos = leer_importe(datos.get('pesos'), 'cuántos pesos salieron')
-        elif fila['moneda'] == 'ARS' and cuenta != OTRA and cuentas[cuenta]['moneda'] != 'ARS':
-            raise ValidationError('Es un pago en pesos: elegí una cuenta en pesos.')
-        return self._marcar(fila, m.Marca.Tipo.PAGO, dia, importe, pesos, cuenta)
+        # Un cheque no se cobra con otro cheque.
+        con_cheque = cuenta == CHEQUE and t['cobro'] and not fila.get('cheque')
+        if cuenta != OTRA and not con_cheque and cuenta not in cuentas:
+            raise ValidationError('Elegí en qué cuenta entró.' if t['cobro'] else 'Elegí de qué cuenta salió.')
+        pesos, moneda = None, 'ARS' if con_cheque else cuentas[cuenta]['moneda'] if cuenta != OTRA else fila['moneda']
+        if fila['moneda'] != 'ARS' and moneda == 'ARS':
+            pesos = leer_importe(datos.get('pesos'), 'de cuántos pesos es el cheque' if con_cheque else t['pesos'][0].lower() + t['pesos'][1:])
+        elif fila['moneda'] == 'ARS' and moneda != 'ARS':
+            raise ValidationError(f"Es un {t['uno']} en pesos: elegí una cuenta en pesos.")
+        elif fila['moneda'] == 'ARS' and datos.get('saldar') and importe < fila['importe']:
+            # Lo que falta fue una retención o un descuento: no queda nada pendiente y a la caja va lo que se movió.
+            importe, pesos = fila['importe'], importe
+        vence = leer_dia(datos.get('vence_cheque'), 'la fecha del cheque', self.hoy - timedelta(days=60), self.hoy + timedelta(days=730), 'Revisá la fecha del cheque.') if con_cheque else None
+        marca = self._marcar(fila, m.Marca.Tipo.PAGO, dia, importe, pesos, cuenta)
+        if con_cheque:
+            self._recibir_cheque(fila, marca, pesos or importe, dia, vence)
+        return marca
+
+    def _recibir_cheque(self, fila, marca, importe, dia, vence):
+        """La factura queda cobrada y ahora falta cobrar el cheque. Si ya está en la lista de Tango, no se carga otro."""
+        from .compromisos import CERCA, nombre_simple
+        quien = nombre_simple(fila['quien'])
+        if any(f['origen'] == TERCEROS and not f['gemelos'] and nombre_simple(f['quien']) == quien and f['figura'] == importe and abs((f['fecha'] - vence).days) <= CERCA for f in por_cobrar(self.cliente, self.hoy)):
+            return
+        self._guardar(m.Comprobante, tipo=m.Comprobante.Tipo.CHEQUE, envio=marca.grupo, revisado=timezone.now(), quien=fila['quien'][:120], concepto=f"Cheque por {fila['concepto']}"[:200], importe=importe, moneda='ARS', fecha=min(dia, vence), vence=vence)
 
     @transaction.atomic
     def pasar(self, origen, clave, datos):
@@ -380,7 +477,12 @@ class Gestion:
         for x in juntas:
             # Cada pago parcial se calculó sobre el anterior: se deshacen del último al primero.
             if x.tipo == m.Marca.Tipo.PAGO and m.Marca.objects.filter(cliente=self.cliente, origen=x.origen, clave=x.clave, tipo=x.tipo, deshecha_en=None, pk__gt=x.pk).exclude(grupo=x.grupo).exists():
-                raise ValidationError('Hay un pago posterior. Deshacé primero ese.')
+                raise ValidationError(f"Hay un {lado(x.origen)['uno']} posterior. Deshacé primero ese.")
+        cheque = comprobantes(self.cliente, cobros=True).filter(envio=marca.grupo).first()
+        if cheque:  # Nació con este cobro y se va con él.
+            if self._marcado(cheque):
+                raise ValidationError('El cheque de este cobro ya tiene algo marcado. Deshacé primero eso.')
+            self._sacar(cheque)
         for x in juntas:
             x.deshecha_en, x.deshecha_por = timezone.now(), self.acceso.usuario
             self.acceso.guardar(x)
@@ -400,10 +502,10 @@ class Gestion:
         """El archivo ya subido de un formulario que todavía no se terminó. Solo el propio."""
         return m.Adjunto.objects.filter(cliente=self.cliente, clave='', creado_por=self.acceso.usuario, pk=pk).first() if str(pk or '').isdigit() else None
 
-    def leer(self, datos):
+    def leer(self, datos, cobro=False):
         quien, concepto = (' '.join((datos.get(c) or '').split()) for c in ('quien', 'concepto'))
         if not quien:
-            raise ValidationError('Falta a quién hay que pagarle.')
+            raise ValidationError('Falta quién tiene que pagar.' if cobro else 'Falta a quién hay que pagarle.')
         if len(quien) > 120 or len(concepto) > 200:
             raise ValidationError('El nombre o el concepto es demasiado largo.')
         if datos.get('moneda') not in m.Moneda.values:
@@ -413,16 +515,18 @@ class Gestion:
         vence = leer_dia(datos.get('vence'), 'cuándo vence', self.hoy - lejos, self.hoy + lejos, 'Revisá cuándo vence.')
         if vence < fecha:
             raise ValidationError('El vencimiento no puede ser anterior a la fecha del comprobante.')
-        return dict(quien=quien, concepto=concepto, importe=importe, moneda=datos['moneda'], fecha=fecha, vence=vence)
+        tipo = m.Comprobante.Tipo.PAGAR if not cobro else m.Comprobante.Tipo.CHEQUE if datos.get('cheque') else m.Comprobante.Tipo.COBRAR
+        return dict(tipo=tipo, quien=quien, concepto=concepto, importe=importe, moneda=datos['moneda'], fecha=fecha, vence=vence)
 
     def parecidos(self, leido, archivo=None, menos=None):
-        """Lo que ya está y puede ser lo mismo: el mismo importe con un nombre que coincide, pendiente o recién marcado como pagado, o el mismo archivo."""
+        """Lo que ya está y puede ser lo mismo: el mismo importe con un nombre que coincide, pendiente o recién marcado, o el mismo archivo."""
         from .compromisos import nombre_simple
-        nombre, concepto, menos = nombre_simple(leido['quien']), nombre_simple(leido['concepto']), (COMPROBANTE, str(menos))
-        filas = por_pagar(self.cliente, self.hoy)
+        cobro = leido['tipo'] != m.Comprobante.Tipo.PAGAR
+        nombre, concepto, menos = nombre_simple(leido['quien']), nombre_simple(leido['concepto']), (COBRO if cobro else COMPROBANTE, str(menos))
+        filas = [f for f in (por_cobrar if cobro else por_pagar)(self.cliente, self.hoy) if f['origen'] != MERCADO]
         estan = {(x['origen'], x['clave']) for f in filas for x in (f, *f['gemelos'])}
         for x in m.Marca.objects.filter(cliente=self.cliente, tipo=m.Marca.Tipo.PAGO, repetida=False, deshecha_en=None, creado__gte=timezone.now() - timedelta(days=90)).order_by('-pk'):
-            if (x.origen, x.clave) not in estan:
+            if es_cobro(x.origen) == cobro and (x.origen, x.clave) not in estan:
                 estan.add((x.origen, x.clave))
                 filas.append(dict(origen=x.origen, clave=x.clave, quien=x.quien, concepto=x.concepto, importe=x.figuraba, figura=x.figuraba, moneda=x.moneda, cuando=x.vencia, previsto=None, gemelos=[], pagado=True))
         iguales = []
@@ -442,7 +546,7 @@ class Gestion:
         self._trabar()
         nuevo = self._guardar(m.Comprobante, envio=envio, revisado=timezone.now(), **leido)
         if archivo:
-            self.asignar(archivo, COMPROBANTE, str(nuevo.pk))
+            self.asignar(archivo, origen_de(nuevo), str(nuevo.pk))
         return nuevo
 
     @transaction.atomic
@@ -464,17 +568,28 @@ class Gestion:
         archivo.borrado_en = timezone.now()
         self.acceso.guardar(archivo)
 
-    def propio(self, clave):
-        """Un comprobante que todavía se puede corregir o quitar: nadie marcó nada sobre él."""
-        c = comprobantes(self.cliente).filter(pk=clave).first() if str(clave).isdigit() else None
-        if c is None or m.Marca.objects.filter(cliente=self.cliente, origen=COMPROBANTE, clave=str(c.pk), deshecha_en=None).exists():
+    def _marcado(self, c):
+        return m.Marca.objects.filter(cliente=self.cliente, origen=origen_de(c), clave=str(c.pk), deshecha_en=None).exists()
+
+    def _sacar(self, c):
+        c.borrado_en = timezone.now()
+        # Sus archivos se van con él: si no, volver a cargar el mismo avisaría que ya está.
+        for archivo in adjuntos(self.cliente).filter(origen=origen_de(c), clave=str(c.pk)):
+            archivo.borrado_en = c.borrado_en
+            self.acceso.guardar(archivo)
+        return self.acceso.guardar(c)
+
+    def propio(self, clave, cobro=False):
+        """Un comprobante que todavía se puede corregir o quitar: nadie marcó nada sobre él y no nació al cobrar una factura."""
+        c = comprobantes(self.cliente, cobro).filter(pk=clave).first() if str(clave).isdigit() else None
+        if c is None or self._marcado(c) or c.envio and m.Marca.objects.filter(cliente=self.cliente, grupo=c.envio, deshecha_en=None).exists():
             return None
         return c
 
     @transaction.atomic
     def corregir(self, clave, leido):
         self._trabar()
-        c = self.propio(clave)
+        c = self.propio(clave, leido['tipo'] != m.Comprobante.Tipo.PAGAR)
         if c is None:
             raise ValidationError('Este comprobante tiene algo marcado. Deshacelo primero.')
         for campo, valor in leido.items():
@@ -483,14 +598,9 @@ class Gestion:
         return self.acceso.guardar(c)
 
     @transaction.atomic
-    def quitar(self, clave):
+    def quitar(self, clave, cobro=False):
         self._trabar()
-        c = self.propio(clave)
+        c = self.propio(clave, cobro)
         if c is None:
             raise ValidationError('Este comprobante tiene algo marcado. Deshacelo primero.')
-        c.borrado_en = timezone.now()
-        # Sus archivos se van con él: si no, volver a cargar el mismo avisaría que ya está.
-        for archivo in adjuntos(self.cliente).filter(origen=COMPROBANTE, clave=str(c.pk)):
-            archivo.borrado_en = c.borrado_en
-            self.acceso.guardar(archivo)
-        return self.acceso.guardar(c)
+        return self._sacar(c)

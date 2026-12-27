@@ -126,6 +126,13 @@
   // Un segundo toque mientras se está guardando no manda el formulario otra vez.
   function unaVez(donde) { donde.querySelectorAll('main form[method="post"], dialog form[method="post"], .ficha form[method="post"]').forEach(function (f) { f.addEventListener('submit', function (e) { if (f.dataset.va) e.preventDefault(); f.dataset.va = '1'; setTimeout(function () { delete f.dataset.va; }, 4000); }); }); }
 
+  // «El resto es retención o descuento» aparece cuando se escribe menos de lo que falta.
+  function resto(donde) { donde.querySelectorAll('[data-resto]').forEach(function (r) {
+    var i = r.closest('form').elements.importe, n = function (t) { t = t.replace(/[^\d.,]/g, ''); return parseFloat(t.indexOf(',') > -1 || /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t); };
+    var ver = function () { r.hidden = !(n(i.value) < parseFloat(r.closest('form').elements.queda.value)); if (r.hidden) r.querySelector('input').checked = false; };
+    i.addEventListener('input', ver); ver();
+  }); }
+
   document.addEventListener('DOMContentLoaded', function () {
     var ocultar = document.getElementById('ocultar'), fijar = document.getElementById('fijar'), lado = document.getElementById('lado'), cinta = document.querySelector('.cinta');
     if (ocultar) {
@@ -182,11 +189,11 @@
         x.type = 'button'; x.className = 'cerrar'; x.textContent = '×'; x.setAttribute('aria-label', 'Cerrar');
         d.setAttribute('aria-label', ficha.querySelector('h1').textContent); d.append(x, document.importNode(ficha, true)); document.body.appendChild(d);
         x.onclick = function () { d.close(); }; d.onclick = function (c) { if (c.target === d) d.close(); }; d.onclose = function () { d.remove(); e.focus(); };
-        unaVez(d); d.showModal(); (d.querySelector('.paso[open] input:not([type="hidden"])') || d.querySelector('h1')).focus();
+        unaVez(d); resto(d); d.showModal(); (d.querySelector('.paso[open] input:not([type="hidden"])') || d.querySelector('h1')).focus();
         if (ocultar && raiz.classList.contains('oculto')) pintar();
       }).catch(function () { location.href = e.href; });
     }); });
-    unaVez(document);
+    unaVez(document); resto(document);
     // Buscar dentro de la lista, sin ir al servidor: abre los tramos que tienen algo.
     var filtrar = document.getElementById('filtrar');
     if (filtrar) {
@@ -199,6 +206,7 @@
         document.getElementById('sin-resultados').hidden = !!hay;
         document.body.classList.toggle('buscando', !!q); // Los totales de cada tramo no son los de la búsqueda.
       });
+      if (filtrar.value) filtrar.dispatchEvent(new Event('input'));
     }
     // Cargar un comprobante: el nombre del archivo elegido, arrastrarlo, y lo del pago solo si ya se pagó.
     var carga = document.querySelector('.carga');

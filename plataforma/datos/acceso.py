@@ -16,10 +16,10 @@ REGLAS = {
 REGLAS.update({m.Membresia: {'ver': {'dueno'}, 'guardar': set()},
                m.Cuenta: {'ver': {'dueno', 'operativo'}, 'guardar': {'dueno'}},
                m.ParametroCliente: {'ver': {'dueno', 'operativo'}, 'guardar': {'dueno'}}})
-# Lo que se hace en «Por pagar». Por ahora, solo el dueño y el equipo.
+# Lo que se hace en «Por pagar» y «Por cobrar». Por ahora, solo el dueño y el equipo.
 REGLAS.update({modelo: {'ver': {'dueno', 'operativo'}, 'guardar': {'dueno'}} for modelo in (m.Adjunto, m.Comprobante, m.Marca)})
 # Qué pantallas ve cada persona de un cliente. Tablas, Historial y Buscar son del equipo de finauto.
-PANTALLAS = {'dueno': {'inicio', 'caja', 'pagos', 'cuentas', 'cruce', 'stock', 'mes', 'ventas'}, 'operativo': {'cuentas', 'cruce', 'stock'}}
+PANTALLAS = {'dueno': {'inicio', 'caja', 'pagos', 'cobros', 'cuentas', 'cruce', 'stock', 'mes', 'ventas'}, 'operativo': {'cuentas', 'cruce', 'stock'}}
 # Titulares no es de ningún cliente: son noticias públicas.
 SOLO_CONSOLA = {m.Aviso, m.Bajada, m.Guardado, m.LlaveEnvio, m.Original, m.Secreto, m.RegistroAcceso, m.Titulares}
 EDITABLES = tuple(modelo for modelo, reglas in REGLAS.items() if reglas['guardar'])

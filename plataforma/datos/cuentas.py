@@ -121,6 +121,9 @@ def pendientes(cliente, hoy, empresa='', estimar=False):
 def sin_lo_marcado(cliente, hoy, filas, estimar=False):
     marcas = Marcas(cliente, hoy, estimar)
     filas = [dict(f, figura=f['importe'], importe=marcas.queda(f['solapa'], f['clave'], f['importe']), previsto=marcas.dia(f['solapa'], f['clave'])) for f in filas]
+    for f in filas:
+        if f['motivo'] == 'pasado' and f['previsto'] and f['previsto'] >= hoy:
+            f.update(motivo='', dias=(f['previsto'] - hoy).days)  # Alguien dijo cuándo se deposita: ya no hay nada que revisar.
     return [f for f in filas if f['importe'] or not f['figura']]
 
 
@@ -232,8 +235,9 @@ def pantalla_cuentas(cliente, pedida=''):
     vieja = f'Vencido antes del {desde:%d/%m/%Y}' if fija else f'Vencido hace más de {VIEJA} días'
     enteras, sobras = armar(cliente, hoy, empresa)
     filas = sin_lo_marcado(cliente, hoy, enteras)
-    por_pagar = lambda lista: sumar(f for f in lista if f['solapa'] in (PAGAR, PROPIOS) and not f['motivo'])
-    marcado = por_pagar(enteras) - por_pagar(filas)
+    quedan = {(f['solapa'], f['clave']): f['importe'] for f in filas}
+    marcado = lambda *solapas: sum((f['importe'] - quedan.get((f['solapa'], f['clave']), CERO) for f in enteras if f['solapa'] in solapas and not f['motivo']), CERO)
+    marcados = [(mostrar(v, 'n', MONEDA), t, enlace) for v, t, enlace in ((marcado(PAGAR, PROPIOS), 'pagado', 'pagos'), (marcado(COBRAR, TERCEROS), 'cobrado', 'cobros')) if v]
     listas = separar(filas)
     mirar = {(s, e): d for (s, e), d in llegaron.items() if not empresa or e == empresa}
     ultima = max(mirar.values())
@@ -257,5 +261,5 @@ def pantalla_cuentas(cliente, pedida=''):
         # Que una lista no llegue no es lo mismo que no tener nada pendiente.
         faltan=[de(s, e) for e in ([empresa] if empresa else empresas) for s in TANGO if (s, e) not in llegaron],
         cobrar=total(listas[COBRAR]), pagar=total(listas[PAGAR]), terceros=total(listas[TERCEROS]), propios=total(listas[PROPIOS]),
-        tramos=tramos, suma=suma, nombres=[('Quién más debe', 'Cliente', por_nombre(listas[COBRAR])), ('A quién más se debe', 'Proveedor', por_nombre(listas[PAGAR]))],
-        revisar=revisar, filas=len(filas), marcado=mostrar(marcado, 'n', MONEDA) if marcado else '')
+        tramos=tramos, suma=suma, nombres=[('Quién más debe', 'Cliente', por_nombre(listas[COBRAR]), 'cobros'), ('A quién más se debe', 'Proveedor', por_nombre(listas[PAGAR]), 'pagos')],
+        revisar=revisar, filas=len(filas), marcados=marcados)

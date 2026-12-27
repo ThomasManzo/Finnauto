@@ -549,7 +549,13 @@ class HechoAca(DatoCliente):
 
 
 class Comprobante(HechoAca):
-    """Algo para pagar cargado a mano. No se borra de la base: queda con la fecha en que se quitó."""
+    """Algo para pagar o para cobrar, cargado a mano. No se borra de la base: queda con la fecha en que se quitó."""
+    class Tipo(models.TextChoices):
+        PAGAR = "pagar", "A pagar"
+        COBRAR = "cobrar", "A cobrar"
+        CHEQUE = "cheque", "Cheque de un cliente"
+
+    tipo = models.CharField(max_length=6, choices=Tipo.choices, default=Tipo.PAGAR)
     quien = models.CharField(max_length=120)
     concepto = models.CharField(max_length=200, blank=True)
     importe = dinero()
@@ -559,7 +565,7 @@ class Comprobante(HechoAca):
     borrado_en = models.DateTimeField(null=True)
     # Cuándo se confirmó que no era nada de lo que ya estaba. Solo puede ser lo mismo que algo que llegue después.
     revisado = models.DateTimeField(default=timezone.now)
-    # El número de cada formulario: si llega dos veces, se carga una sola.
+    # El número de cada formulario: si llega dos veces, se carga una sola. En un cheque que nació al cobrar una factura, es el grupo de ese cobro.
     envio = models.UUIDField(null=True)
 
     class Meta:
@@ -597,7 +603,8 @@ class Marca(SobrePago):
     tipo = models.CharField(max_length=5, choices=Tipo.choices)
     dia = models.DateField()
     importe = dinero(null=True)
-    pesos = dinero(null=True)  # Cuánto salió en pesos, si lo pagado estaba en dólares.
+    # Cuántos pesos se movieron, si no es lo mismo que `importe`: estaba en dólares, o una parte fue retención o descuento.
+    pesos = dinero(null=True)
     cuenta = models.CharField(max_length=160, blank=True)
     # El mismo pago cargado por dos caminos: se marca en los dos y se resta de la caja una sola vez.
     repetida = models.BooleanField(default=False)

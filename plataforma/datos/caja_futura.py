@@ -16,7 +16,7 @@ from . import models as m
 from .cargas import normalizar
 from .compromisos import DIA_GASTOS, buscar_repetida, nombre_simple, para_la_caja, vigente
 from .cuentas import COBRAR, DIAS_FOTO, NOMBRES, PAGAR, PROPIOS, TERCEROS, fotos, pendientes, tiene_tango
-from .gestion import COMPROBANTE, deudas_cargadas, salidas_marcadas
+from .gestion import COMPROBANTE, a_mano, deudas_cargadas, falta_en_el_saldo
 from .inicio import cajas, dia_corto, dia_y_mes, dolares, pagos, plata
 from .tablas import importe, mostrar
 
@@ -27,7 +27,7 @@ SUBA = Decimal('1.10')
 MONEDA = 'ARS'
 CENTAVO = Decimal('0.01')
 TIPOS = {'mp': 'Mercado Pago', COBRAR: 'Clientes', TERCEROS: 'Cheques de terceros', PAGAR: 'Proveedores', PROPIOS: 'Cheques propios', 'bancos': 'Préstamos', 'gastos_bancarios': 'Gastos bancarios',
-         'gastos': 'Gastos fijos', 'honorarios': 'Honorarios y dividendos', 'pagados': 'Pagado, falta ver en el banco'}
+         'gastos': 'Gastos fijos', 'honorarios': 'Honorarios y dividendos', 'pagados': 'Pagado, falta ver en el banco', 'cobrados': 'Cobrado, falta ver en el banco'}
 
 
 def sin_liberar(cliente, hoy, moneda):
@@ -56,7 +56,7 @@ def liberaciones(cliente, hoy):
             dia[0] += monto > 0
             dia[1] += monto
         eventos += [dict(fecha=dia, tipo='mp', quien='Mercado Pago libera', concepto=f"{n} cobro{'' if n == 1 else 's'}",
-                         importe=total, moneda=MONEDA) for dia, (n, total) in por_dia.items()]
+                         importe=total, moneda=MONEDA, cuantos=n) for dia, (n, total) in por_dia.items()]
     return eventos
 
 
@@ -91,6 +91,15 @@ def salidas(cliente, hoy):
     return [dict(fecha=p['fecha'], tipo='deudas' if p['deuda'] else 'contenedores', quien=p['quien'], concepto=p['concepto'],
                  importe=-p['importe'], moneda=p['moneda'], socios=p['socios'], aca=p['origen'] == COMPROBANTE)
             for p in pagos(cliente, hoy)]
+
+
+def entradas(cliente, hoy):
+    """Lo cargado a mano para cobrar, con las mismas reglas que lo de Tango: lo vencido no se cuenta."""
+    eventos = []
+    for f in a_mano(cliente, hoy):
+        dia = f['previsto'] or f['fecha']
+        eventos.append(dict(fecha=None if dia < hoy else dia, tipo=TERCEROS if f['cheque'] else COBRAR, quien=f['quien'], concepto=f['concepto'], importe=f['importe'], moneda=f['moneda'], vencido=dia < hoy))
+    return eventos
 
 
 def sin_repetir(eventos, cliente, hoy, hasta):
@@ -262,9 +271,11 @@ def escribir(eventos):
     for tipo, quien, concepto in (('mp', None, 'cobros ya hechos'), (COBRAR, 'Clientes', 'facturas'), (TERCEROS, 'Cheques en cartera', 'de terceros'),
                                   (PAGAR, 'Proveedores', 'facturas'), (PROPIOS, 'Cheques propios', 'por debitar'),
                                   ('bancos', 'Préstamos', 'cuotas'), ('impuestos', 'Impuestos', 'vencimientos')):
-        juntos = [e for e in eventos if e['tipo'] == tipo]
-        if juntos and not any(e.get('vencido') or e.get('impago') for e in juntos):
-            eventos = [e for e in eventos if e['tipo'] != tipo] + [dict(juntos[0], importe=sum(e['importe'] for e in juntos), fecha=None, quien=quien or juntos[0]['quien'], concepto=concepto)]
+        for moneda in dict.fromkeys(e['moneda'] for e in eventos):
+            juntos = [e for e in eventos if (e['tipo'], e['moneda']) == (tipo, moneda)]
+            if not juntos or any(e.get('vencido') or e.get('impago') for e in juntos):
+                continue
+            eventos = [e for e in eventos if (e['tipo'], e['moneda']) != (tipo, moneda)] + [dict(juntos[0], importe=sum(e['importe'] for e in juntos), fecha=None, quien=quien or juntos[0]['quien'], concepto=concepto)]
     return [dict(quien=e['quien'], concepto=e['concepto'], texto=mostrar(e['importe'] if e['tipo'] == 'mp' else abs(e['importe']), 'n', e['moneda']), fecha=None if e.get('impago') else e['fecha']) for e in eventos]
 
 
@@ -299,7 +310,7 @@ def reunir(cliente, hoy):
         return None
     oficial = next((d['fila'] for d in dolares(cliente, hoy) if d['tipo'] == 'oficial' and d['fila'].venta), None)
     hasta = hoy + timedelta(days=DIAS)
-    eventos = liberaciones(cliente, hoy) + salidas(cliente, hoy) + salidas_marcadas(cliente, hoy) + gastos_fijos(cliente, hoy, hasta)
+    eventos = liberaciones(cliente, hoy) + salidas(cliente, hoy) + entradas(cliente, hoy) + falta_en_el_saldo(cliente, hoy) + gastos_fijos(cliente, hoy, hasta)
     tango = listas_tango(cliente, hoy) if tiene_tango(cliente) else None
     if tango:
         eventos += de_tango(cliente, hoy)
@@ -331,7 +342,7 @@ def pantalla_caja(cliente, pedidos=()):
                 bool(tasa and any(e['moneda'] == 'USD' and ('socios' in pedidos or not e.get('socios')) for e in eventos))),
                ('socios', 'La empresa paga lo de los socios', 'Son los contenedores cargados con pago de los socios.', bool(de_socios)),
                ('clientes', f'Los clientes pagan {DEMORA_CLIENTES} días más tarde', 'Solo las facturas que todavía no vencieron.', any(e['tipo'] == COBRAR and e['fecha'] for e in eventos)),
-               ('vencido', 'Se cobra todo lo vencido', format_html('Son {}, al final de los {} días.', plata(mostrar(sum(e['importe'] for e in eventos if e.get('vencido')), 'n', MONEDA)), DIAS), any(e.get('vencido') for e in eventos)),
+               ('vencido', 'Se cobra todo lo vencido', format_html('Son {}, al final de los {} días.', plata(mostrar(sum(e['importe'] if e['moneda'] == MONEDA else (e['importe'] * (tasa or 0)).quantize(CENTAVO, ROUND_HALF_UP) for e in eventos if e.get('vencido')), 'n', MONEDA)), DIAS), any(e.get('vencido') for e in eventos)),
                ('bancos', 'No se pagan las cuotas de los bancos', format_html('Son {} en estos {} días. Se siguen debiendo.', suman(e for e in eventos if e['tipo'] == 'bancos' and not e.get('impago') and e['fecha'] <= hasta), DIAS),
                 any(e['tipo'] == 'bancos' and not e.get('impago') and e['fecha'] <= hasta for e in eventos)),
                ('impago', 'Se paga hoy lo vencido con bancos e impuestos', format_html('Son {}.', suman(e for e in eventos if e.get('impago'))), any(e.get('impago') for e in eventos))]
