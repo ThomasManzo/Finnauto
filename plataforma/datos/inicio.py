@@ -15,7 +15,7 @@ from .bancos import acuerdos_por_vencer, cuentas_propias, normalizar, sin_repeti
 from .compromisos import con_fecha, hay_listas
 from .cruce import aviso_guardado, tiene_cruce
 from .cuentas import resumen_inicio, tiene_tango
-from .gestion import COMPROBANTE, Marcas, cerrados_en_tango, comprobantes
+from .gestion import COMPROBANTE, Marcas, por_su_cuenta
 from .estado_bajadas import FUENTES, panel_bajadas
 from .resumen import CANALES, MESES, bajada_entera, cubierto, limite_cobertura, nombre_mes, pantalla_mes, sin_huecos
 from .resumen_mes import resumen_ventas
@@ -76,6 +76,8 @@ def cajas(cliente, hoy):
         for f in filas:
             c = f['cuenta']
             f['nombre'] = f'{c.entidad} {c.identificador}' if entidades.count(c.entidad) > 1 else c.entidad
+            # El nombre cambia si aparece otra cuenta del mismo banco. Esto no.
+            f['ids'] = [f'{c.entidad} {c.identificador}']
     propias, sueltos = cuentas_propias(cliente, hoy)
     dobles = sin_repetir(por_moneda['ARS'], propias) if propias else []
     if propias:
@@ -99,7 +101,7 @@ def cajas(cliente, hoy):
         # El primero de la lista es solo para comparar: el gráfico muestra los 30 de después.
         repite.discard(dias[0])
         grupo.update(total=serie[-1][1], ultimo=ultimo, hace_un_mes=serie[0][1], repetidos=len(repite), repite=repite, serie=serie[1:],
-                     cuentas=[dict(nombre=c['nombre'], valor=mostrar(s[f[-1]], 'n', moneda), fecha=f[-1], caja=c.get('caja'), importe=s[f[-1]], cierre=c.get('cierre'),
+                     cuentas=[dict(nombre=c['nombre'], ids=c['ids'], valor=mostrar(s[f[-1]], 'n', moneda), fecha=f[-1], caja=c.get('caja'), importe=s[f[-1]], cierre=c.get('cierre'),
                                    # Contra hoy: si todo se atrasó a la par, comparar entre ellas no lo mostraría.
                                    hasta=max(f[-1], c.get('hasta') or f[-1]), vieja=(hoy - max(f[-1], c.get('hasta') or f[-1])).days > DIAS_AVISO, limite=limite(s[f[-1]], c.get('descubierto'), moneda)) for c, s, f in con_dato])
         grupo['cuentas'] = juntar_efectivo(grupo['cuentas'], moneda)
@@ -114,7 +116,7 @@ def juntar_efectivo(cuentas, moneda):
     # La fecha es la de la más atrasada: una caja al día no puede tapar a otra que no se cargó.
     fecha = min(c['hasta'] for c in efectivo)
     suma = sum(c['importe'] for c in efectivo)
-    juntas = dict(nombre='Cajas en efectivo', valor=mostrar(suma, 'n', moneda), importe=suma, fecha=fecha, hasta=fecha, caja=True, cierre=min((c['cierre'] for c in efectivo)),
+    juntas = dict(nombre='Cajas en efectivo', ids=['efectivo'], valor=mostrar(suma, 'n', moneda), importe=suma, fecha=fecha, hasta=fecha, caja=True, cierre=min((c['cierre'] for c in efectivo)),
                   vieja=any(c['vieja'] for c in efectivo), limite=None, partes=[(c['nombre'], c['valor']) for c in efectivo])
     return [c for c in cuentas if not c['caja']] + [juntas]
 
@@ -199,10 +201,9 @@ def dolares(cliente, hoy):
 def pagos(cliente, hoy):
     """Lo que falta pagar: deudas sin marcar como pagadas, comprobantes cargados acá y pagos de contenedores marcados «previsto», sin lo que se marcó en «Por pagar».
     Una deuda con fecha de pago y sin marcar como pagada se contradice: se suma igual, y se avisa al lado del total."""
-    lista, marcas, suyos = [], Marcas(cliente, hoy), list(comprobantes(cliente))
+    lista, marcas = [], Marcas(cliente, hoy)
     filas = list(m.Carga.objects.filter(cliente=cliente, solapa__in=('Deudas', 'Contenedor_pagos')).values_list('solapa', 'clave', 'datos'))
-    cerrados = cerrados_en_tango(cliente, suyos)
-    filas += [(COMPROBANTE, str(c.pk), dict(acreedor=c.quien, concepto=c.concepto, importe=c.importe, moneda=c.moneda, vencimiento=c.vence.isoformat(), pagada=False)) for c in suyos if c.pk not in cerrados]
+    filas += [(COMPROBANTE, str(c.pk), dict(acreedor=c.quien, concepto=c.concepto, importe=c.importe, moneda=c.moneda, vencimiento=c.vence.isoformat(), pagada=False)) for c in por_su_cuenta(cliente, hoy)]
     for origen, clave, d in filas:
         deuda = origen != 'Contenedor_pagos'
         if (d.get('pagada') is not False) if deuda else str(d.get('estado') or '').strip().casefold() != 'previsto':

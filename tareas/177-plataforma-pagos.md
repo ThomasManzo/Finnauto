@@ -17,8 +17,10 @@ Pedido de Thomas (27/12): que la plataforma no sea solo información. Primero: c
 - Sin marcas, todos los números tienen que ser iguales a los de antes.
 
 ## Qué hice (27/12)
-- Programado por Claude. 26 pruebas nuevas; toda la batería bien (1.182).
+- Programado por Claude. 36 pruebas nuevas; toda la batería bien (1.192).
 - Con una copia de los datos reales: los importes de 14 pantallas son idénticos a los de antes, y vuelven a serlo después de marcar y deshacer todo.
 - Uso real en el navegador, 58 pasos: cargar con y sin archivo, repetido, ya pagado, en dólares, parcial, doble toque, otra fecha, adjuntar, archivos falsos o pesados, corregir, quitar, filtros, buscador. También en el teléfono y sin JavaScript. Tres fallas encontradas así y corregidas: el archivo de un comprobante quitado seguía contando como cargado, adjuntar dos veces el mismo daba error y los totales en dólares se salían de su lugar.
 - Para instalar: migración 0022 y darle el permiso `administrar_todos_los_clientes` a quien vaya a guardar.
 - Queda para después: cobros, extractos, conectar sistemas y leer solos los datos del comprobante.
+- Astra marcó ocho cosas, todas corregidas y con su prueba: una factura marcada antes de llegar de Tango se contaba dos veces; una factura vieja podía cerrar un comprobante nuevo; «Es otro» no se respetaba; la estimación descontaba pagos que el banco no mostraba; otra cuenta al día daba el pago por debitado; dos pedidos juntos cargaban dos; un borrador lo podía ver otro usuario del mismo cliente; y un archivo podía cambiar de comprobante.
+- **Cómo se sabe que un comprobante y un renglón de Tango son lo mismo:** mismo nombre, mismo importe, hasta 3 días de diferencia y que el de Tango haya llegado después de cargarlo. Lo que ya estaba se pregunta en el momento.

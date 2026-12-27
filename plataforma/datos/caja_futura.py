@@ -16,7 +16,7 @@ from . import models as m
 from .cargas import normalizar
 from .compromisos import DIA_GASTOS, buscar_repetida, nombre_simple, para_la_caja, vigente
 from .cuentas import COBRAR, DIAS_FOTO, NOMBRES, PAGAR, PROPIOS, TERCEROS, fotos, pendientes, tiene_tango
-from .gestion import deudas_cargadas, salidas_marcadas
+from .gestion import COMPROBANTE, deudas_cargadas, salidas_marcadas
 from .inicio import cajas, dia_corto, dia_y_mes, dolares, pagos, plata
 from .tablas import importe, mostrar
 
@@ -89,7 +89,7 @@ def gastos_fijos(cliente, hoy, hasta):
 def salidas(cliente, hoy):
     """Deudas y pagos de contenedores: la misma lista que «Falta pagar», más quién paga cada contenedor."""
     return [dict(fecha=p['fecha'], tipo='deudas' if p['deuda'] else 'contenedores', quien=p['quien'], concepto=p['concepto'],
-                 importe=-p['importe'], moneda=p['moneda'], socios=p['socios'])
+                 importe=-p['importe'], moneda=p['moneda'], socios=p['socios'], aca=p['origen'] == COMPROBANTE)
             for p in pagos(cliente, hoy)]
 
 
@@ -105,7 +105,8 @@ def sin_repetir(eventos, cliente, hoy, hasta):
         if e['tipo'] in ('bancos', 'impuestos') and not e.get('impago') and e['concepto'] != 'estimado':
             otras[nombre_simple(e['quien']), -e['importe']].append(e['fecha'])
     for e in eventos:
-        if e['tipo'] == 'deudas' and e['moneda'] == MONEDA:
+        # De los comprobantes cargados acá ya se sabe cuáles están en otra lista: esos no llegan hasta este punto.
+        if e['tipo'] == 'deudas' and e['moneda'] == MONEDA and not e.get('aca'):
             igual = buscar_repetida(otras, (e['quien'], e['concepto']), -e['importe'], e['fecha'], hasta)
             e.update(repetida=igual is True, parecida=igual == 'parecida')
     return eventos

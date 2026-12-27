@@ -557,6 +557,13 @@ class Comprobante(HechoAca):
     fecha = models.DateField()
     vence = models.DateField()
     borrado_en = models.DateTimeField(null=True)
+    # Cuándo se confirmó que no era nada de lo que ya estaba. Solo puede ser lo mismo que algo que llegue después.
+    revisado = models.DateTimeField(default=timezone.now)
+    # El número de cada formulario: si llega dos veces, se carga una sola.
+    envio = models.UUIDField(null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('cliente', 'envio'), name='comprobante_envio')]
 
 
 class SobrePago(HechoAca):

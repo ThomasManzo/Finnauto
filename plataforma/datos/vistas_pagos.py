@@ -2,9 +2,11 @@
 from collections import defaultdict
 from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from uuid import UUID, uuid4
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import Q
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -15,7 +17,7 @@ from django.views.decorators.http import require_http_methods
 
 from . import models as m
 from .cuentas import PAGAR, PROPIOS
-from .gestion import COMPROBANTE, OTRA, Gestion, adjuntos, buscar, comprobantes, cuentas_de_pago, en_el_saldo, por_pagar
+from .gestion import COMPROBANTE, OTRA, Gestion, adjuntos, buscar, comprobantes, cuentas_de_pago, en_el_saldo, la_cuenta, por_pagar, vinculos
 from .inicio import dia_corto, sumar
 from .tablas import mostrar
 from .vistas import anotar, con_cliente, menu, pantalla
@@ -39,6 +41,8 @@ def presentar(f, hoy):
         chips.append((f"Pasado al {dia_corto(f['previsto'])}", ''))
     if f['importe'] != f['figura']:
         chips.append((f"Queda de {texto(f['figura'], f['moneda'])}", ''))
+    if f.get('pagado'):
+        chips.append(('Ya está marcado como pagado', 'verde'))
     if f.get('debito'):
         chips.append((f"Parece pagado el {dia_corto(f['debito']['fecha'])}", 'ambar'))
     if f.get('socios'):
@@ -93,7 +97,7 @@ def hechos(cliente, hoy):
     archivos = set(adjuntos(cliente).values_list('origen', 'clave'))
     lista = []
     for x in marcas:
-        cuenta, chips = cuentas.get(x.cuenta), []
+        cuenta, chips = la_cuenta(cuentas, x.cuenta), []
         if x.cuenta != OTRA:
             chips.append(('Ya está en el saldo', 'verde') if en_el_saldo(x, cuentas, hoy) else ('Falta verlo en el banco', ''))
         if (x.origen, x.clave) in siguen and siguen[x.origen, x.clave] >= x.figuraba:
@@ -137,6 +141,9 @@ def armar_ficha(cliente, acceso, gestion, origen, clave):
     hoy = gestion.hoy
     fila = buscar(cliente, hoy, origen, clave)
     claves = [(x['origen'], x['clave']) for x in (fila, *fila['gemelos'])] if fila else [(origen, clave)]
+    if fila is None:  # Ya pagado: lo marcado o el archivo pueden estar en el comprobante que era lo mismo.
+        parejas = [((COMPROBANTE, str(pk)), f['pago']) for pk, f in vinculos(cliente).items()]
+        claves += [otro for par in parejas for uno, otro in (par, par[::-1]) if uno == (origen, clave)]
     suyas = [x for o, c in claves for x in m.Marca.objects.filter(cliente=cliente, origen=o, clave=c, deshecha_en=None).select_related('creado_por').order_by('pk')]
     vistas, marcas = set(), []
     for x in sorted(suyas, key=lambda x: x.pk):
@@ -153,7 +160,7 @@ def armar_ficha(cliente, acceso, gestion, origen, clave):
         importe=mostrar(fila['importe'], 'n') if fila else '', queda=str(fila['importe']) if fila else '', sugerido=(fila['debito']['fecha'] if fila and fila.get('debito') else hoy), cuentas=[(k, c['nombre']) for k, c in cuentas.items() if que['moneda'] != 'ARS' or c['moneda'] == 'ARS'],
         en_dolares=que['moneda'] != 'ARS', manana=hoy + timedelta(days=1), hasta=max(dias_pago, default=None), cerrado=fila is None and not marcas,
         marcas=[dict(pk=x.pk, pago=x.tipo == m.Marca.Tipo.PAGO, dia=x.dia, texto=texto(x.importe, x.moneda) if x.importe else '', por=x.creado_por,
-                     cuenta='otra cuenta' if x.cuenta == OTRA else cuentas[x.cuenta]['nombre'] if x.cuenta in cuentas else x.cuenta[4:]) for x in marcas],
+                     cuenta='otra cuenta' if x.cuenta == OTRA else c['nombre'] if (c := la_cuenta(cuentas, x.cuenta)) else x.cuenta[4:]) for x in marcas],
         archivos=[a for o, c in claves for a in adjuntos(cliente).filter(origen=o, clave=c).order_by('pk')],
         corregir=next((c for o, c in claves if o == COMPROBANTE and gestion.propio(c)), None))
 
@@ -227,13 +234,12 @@ def cargar(request, cliente, acceso, clave=None):
                 borrador = gestion.adjuntar(request.FILES['archivo'])
             if puesto.get('es') and '/' in puesto['es']:
                 return adjuntar_a(request, cliente, gestion, borrador, *puesto['es'].split('/', 1))
-            leido = gestion.leer(puesto)
-            if not puesto.get('igual'):
-                iguales, repetido = gestion.parecidos(leido, borrador, clave)
-            if not iguales and not repetido:
-                return guardar(request, cliente, gestion, leido, borrador, puesto, clave)
+            respuesta, iguales, repetido = guardar(request, cliente, gestion, borrador, puesto, clave)
+            if respuesta:
+                return respuesta
         except ValidationError as e:
             error = e.messages[0]
+    puesto['envio'] = leer_envio(puesto.get('envio')) or uuid4()
     cuentas = cuentas_de_pago(cliente, hoy)
     todas = por_pagar(cliente, hoy)
     return render(request, 'datos/cargar.html', dict(base(request, cliente, acceso), puesto=puesto, error=error, borrador=borrador, corrige=clave, hoy=hoy, iguales=[presentar(f, hoy) for f in iguales],
@@ -242,7 +248,7 @@ def cargar(request, cliente, acceso, clave=None):
 
 
 def adjuntar_a(request, cliente, gestion, borrador, origen, clave):
-    if buscar(cliente, gestion.hoy, origen, clave) is None:
+    if buscar(cliente, gestion.hoy, origen, clave) is None and not m.Marca.objects.filter(cliente=cliente, origen=origen, clave=clave, deshecha_en=None).exists():
         raise ValidationError('Ese pago ya no está pendiente.')
     if borrador:
         esta = adjuntos(cliente).filter(origen=origen, clave=clave, sha256=borrador.sha256).exists()
@@ -252,15 +258,36 @@ def adjuntar_a(request, cliente, gestion, borrador, origen, clave):
     return redirect('pago', codigo=cliente.codigo, origen=origen, clave=clave)
 
 
+def leer_envio(texto_):
+    try:
+        return UUID(texto_ or '')
+    except ValueError:
+        return None
+
+
 @transaction.atomic
-def guardar(request, cliente, gestion, leido, borrador, puesto, clave):
+def guardar(request, cliente, gestion, borrador, puesto, clave):
+    """Todo de una vez y de a uno por cliente: dos pedidos juntos no pueden pasar los dos el control de repetidos."""
+    gestion._trabar()
+    envio = None if clave else leer_envio(puesto.get('envio'))
+    if gestion.cargado(envio):
+        return redirect('pagos', codigo=cliente.codigo), [], None
+    leido = gestion.leer(puesto)
+    if not puesto.get('igual'):
+        iguales, repetido = gestion.parecidos(leido, borrador, clave)
+        if iguales or repetido:
+            return None, iguales, repetido
+    return asentar(request, cliente, gestion, leido, borrador, puesto, clave, envio), [], None
+
+
+def asentar(request, cliente, gestion, leido, borrador, puesto, clave, envio):
     if clave:
         gestion.corregir(clave, leido)
         if borrador:
             gestion.asignar(borrador, COMPROBANTE, clave)
         avisar(request, 'Comprobante corregido.')
         return redirect('pago', codigo=cliente.codigo, origen=COMPROBANTE, clave=clave)
-    nuevo, marca = gestion.cargar(leido, borrador), None
+    nuevo, marca = gestion.cargar(leido, borrador, envio), None
     if puesto.get('pagado'):
         marca = gestion.pagar(COMPROBANTE, str(nuevo.pk), dict(puesto, queda=str(nuevo.importe), importe=mostrar(nuevo.importe, 'n')))
     avisar(request, f"{'Cargado y marcado como pagado' if marca else 'Cargado'}: {nuevo.quien}, {texto(nuevo.importe, nuevo.moneda)}.", marca)
@@ -269,7 +296,7 @@ def guardar(request, cliente, gestion, leido, borrador, puesto, clave):
 
 @pantalla('pagos')
 def adjunto(request, cliente, acceso, pk):
-    archivo = m.Adjunto.objects.filter(cliente=cliente, pk=pk, borrado_en=None).first()
+    archivo = m.Adjunto.objects.filter(~Q(clave='') | Q(creado_por=request.user), cliente=cliente, pk=pk, borrado_en=None).first()  # Un borrador lo ve solo quien lo subió.
     if archivo is None:
         raise Http404
     anotar(acceso, cliente, m.Adjunto, 1, 'descarga')

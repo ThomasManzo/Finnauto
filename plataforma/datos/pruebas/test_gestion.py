@@ -7,17 +7,18 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
+from django.utils import timezone
 
 from datos import models as m
 from datos.caja_futura import previsto, reunir
 from datos.compromisos import CUOTAS, IMPUESTOS
 from datos.cuentas import PAGAR, PROPIOS
-from datos.gestion import COMPROBANTE, OTRA, leer_importe, por_pagar
+from datos.gestion import COMPROBANTE, OTRA, Gestion, Marcas, leer_importe, por_pagar
 from datos.pruebas import test_inicio
 from datos.pruebas.test_inicio import HOY
 
 PDF, PNG = b'%PDF-1.4 inventado', b'\x89PNG\r\n\x1a\ninventado'
-GALICIA = 'ARS Galicia'
+GALICIA = 'ARS Galicia galicia'
 
 
 class GestionPrueba(TestCase):
@@ -31,15 +32,21 @@ class GestionPrueba(TestCase):
 
     # --- Ayudas
 
-    def tango(self, n=1, dias=5, pendiente='100', solapa=PAGAR, **otros):
+    def tango(self, n=1, dias=5, pendiente='100', solapa=PAGAR, llega=1, **otros):
+        """`llega`: cuántas horas después (o antes) de ahora entró."""
         vence = str(HOY + timedelta(days=dias))
         d = dict(empresa='A', proveedor='Proveedor inventado', codigo='X1', tipo='FAC', comprobante=f'A{n}', emision='2026-12-01', vencimiento=vence, total=pendiente, pendiente=pendiente, numero_interno=str(n))
         if solapa == PROPIOS:
             d.update(fecha=vence, importe=pendiente, estado='Al Cobro', numero=str(n))
         f = self.carga(solapa, **dict(d, **otros))
+        f.corrida_alta = self.corrida(llega)
         f.fecha = date.fromisoformat(vence)
         f.save()
         return f
+
+    def corrida(self, horas):
+        cuando = timezone.now() + timedelta(hours=horas)
+        return m.Corrida.objects.create(cliente=self.a, fuente='ejemplo', inicio=cuando, fin=cuando, estado='ok')
 
     def cuota(self, dias=5, importe='100', **otros):
         return self.carga(CUOTAS, **dict(dict(banco='BANCO INVENTADO', empresa='A', linea='Préstamo 1', cuota='3', vencimiento=str(HOY + timedelta(days=dias)), capital=importe, interes='0', estado='Pendiente'), **otros))
@@ -187,7 +194,7 @@ class GestionPrueba(TestCase):
 
     def test_un_pago_en_pesos_no_sale_de_una_cuenta_en_dolares(self):
         self.saldo(self.cuenta('Galicia', moneda='USD', identificador='dolares'), HOY, 10)
-        r = self.hacer(self.deuda(HOY), 'pagar', bien=False, importe='100', dia=str(HOY), cuenta='USD Galicia')
+        r = self.hacer(self.deuda(HOY), 'pagar', bien=False, importe='100', dia=str(HOY), cuenta='USD Galicia dolares')
         self.assertIn('en pesos', r.context['error'])
 
     # --- Otra fecha
@@ -248,6 +255,14 @@ class GestionPrueba(TestCase):
         borrador = r.context['borrador']
         self.assertContains(r, 'factura.pdf', status_code=400)
         self.cargar(borrador=borrador.pk)
+        self.assertEqual(m.Adjunto.objects.get().origen, COMPROBANTE)
+
+    def test_un_borrador_se_usa_una_sola_vez(self):
+        from datos.acceso import para_usuario
+        borrador = self.cargar(400, importe='', archivo=self.archivo()).context['borrador']
+        self.cargar(borrador=borrador.pk)
+        with self.assertRaisesMessage(Exception, 'ya se usó'):
+            Gestion(para_usuario(self.usuario), self.a).asignar(borrador, 'Deudas', 'otra')
         self.assertEqual(m.Adjunto.objects.get().origen, COMPROBANTE)
 
     def test_archivos_que_no_van(self):
@@ -324,6 +339,85 @@ class GestionPrueba(TestCase):
         self.pagar(m.Comprobante.objects.get())
         self.assertEqual(self.caja(), [(0, 900)])
 
+    def test_marcado_antes_de_que_llegue_por_tango(self):
+        self.cargar()
+        c = m.Comprobante.objects.get()
+        self.pagar(c, '40')
+        f = self.tango(1, 6, proveedor='COMERCIO INVENTADO')
+        fila, = por_pagar(self.a, HOY)
+        self.assertEqual((fila['origen'], fila['importe'], self.caja()), (PAGAR, 60, [(0, 960), (6, 900)]))
+        self.pagar(f, '60', queda='60')
+        self.assertEqual((self.lista(), self.caja()), ([], [(0, 900)]))
+        self.assertEqual(self.client.get(self.ruta(f)).status_code, 200)
+        self.assertIn('Deshacé primero', self.deshacer(False, m.Marca.objects.earliest('pk')).context['error'])
+
+    def test_la_deuda_de_la_planilla_marcada_antes_de_tango(self):
+        self.pagar(self.deuda(HOY + timedelta(days=5)), '40')
+        self.tango(1, 6)
+        self.assertEqual(([q for _, q, _ in self.lista()], self.caja()[-1][1]), ([60], 900))
+
+    def test_una_factura_vieja_no_cierra_un_comprobante_nuevo(self):
+        self.tango(1, 5, proveedor='COMERCIO INVENTADO', llega=-48)
+        m.Carga.objects.update(baja_en='2026-12-21T12:00Z')
+        self.cargar()
+        self.assertEqual(len(self.lista()), 1)
+        # Una sola baja con total y pendiente distintos tampoco cierra dos.
+        self.cargar(importe='60', concepto='cajas')
+        self.tango(2, 5, '60', total='100', proveedor='COMERCIO INVENTADO')
+        m.Carga.objects.filter(baja_en=None).update(baja_en='2026-12-22T14:00Z')
+        self.assertEqual(len(self.lista()), 1)
+
+    def test_es_otro_se_respeta(self):
+        f = self.tango(1, 5, proveedor='COMERCIO INVENTADO', llega=-1)
+        self.assertContains(self.cargar(200), 'Parece que ya está')
+        self.cargar(igual='si')
+        self.assertEqual((len(self.lista()), self.caja()), (2, [(5, 800)]))
+        self.pagar(f)
+        self.assertEqual(([q for _, q, _ in self.lista()], self.caja()), ([100], [(0, 900), (5, 800)]))
+        # Cuando la segunda llega a Tango, esa sí es el comprobante.
+        self.tango(2, 5, proveedor='COMERCIO INVENTADO')
+        self.assertEqual((len(self.lista()), self.caja()[-1][1]), (1, 800))
+
+    def test_una_factura_para_revisar_no_se_lleva_al_comprobante(self):
+        self.cargar(vence='2026-08-20', fecha='2026-08-10')
+        self.tango(1, (date(2026, 8, 20) - HOY).days, proveedor='COMERCIO INVENTADO')
+        with patch('datos.cuentas.VIEJA', 30):
+            self.assertEqual(self.caja()[-1][1], 900)
+
+    def test_ya_marcado_como_pagado_avisa_al_cargar_el_comprobante(self):
+        f = self.tango(1, 5, proveedor='COMERCIO INVENTADO', llega=-1)
+        self.pagar(f)
+        r = self.cargar(200, archivo=self.archivo())
+        self.assertContains(r, 'Ya está marcado como pagado')
+        self.client.post('/c/a/pagos/cargar/', dict(es=f'{PAGAR}/{f.clave}', borrador=r.context['borrador'].pk))
+        self.assertEqual((m.Adjunto.objects.get().clave, m.Comprobante.objects.count()), (f.clave, 0))
+
+    def test_estimar_mira_solo_lo_que_el_banco_muestra(self):
+        f = self.tango()
+        self.pagar(f, '40')
+        self.pagar(f, '20', dia=HOY - timedelta(days=1), queda='60')
+        self.assertEqual([Marcas(self.a, HOY, e).queda(PAGAR, f.clave, Decimal(100)) for e in (False, True)], [40, 80])
+        self.assertEqual(Marcas(self.a, HOY, True).queda(PAGAR, f.clave, Decimal(60)), 60)
+
+    def test_otra_cuenta_al_dia_no_da_por_debitado_el_pago(self):
+        self.saldo(self.cuenta('Mercado Pago'), HOY, 500)
+        self.pagar(self.deuda(HOY), dia=HOY - timedelta(days=1))
+        en_eventos = lambda: [e['importe'] for e in reunir(self.a, HOY)['eventos'] if e['tipo'] == 'pagados']
+        self.assertEqual(en_eventos(), [])
+        m.SaldoDiario.objects.filter(cuenta=self.galicia).update(fecha=HOY - timedelta(days=5))
+        self.assertEqual(en_eventos(), [-100])
+        # Con otra cuenta del mismo banco cambia el nombre, no de qué cuenta salió.
+        self.saldo(self.cuenta('Galicia', identificador='galicia-2'), HOY, 1)
+        self.assertEqual(en_eventos(), [-100])
+        m.SaldoDiario.objects.filter(cuenta=self.galicia).delete()
+        self.assertEqual(en_eventos(), [-100])
+
+    def test_el_mismo_formulario_dos_veces_carga_uno(self):
+        envio = self.client.get('/c/a/pagos/cargar/').context['puesto']['envio']
+        for _ in range(2):
+            self.cargar(envio=envio, igual='si', pagado='1', dia=str(HOY), cuenta=GALICIA)
+        self.assertEqual((m.Comprobante.objects.count(), m.Marca.objects.count()), (1, 1))
+
     # --- Quién puede
 
     def test_permisos(self):
@@ -361,7 +455,9 @@ class GestionPrueba(TestCase):
         r = self.cargar(400, importe='', archivo=self.archivo())
         otro = get_user_model().objects.create_user(username='otro')
         m.Membresia.objects.create(cliente=self.a, usuario=otro, rol='dueno')
+        self.assertEqual(self.client.get(f"/c/a/pagos/archivo/{r.context['borrador'].pk}/").status_code, 200)
         self.client.force_login(otro)
+        self.assertEqual(self.client.get(f"/c/a/pagos/archivo/{r.context['borrador'].pk}/").status_code, 404)
         self.cargar(borrador=r.context['borrador'].pk)
         self.assertEqual(m.Adjunto.objects.get().clave, '')
 

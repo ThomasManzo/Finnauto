@@ -4,7 +4,7 @@ Lo marcado se anota encima de lo que llegó y nunca lo cambia: el importe pendie
 Así, cuando el pago después aparece en Tango o en el banco, no se descuenta dos veces.
 """
 from collections import defaultdict
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 import hashlib
 import re
@@ -30,17 +30,21 @@ NUMERO = re.compile(r'(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?|\d+\.\d{1,2}', re
 def cuentas_de_pago(cliente, hoy):
     """Las cuentas que se ven en Inicio y hasta qué día llega el saldo de cada una."""
     from .inicio import cajas  # Esa pantalla usa funciones de esta.
-    return {f"{g['moneda']} {c['nombre']}": dict(nombre=c['nombre'], moneda=g['moneda'], hasta=c['hasta']) for g in cajas(cliente, hoy) for c in g['cuentas']}
+    return {f"{g['moneda']} {c['ids'][0]}": dict(nombre=c['nombre'], moneda=g['moneda'], hasta=c['hasta'], ids=[f"{g['moneda']} {i}" for i in c['ids']]) for g in cajas(cliente, hoy) for c in g['cuentas']}
+
+
+def la_cuenta(cuentas, clave):
+    """La misma cuenta puede haber entrado por la planilla y después bajarse del banco: vale cualquiera de sus dos claves."""
+    return cuentas.get(clave) or next((c for c in cuentas.values() if clave in c['ids']), None)
 
 
 def en_el_saldo(marca, cuentas, hoy):
     """¿El saldo de esa cuenta ya tiene este pago? El de hoy todavía puede ser de antes de pagar."""
     if marca.cuenta == OTRA or marca.dia >= hoy:
         return False
-    cuenta = cuentas.get(marca.cuenta)
-    # Si la cuenta ya no está con ese nombre, vale la más al día: no se puede restar para siempre.
-    hasta = cuenta['hasta'] if cuenta else max((c['hasta'] for c in cuentas.values()), default=None)
-    return hasta is not None and hasta >= marca.dia
+    cuenta = la_cuenta(cuentas, marca.cuenta)
+    # Si esa cuenta ya no está, no se sabe: se sigue restando y en «Pagado» dice que falta verlo.
+    return cuenta is not None and cuenta['hasta'] >= marca.dia
 
 
 class Marcas:
@@ -48,21 +52,36 @@ class Marcas:
     y lo que salió del banco: un pago recién marcado salió de la lista y no llegó al banco, y sin esto se estimaría de nuevo."""
 
     def __init__(self, cliente, hoy, estimar=False):
-        self.por_pago = defaultdict(list)
+        self.por_pago, self.sin_ver = defaultdict(list), set()
         marcas = list(m.Marca.objects.filter(cliente=cliente, deshecha_en=None).order_by('pk'))
-        if estimar and marcas:
+        if not marcas:
+            return
+        if estimar:
             cuentas = cuentas_de_pago(cliente, hoy)
-            marcas = [x for x in marcas if x.tipo == m.Marca.Tipo.PAGO and en_el_saldo(x, cuentas, hoy)]
+            marcas = [x for x in marcas if x.tipo == m.Marca.Tipo.PAGO]
+            self.sin_ver = {x.pk for x in marcas if not en_el_saldo(x, cuentas, hoy)}
         for x in marcas:
             self.por_pago[x.origen, x.clave].append(x)
+        # El mismo pago por dos caminos: lo que se marcó en uno vale para el otro, aunque haya llegado después.
+        parejas = {(COMPROBANTE, str(pk)): f['pago'] for pk, f in vinculos(cliente).items()} | deudas_repetidas(cliente)
+        for uno, otro in parejas.items():
+            suyas, ajenas = (list(self.por_pago.get(p, ())) for p in (uno, otro))
+            for pago, propias, otras in ((uno, suyas, ajenas), (otro, ajenas, suyas)):
+                grupos = {x.grupo for x in propias}
+                juntas = sorted([*propias, *(x for x in otras if x.grupo not in grupos)], key=lambda x: x.pk)
+                if juntas:
+                    self.por_pago[pago] = juntas
 
     def queda(self, origen, clave, importe):
         """Lo que falta pagar. Si el origen bajó después de marcar, ese descuento ya está hecho; si subió, se suma la diferencia."""
-        pago = next((x for x in reversed(self.por_pago.get((origen, clave), ())) if x.tipo == m.Marca.Tipo.PAGO), None)
-        if pago is None:
+        pagos = [x for x in self.por_pago.get((origen, clave), ()) if x.tipo == m.Marca.Tipo.PAGO]
+        if not pagos:
             return importe
-        quedo = max(pago.quedaba - pago.importe, CERO)
-        return quedo + importe - pago.figuraba if importe > pago.figuraba else min(importe, quedo)
+        ultimo = pagos[-1]
+        falta = max(ultimo.quedaba - ultimo.importe, CERO)
+        falta = falta + importe - ultimo.figuraba if importe > ultimo.figuraba else min(importe, falta)
+        # Para estimar, lo que el banco todavía no muestra cuenta como pendiente.
+        return min(importe, falta + sum((min(x.importe, x.quedaba) for x in pagos if x.pk in self.sin_ver), CERO))
 
     def dia(self, origen, clave):
         """Para cuándo se pasó, si se pasó."""
@@ -75,7 +94,7 @@ def salidas_marcadas(cliente, hoy):
     cuentas = cuentas_de_pago(cliente, hoy) if marcas else {}
     eventos = []
     for x in marcas:
-        cuenta = cuentas.get(x.cuenta)
+        cuenta = la_cuenta(cuentas, x.cuenta)
         if en_el_saldo(x, cuentas, hoy) or not x.cuenta.startswith('ARS'):
             continue
         eventos.append(dict(fecha=hoy, tipo='pagados', quien=x.quien, concepto=f"pagado el {x.dia:%d/%m}, falta verlo en {cuenta['nombre'] if cuenta else 'la cuenta'}",
@@ -93,32 +112,72 @@ def comprobantes(cliente):
     return m.Comprobante.objects.filter(cliente=cliente, borrado_en=None).order_by('vence', 'pk')
 
 
-def cerrados_en_tango(cliente, lista):
-    """Los comprobantes que también estaban en Tango y ya no: allá se pagaron, y acá no tienen que volver a aparecer como pendientes."""
+def candidatas(cliente, desde, hasta, vigentes=False):
+    """Lo que hay en las otras listas en esas fechas, con el importe que figura: {(nombre, importe): [renglones]}. Por orden de llegada."""
+    from .compromisos import CUOTAS, IMPUESTOS, nombre_simple
+    from .cuentas import PAGAR, PROPIOS
+    campos = {PAGAR: ('proveedor', 'vencimiento'), PROPIOS: ('proveedor', 'fecha'), CUOTAS: ('banco', 'vencimiento'), IMPUESTOS: ('impuesto', 'vencimiento')}
+    filas, lista = (m.Carga.objects if vigentes else m.Carga.todos).filter(cliente=cliente, solapa__in=campos), defaultdict(list)
+    for solapa, clave, d, baja, llego in filas.order_by('corrida_alta__fin', 'pk').values_list('solapa', 'clave', 'datos', 'baja_en', 'corrida_alta__fin'):
+        nombre, fecha = d.get(campos[solapa][0]), date.fromisoformat(d[campos[solapa][1]])
+        if not nombre or not desde <= fecha <= hasta:
+            continue
+        importes = {Decimal(d.get('capital') or 0) + Decimal(d.get('interes') or 0)} if solapa == CUOTAS else {Decimal(d[c]) for c in ('total', 'pendiente', 'importe') if d.get(c)}
+        fila = dict(pago=(solapa, clave), fecha=fecha, baja=baja is not None, llego=llego)
+        for importe in importes:
+            lista[nombre_simple(nombre), importe].append(fila)
+    return lista
+
+
+def emparejar(cliente, propios, vigentes=False):
+    """Cada cosa cargada a mano con su renglón de las otras listas: mismo nombre, mismo importe y casi el mismo día. Uno con uno.
+    `propios`: (clave, nombres, importe, fecha, desde cuándo puede haber llegado el otro)."""
     from .compromisos import CERCA, nombre_simple
-    from .cuentas import PAGAR
-    lista = [c for c in lista if c.moneda == 'ARS']
-    if not lista:
-        return set()
-    margen, estaban = timedelta(days=CERCA), defaultdict(list)
-    for d in m.Carga.todos.filter(cliente=cliente, solapa=PAGAR, baja_en__isnull=False, fecha__range=(min(c.vence for c in lista) - margen, max(c.vence for c in lista) + margen)).values_list('datos', flat=True):
-        for importe in {Decimal(d.get('total') or d['pendiente']), Decimal(d['pendiente'])}:
-            estaban[nombre_simple(d['proveedor']), importe].append(d['vencimiento'])
-    cerrados = set()
-    for c in lista:
-        dias = estaban.get((nombre_simple(c.quien), c.importe), [])
-        cual = next((d for d in dias if abs((c.vence - type(c.vence).fromisoformat(d)).days) <= CERCA), None)
+    if not propios:
+        return {}
+    margen, usados, parejas = timedelta(days=CERCA), set(), {}
+    otras = candidatas(cliente, min(p[3] for p in propios) - margen, max(p[3] for p in propios) + margen, vigentes)
+    for clave, nombres, importe, fecha, despues in propios:
+        cual = next((f for n in dict.fromkeys(map(nombre_simple, nombres)) for f in otras.get((n, importe), ())
+                     if f['pago'] not in usados and abs(f['fecha'] - fecha) <= margen and (despues is None or f['llego'] and f['llego'] > despues)), None)
         if cual:
-            cerrados.add(c.pk)
-            dias.remove(cual)
-    return cerrados
+            usados.add(cual['pago'])
+            parejas[clave] = cual
+    return parejas
+
+
+def vinculos(cliente):
+    """Los comprobantes cargados acá que después llegaron por otro lado: {comprobante: renglón}. Manda el otro, también cuando allá se paga y sale de la lista.
+    Lo que ya estaba al cargarlo no cuenta: la pantalla lo mostró y se contestó que era otro."""
+    return emparejar(cliente, [(c.pk, (c.quien, c.concepto), c.importe, c.vence, c.revisado) for c in comprobantes(cliente) if c.moneda == 'ARS'])
+
+
+def deudas_repetidas(cliente):
+    """Lo mismo para las deudas de la planilla que además están vigentes en otra lista."""
+    deudas = [(('Deudas', clave), (d['acreedor'], d.get('concepto') or ''), Decimal(d['importe']), date.fromisoformat(d['vencimiento']), None)
+              for clave, d in m.Carga.objects.filter(cliente=cliente, solapa='Deudas').order_by('fecha', 'pk').values_list('clave', 'datos')
+              if d.get('pagada') is False and d.get('vencimiento') and d['moneda'] == 'ARS']
+    return {clave: f['pago'] for clave, f in emparejar(cliente, deudas, vigentes=True).items()}
+
+
+def por_su_cuenta(cliente, hoy):
+    """Los comprobantes que hay que sumar aparte: los que no están en otra lista, o están en una que hoy no se suma."""
+    from .compromisos import vencimientos
+    from .cuentas import PAGAR, PROPIOS, armar
+    suyos, unidos = list(comprobantes(cliente)), vinculos(cliente)
+    cuales = {f['pago'][0] for f in unidos.values() if not f['baja']}
+    # Una factura que quedó para revisar y una cuota vencida no se restan en la caja: ahí el comprobante es lo único que la cuenta.
+    aparte = {(f['solapa'], f['clave']) for f in armar(cliente, hoy)[0] if f['solapa'] == PAGAR and f['motivo']} if PAGAR in cuales else set()
+    if cuales - {PAGAR, PROPIOS}:
+        aparte |= {(f['origen'], f['clave']) for f in vencimientos(cliente, hoy) if not f['pagado'] and (f['previsto'] or f['fecha']) < hoy}
+    return [c for c in suyos if c.pk not in unidos or not unidos[c.pk]['baja'] and unidos[c.pk]['pago'] in aparte]
 
 
 def deudas_cargadas(cliente, hoy, estimar=False):
     """Las deudas de la planilla y los comprobantes cargados acá, con la misma forma."""
     marcas = Marcas(cliente, hoy, estimar)
     suyos = list(comprobantes(cliente))
-    cerrados = cerrados_en_tango(cliente, suyos)
+    cerrados = {pk for pk, f in vinculos(cliente).items() if f['baja']}
     filas = [('Deudas', clave, d) for clave, d in m.Carga.objects.filter(cliente=cliente, solapa='Deudas').order_by('fecha', 'pk').values_list('clave', 'datos')]
     filas += [(COMPROBANTE, str(c.pk), dict(fecha=c.fecha.isoformat(), acreedor=c.quien, concepto=c.concepto, moneda=c.moneda, importe=str(c.importe), vencimiento=c.vence.isoformat(),
                                             pagada=c.pk in cerrados)) for c in suyos]
@@ -141,7 +200,7 @@ def por_pagar(cliente, hoy):
     filas = []
     if tiene_tango(cliente):
         filas += [dict(origen=f['solapa'], clave=f['clave'], clase='Proveedores' if f['solapa'] == PAGAR else 'Cheques propios', quien=f['quien'], concepto=f['detalle'], empresa=f['empresa'],
-                       fecha=f['fecha'], previsto=f['previsto'], importe=f['importe'], figura=f['figura'], moneda='ARS')
+                       fecha=f['fecha'], previsto=f['previsto'], importe=f['importe'], figura=f['figura'], total=f['total'], moneda='ARS')
                   for f in pendientes(cliente, hoy) if f['solapa'] in (PAGAR, PROPIOS) and not f['motivo'] and f['importe'] > 0]
     if hay_listas(cliente):
         lista = vencimientos(cliente, hoy)
@@ -155,11 +214,20 @@ def por_pagar(cliente, hoy):
         # Lo vencido con bancos e impuestos no se resta en la caja: juntarlo con lo cargado a mano lo haría desaparecer de la cuenta.
         if f['clase'] in ('Proveedores', 'Cheques propios') or (f['previsto'] or f['fecha']) >= hoy:
             repetidas[nombre_simple(f['quien']), f['importe']].append(f)
+    # Un comprobante que después llegó por otro lado va en ese renglón, aunque la caja lo cuente aparte.
+    marcas, ya, estan = Marcas(cliente, hoy), set(), {(f['origen'], f['clave']): f for f in filas}
+    unidos = vinculos(cliente)
+    for c in comprobantes(cliente) if unidos else ():
+        if c.pk in unidos and (f := estan.get(unidos[c.pk]['pago'])):
+            f['gemelos'].append(dict(origen=COMPROBANTE, clave=str(c.pk), quien=c.quien, concepto=c.concepto or 'sin concepto', fecha=c.vence, moneda=c.moneda, figura=c.importe, importe=marcas.queda(COMPROBANTE, str(c.pk), c.importe)))
+            ya.add(str(c.pk))
     for p in pagos(cliente, hoy):
+        if p['origen'] == COMPROBANTE and p['clave'] in ya:
+            continue
         fila = dict(origen=p['origen'], clave=p['clave'], clase='Contenedores' if not p['deuda'] else 'Cargado a mano', quien=p['quien'], concepto=p['concepto'], empresa='', fecha=p['vencia'], previsto=p['previsto'],
                     importe=p['importe'], figura=p['figura'], moneda=p['moneda'], gemelos=[], socios=p['socios'])
         iguales = [f for n in {nombre_simple(p['quien']), nombre_simple(p['concepto'])} for f in repetidas.get((n, p['importe']), ())
-                   if not f['gemelos'] and p['deuda'] and p['moneda'] == 'ARS' and (p['vencia'] is None or abs((f['fecha'] - p['vencia']).days) <= CERCA)]
+                   if not f['gemelos'] and p['origen'] == 'Deudas' and p['moneda'] == 'ARS' and (p['vencia'] is None or abs((f['fecha'] - p['vencia']).days) <= CERCA)]
         if iguales:
             iguales[0]['gemelos'].append(fila)
         else:
@@ -319,26 +387,40 @@ class Gestion:
         return dict(quien=quien, concepto=concepto, importe=importe, moneda=datos['moneda'], fecha=fecha, vence=vence)
 
     def parecidos(self, leido, archivo=None, menos=None):
-        """Lo que ya está cargado y puede ser lo mismo: el mismo importe con un nombre que coincide, o el mismo archivo."""
+        """Lo que ya está y puede ser lo mismo: el mismo importe con un nombre que coincide, pendiente o recién marcado como pagado, o el mismo archivo."""
         from .compromisos import nombre_simple
-        nombre, iguales = nombre_simple(leido['quien']), []
-        for f in por_pagar(self.cliente, self.hoy):
+        nombre, concepto, menos = nombre_simple(leido['quien']), nombre_simple(leido['concepto']), (COMPROBANTE, str(menos))
+        filas = por_pagar(self.cliente, self.hoy)
+        estan = {(x['origen'], x['clave']) for f in filas for x in (f, *f['gemelos'])}
+        for x in m.Marca.objects.filter(cliente=self.cliente, tipo=m.Marca.Tipo.PAGO, repetida=False, deshecha_en=None, creado__gte=timezone.now() - timedelta(days=90)).order_by('-pk'):
+            if (x.origen, x.clave) not in estan:
+                estan.add((x.origen, x.clave))
+                filas.append(dict(origen=x.origen, clave=x.clave, quien=x.quien, concepto=x.concepto, importe=x.figuraba, figura=x.figuraba, moneda=x.moneda, cuando=x.vencia, previsto=None, gemelos=[], pagado=True))
+        iguales = []
+        for f in filas:
             otro = nombre_simple(f['quien'])
-            if f['importe'] == leido['importe'] and f['moneda'] == leido['moneda'] and (nombre in otro or otro in nombre) and (f['origen'], f['clave']) != (COMPROBANTE, str(menos)):
+            if leido['importe'] in (f['importe'], f['figura'], f.get('total')) and f['moneda'] == leido['moneda'] and otro and (nombre in otro or otro in nombre or otro == concepto) and (f['origen'], f['clave']) != menos:
                 iguales.append(f)
-        repetido = adjuntos(self.cliente).filter(sha256=archivo.sha256).first() if archivo else None
+        repetido = adjuntos(self.cliente).filter(sha256=archivo.sha256).exclude(origen=menos[0], clave=menos[1]).first() if archivo else None
         return iguales, repetido
 
+    def cargado(self, envio):
+        """Lo que ya cargó este mismo formulario, si llegó dos veces."""
+        return m.Comprobante.objects.filter(cliente=self.cliente, envio=envio).first() if envio else None
+
     @transaction.atomic
-    def cargar(self, leido, archivo=None):
+    def cargar(self, leido, archivo=None, envio=None):
         self._trabar()
-        nuevo = self._guardar(m.Comprobante, **leido)
+        nuevo = self._guardar(m.Comprobante, envio=envio, revisado=timezone.now(), **leido)
         if archivo:
             self.asignar(archivo, COMPROBANTE, str(nuevo.pk))
         return nuevo
 
     @transaction.atomic
     def asignar(self, archivo, origen, clave):
+        self._trabar()
+        if not m.Adjunto.objects.filter(pk=archivo.pk, cliente=self.cliente, clave='', creado_por=self.acceso.usuario).exists():
+            raise ValidationError('Ese archivo ya se usó. Elegilo de nuevo.')
         if adjuntos(self.cliente).filter(origen=origen, clave=clave, sha256=archivo.sha256).exists():
             raise ValidationError('Ese archivo ya está adjunto.')
         archivo.origen, archivo.clave = origen, clave
@@ -368,6 +450,7 @@ class Gestion:
             raise ValidationError('Este comprobante tiene algo marcado. Deshacelo primero.')
         for campo, valor in leido.items():
             setattr(c, campo, valor)
+        c.revisado = timezone.now()
         return self.acceso.guardar(c)
 
     @transaction.atomic

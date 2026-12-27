@@ -145,14 +145,14 @@ def armar(cliente, hoy, empresa=''):
             porque = '' if codigo in lista['real'] else 'fuera'
         if porque != 'resto':
             resultado.append(dict(solapa=solapa, clave=clave, detalle=nombrar(solapa, d), empresa=d['empresa'], fecha=fecha, emision=d.get('emision'), dias=dias, motivo=porque, quien=d.get('cliente') or d.get('proveedor') or 'Sin nombre', codigo=codigo, llego=llego,
-                                  importe=Decimal(d['importe'] if 'importe' in d else d['pendiente'])))
+                                  importe=Decimal(d['importe'] if 'importe' in d else d['pendiente']), total=Decimal(d['total']) if d.get('total') else None))
             if revisada and not porque:
                 ajustables[codigo].append(resultado[-1])
     if not lista:
         return resultado, []
     sobras = [s for codigo, ajuste in lista['real'].items() if (s := ajustar(ajuste, ajustables[codigo]))]
     resultado = [f for f in resultado if f['importe']]
-    resultado += [dict(solapa=PAGAR, clave='', detalle='', empresa=lista['empresa'], fecha=lista['hasta'], dias=(lista['hasta'] - hoy).days, motivo='no_real', quien=quien, codigo='', llego=None, importe=saldo)
+    resultado += [dict(solapa=PAGAR, clave='', detalle='', empresa=lista['empresa'], fecha=lista['hasta'], dias=(lista['hasta'] - hoy).days, motivo='no_real', quien=quien, codigo='', llego=None, importe=saldo, total=None)
                   for quien, saldo in lista['no_real'].values() if saldo]
     return resultado, sobras
 

@@ -51,7 +51,7 @@ class InicioPrueba(TestCase):
             bruto=bruto, total=bruto, moneda='ARS'), **datos))
 
     def carga(self, solapa, cliente=None, **datos):
-        return m.Carga.objects.create(cliente=cliente or self.a, solapa=solapa, clave=f'k{m.Carga.objects.count()}', datos=datos)
+        return m.Carga.objects.create(cliente=cliente or self.a, solapa=solapa, clave=f'k{m.Carga.todos.count()}', datos=datos)
 
     def deuda(self, vencimiento, pagada=False, importe='100', **datos):
         return self.carga('Deudas', **dict(dict(fecha='2026-12-01', acreedor='Proveedor inventado', concepto='envases', moneda='ARS',

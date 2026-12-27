@@ -47,7 +47,7 @@ def de_bancos(cliente, hoy):
         varias = len(bancos[banco]) > 1
         # El descubierto puede estar cargado con el banco solo, si tiene una única cuenta.
         apodos = {numero, normalizar(f'{banco} {numero}')} | (set() if varias else {banco})
-        cuentas.append(dict(nombre=f'{nombre} {cuenta}' if varias else nombre, saldos=saldos, apodos=apodos, caja=False, banco=banco, numero=numero))
+        cuentas.append(dict(nombre=f'{nombre} {cuenta}' if varias else nombre, saldos=saldos, apodos=apodos, caja=False, banco=banco, numero=numero, ids=[f'{banco} {numero}']))
     return cuentas
 
 
@@ -82,7 +82,7 @@ def de_cajas(cliente, hoy):
             # El cierre ya incluye lo de su propio día: se suma solo lo posterior.
             cierre = contados[bisect_right(contados, dia) - 1]
             saldos[dia] = cierres[clave][cierre] + sumas[bisect_right(dias, dia)] - sumas[bisect_right(dias, cierre)]
-        cuentas.append(dict(nombre=nombre, saldos=saldos, apodos=set(), caja=True, contados=contados, cierre=contados[-1] if contados else None, hasta=hasta))
+        cuentas.append(dict(nombre=nombre, saldos=saldos, apodos=set(), caja=True, ids=['efectivo'], contados=contados, cierre=contados[-1] if contados else None, hasta=hasta))
     return cuentas
 
 
@@ -123,6 +123,7 @@ def sin_repetir(filas, propias):
             misma = suyas[0]
             viejos, nuevos = sorted((f['saldos'], misma['saldos']), key=lambda s: max(s, default=date.min))
             misma['saldos'] = {**viejos, **nuevos}
+            misma['ids'] += f['ids']
             filas.remove(f)
         elif del_banco:
             dobles.append(f['cuenta'].entidad)
