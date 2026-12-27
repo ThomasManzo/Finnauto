@@ -162,7 +162,7 @@ def candidatas(cliente, desde, hasta, vigentes=False, tipo=m.Comprobante.Tipo.PA
         if not nombre or not desde <= fecha <= hasta:
             continue
         importes = {Decimal(d.get('capital') or 0) + Decimal(d.get('interes') or 0)} if solapa == CUOTAS else {Decimal(d[c]) for c in ('total', 'pendiente', 'importe') if d.get(c)} | tuvo[pk]
-        fila = dict(pago=(solapa, clave), fecha=fecha, baja=baja is not None, llego=llego, estado=d.get('estado') or '')
+        fila = dict(pago=(solapa, clave), fecha=fecha, baja=baja is not None, llego=llego, estado=d.get('estado') or '', vigente=Decimal(d.get('importe') or 0))
         for importe in importes:
             lista[nombre_simple(nombre), importe].append(fila)
     return lista
@@ -466,16 +466,17 @@ class Gestion:
         quien, margen, tipo = nombre_simple(fila['quien']), timedelta(days=CERCA), m.Comprobante.Tipo.CHEQUE
         activas = m.Marca.objects.filter(cliente=self.cliente, deshecha_en=None)
         usados, grupos = {tuple(x.split(' ', 1)) for x in activas.exclude(cheque='').values_list('cheque', flat=True)}, set(activas.values_list('grupo', flat=True))
-        pares, a_mano = {str(pk): f['pago'] for pk, f in vinculos(self.cliente, cobros=True).items()}, []
+        # Un cheque de Tango sirve si no lo rechazaron y hoy figura por ese importe, no por uno que tuvo antes.
+        sirve = lambda f: f['vigente'] == importe and not re.search('anulad|rechazad', f['estado'].casefold())
+        unidos, a_mano = vinculos(self.cliente, cobros=True), []
         for c in comprobantes(self.cliente, cobros=True).filter(tipo=tipo):
-            uno = (COBRO, str(c.pk))
-            if c.envio in grupos:  # Nació al cobrar otra factura.
-                usados.add(uno)
-            if uno in usados or pares.get(uno[1]) in usados:
-                usados |= {uno, pares.get(uno[1])}
-            elif c.moneda == 'ARS' and c.importe == importe and nombre_simple(c.quien) == quien and abs(c.vence - vence) <= margen:
-                a_mano.append((pares.get(uno[1], uno), c.vence))
-        de_tango = [(f['pago'], f['fecha']) for f in candidatas(self.cliente, vence - margen, vence + margen, tipo=tipo).get((quien, importe), ()) if not re.search('anulad|rechazad', f['estado'].casefold())]
+            uno, par = (COBRO, str(c.pk)), unidos.get(c.pk)
+            el_mismo = {uno, par['pago']} if par else {uno}
+            if c.envio in grupos or el_mismo & usados:  # Nació al cobrar otra factura, o ya se usó para una.
+                usados |= el_mismo
+            elif (par is None or sirve(par)) and c.moneda == 'ARS' and c.importe == importe and nombre_simple(c.quien) == quien and abs(c.vence - vence) <= margen:
+                a_mano.append((par['pago'] if par else uno, c.vence))
+        de_tango = [(f['pago'], f['fecha']) for f in candidatas(self.cliente, vence - margen, vence + margen, tipo=tipo).get((quien, importe), ()) if sirve(f)]
         pendientes = {(x['origen'], x['clave']) for f in por_cobrar(self.cliente, self.hoy) for x in (f, *f['gemelos'])}
         # Uno que ya se depositó tiene que ser del mismo día: si no, el cheque nuevo de un cliente que paga siempre lo mismo se confundiría con el anterior.
         sirven = sorted((pago not in pendientes, abs(dia_ - vence), pago) for pago, dia_ in {*a_mano, *de_tango} if pago not in usados and (pago in pendientes or dia_ == vence))

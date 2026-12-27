@@ -24,3 +24,11 @@ Pedido de Thomas (27/12): «Dale, seguí con los cobros». Es la otra mitad de �
 - Mercado Pago va con un renglón por día.
 - Pruebas nuevas en `test_cobros.py`. Con una copia de datos reales, los importes de 14 pantallas son los de antes: lo único nuevo son los dos avisos de Inicio.
 - Usada como una persona en el navegador (computadora y teléfono): cargar, cobrar con cheque y retención, deshacer, otra fecha, corregir y quitar.
+
+## Revisión de Astra
+Dos vueltas (8 observaciones y 3 sobre las correcciones). Quedaron corregidas y con su prueba todas menos una:
+- Un cheque que ya estaba, de Tango o cargado a mano, paga una sola factura (`Marca.cheque`). Uno rechazado o que cambió de importe no sirve.
+- Un cobro no se suma si el saldo de la cuenta ya es de ese día, ni si entró por Mercado Pago (eso ya se cuenta con lo que libera).
+- Lo cargado a mano se sigue reconociendo cuando Tango baja lo pendiente: usa los importes anteriores del historial. Vale también para los pagos.
+- **Límite conocido:** si alguien confirma un cobro justo mientras se arma otra pantalla, esa pantalla puede mostrarlo dos veces hasta recargar.
+- Las tres correcciones de la segunda vuelta no las volvió a mirar.

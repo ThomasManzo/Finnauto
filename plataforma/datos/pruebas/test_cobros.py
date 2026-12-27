@@ -201,6 +201,26 @@ class CobrosPrueba(TestCase):
         self.con_cheque(f, 0)
         self.assertEqual(m.Comprobante.objects.count(), 1)
 
+    def test_usar_un_cheque_cargado_no_descarta_los_otros(self):
+        for importe in ('100', '200'):
+            self.cargar(quien='Cliente inventado', cheque='1', importe=importe, vence=str(HOY + timedelta(days=20)))
+        self.con_cheque(self.factura(1))
+        self.con_cheque(self.factura(2, pendiente='200'), importe='200', queda='200')
+        self.assertEqual((self.caja(), m.Comprobante.objects.count()), ([(20, 1300)], 2))
+
+    def test_no_sirve_un_cheque_rechazado_ni_uno_que_cambio_de_importe(self):
+        self.cargar(quien='Cliente inventado', cheque='1', vence=str(HOY + timedelta(days=20)))
+        cheque = self.cheque(dias=20, llega=1, estado='Rechazado', codigo_estado='R')
+        self.con_cheque(self.factura(1))
+        self.assertEqual((self.lista(), m.Comprobante.objects.count()), ([('Cheques', 100, 20, False)], 2))
+        self.deshacer()
+        antes = dict(datos=dict(cheque.datos))
+        cheque.datos.update(importe='150', estado='En cartera', codigo_estado='C')
+        cheque.save()
+        m.Cambio.objects.create(cliente=self.a, corrida=self.corrida(2), tipo='carga', registro=cheque.pk, accion='modificado', antes=antes, despues=dict(datos=cheque.datos))
+        self.con_cheque(m.Carga.objects.get(solapa=COBRAR))
+        self.assertEqual(m.Marca.objects.filter(deshecha_en=None).exclude(cheque='').count(), 0)
+
     def test_no_se_deshace_la_factura_si_el_cheque_que_ya_estaba_se_cobro(self):
         cheque = self.cheque(dias=20)
         marca = self.con_cheque(self.factura())
