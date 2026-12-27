@@ -378,6 +378,35 @@ class GestionPrueba(TestCase):
         self.tango(2, 5, proveedor='COMERCIO INVENTADO')
         self.assertEqual((len(self.lista()), self.caja()[-1][1]), (1, 800))
 
+    def test_varios_iguales_en_la_misma_semana(self):
+        # Cada uno con el suyo, aunque el primero en llegar sirva para los dos.
+        self.cargar(vence='2026-12-24')
+        self.cargar(vence='2026-12-27', concepto='cajas', igual='si')
+        self.tango(1, 4, proveedor='COMERCIO INVENTADO', llega=1)
+        self.tango(2, -1, proveedor='COMERCIO INVENTADO', llega=2)
+        self.assertEqual((len(self.lista()), self.caja()[-1][1]), (2, 800))
+        # Marcar uno no paga el otro, y al llegar uno más no se cambian de pareja.
+        self.pagar(m.Comprobante.objects.latest('pk'))
+        self.assertEqual((len(self.lista()), self.caja()[-1][1]), (1, 800))
+        self.tango(3, 5, proveedor='COMERCIO INVENTADO', llega=3)
+        self.assertEqual((len(self.lista()), self.caja()[-1][1]), (2, 700))
+
+    def test_un_cheque_anulado_devuelve_el_comprobante(self):
+        self.cargar()
+        f = self.tango(1, 5, solapa=PROPIOS, proveedor='COMERCIO INVENTADO')
+        self.assertEqual((len(self.lista()), self.caja()), (1, [(5, 900)]))
+        for estado, quedan in (('Debitado', 0), ('Anulado', 1), ('Rechazado', 1)):
+            m.Carga.objects.filter(pk=f.pk).update(datos=dict(f.datos, estado=estado))
+            self.assertEqual(len(self.lista()), quedan, estado)
+
+    def test_un_renglon_de_tango_no_es_de_dos(self):
+        self.deuda(HOY + timedelta(days=5), acreedor='Comercio inventado', concepto='otra cosa')
+        self.cargar(igual='si')
+        self.tango(1, 5, proveedor='COMERCIO INVENTADO')
+        antes = len(self.lista())
+        self.pagar(m.Comprobante.objects.get())
+        self.assertEqual((antes, len(self.lista())), (2, 1))
+
     def test_una_factura_para_revisar_no_se_lleva_al_comprobante(self):
         self.cargar(vence='2026-08-20', fecha='2026-08-10')
         self.tango(1, (date(2026, 8, 20) - HOY).days, proveedor='COMERCIO INVENTADO')

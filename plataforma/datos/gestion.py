@@ -63,7 +63,8 @@ class Marcas:
         for x in marcas:
             self.por_pago[x.origen, x.clave].append(x)
         # El mismo pago por dos caminos: lo que se marcó en uno vale para el otro, aunque haya llegado después.
-        parejas = {(COMPROBANTE, str(pk)): f['pago'] for pk, f in vinculos(cliente).items()} | deudas_repetidas(cliente)
+        parejas = {(COMPROBANTE, str(pk)): f['pago'] for pk, f in vinculos(cliente).items()}
+        parejas |= deudas_repetidas(cliente, set(parejas.values()))
         for uno, otro in parejas.items():
             suyas, ajenas = (list(self.por_pago.get(p, ())) for p in (uno, otro))
             for pago, propias, otras in ((uno, suyas, ajenas), (otro, ajenas, suyas)):
@@ -129,35 +130,59 @@ def candidatas(cliente, desde, hasta, vigentes=False):
     return lista
 
 
-def emparejar(cliente, propios, vigentes=False):
+def emparejar(cliente, propios, vigentes=False, fijos=None, ocupados=()):
     """Cada cosa cargada a mano con su renglón de las otras listas: mismo nombre, mismo importe y casi el mismo día. Uno con uno.
-    `propios`: (clave, nombres, importe, fecha, desde cuándo puede haber llegado el otro)."""
+    `propios`: (clave, nombres, importe, fecha, desde cuándo puede haber llegado el otro). `fijos`: las parejas que ya no se cambian."""
     from .compromisos import CERCA, nombre_simple
     if not propios:
         return {}
-    margen, usados, parejas = timedelta(days=CERCA), set(), {}
+    margen, fijos = timedelta(days=CERCA), fijos or {}
     otras = candidatas(cliente, min(p[3] for p in propios) - margen, max(p[3] for p in propios) + margen, vigentes)
-    for clave, nombres, importe, fecha, despues in propios:
-        cual = next((f for n in dict.fromkeys(map(nombre_simple, nombres)) for f in otras.get((n, importe), ())
-                     if f['pago'] not in usados and abs(f['fecha'] - fecha) <= margen and (despues is None or f['llego'] and f['llego'] > despues)), None)
-        if cual:
-            usados.add(cual['pago'])
-            parejas[clave] = cual
-    return parejas
+    por_pago = {f['pago']: f for filas in otras.values() for f in filas}
+    de = {fijos[p[0]]: p[0] for p in propios if fijos.get(p[0]) in por_pago}  # Renglón: a quién le tocó.
+    quietos = {*de, *ocupados}
+    sirven = {clave: [f['pago'] for n in dict.fromkeys(map(nombre_simple, nombres)) for f in otras.get((n, importe), ())
+                      if f['pago'] not in quietos and abs(f['fecha'] - fecha) <= margen and (despues is None or f['llego'] and f['llego'] > despues)]
+              for clave, nombres, importe, fecha, despues in propios if clave not in de.values()}
+
+    def ubicar(clave, vistos):
+        """Si el que sirve ya le tocó a otro que tiene más opciones, se corre el otro: así no queda ninguno suelto pudiendo tener pareja."""
+        for pago in sirven[clave]:
+            if pago not in vistos:
+                vistos.add(pago)
+                if pago not in de or ubicar(de[pago], vistos):
+                    de[pago] = clave
+                    return True
+        return False
+
+    for clave in sirven:
+        ubicar(clave, set())
+    return {clave: por_pago[pago] for pago, clave in de.items()}
 
 
 def vinculos(cliente):
     """Los comprobantes cargados acá que después llegaron por otro lado: {comprobante: renglón}. Manda el otro, también cuando allá se paga y sale de la lista.
     Lo que ya estaba al cargarlo no cuenta: la pantalla lo mostró y se contestó que era otro."""
-    return emparejar(cliente, [(c.pk, (c.quien, c.concepto), c.importe, c.vence, c.revisado) for c in comprobantes(cliente) if c.moneda == 'ARS'])
+    suyos = [(c.pk, (c.quien, c.concepto), c.importe, c.vence, c.revisado) for c in comprobantes(cliente) if c.moneda == 'ARS']
+    if not suyos:
+        return {}
+    # Si ya se marcaron juntos, quedan juntos.
+    grupos, fijos = defaultdict(list), {}
+    for grupo, origen, clave in m.Marca.objects.filter(cliente=cliente, deshecha_en=None).order_by('pk').values_list('grupo', 'origen', 'clave'):
+        grupos[grupo].append((origen, clave))
+    for juntos in grupos.values():
+        otro = next((p for p in juntos if p[0] not in (COMPROBANTE, 'Deudas')), None)
+        if otro:
+            fijos.update({int(clave): otro for origen, clave in juntos if origen == COMPROBANTE})
+    return emparejar(cliente, suyos, fijos=fijos)
 
 
-def deudas_repetidas(cliente):
-    """Lo mismo para las deudas de la planilla que además están vigentes en otra lista."""
+def deudas_repetidas(cliente, ocupados=()):
+    """Lo mismo para las deudas de la planilla que además están vigentes en otra lista. Un renglón que ya es de un comprobante no se usa dos veces."""
     deudas = [(('Deudas', clave), (d['acreedor'], d.get('concepto') or ''), Decimal(d['importe']), date.fromisoformat(d['vencimiento']), None)
               for clave, d in m.Carga.objects.filter(cliente=cliente, solapa='Deudas').order_by('fecha', 'pk').values_list('clave', 'datos')
               if d.get('pagada') is False and d.get('vencimiento') and d['moneda'] == 'ARS']
-    return {clave: f['pago'] for clave, f in emparejar(cliente, deudas, vigentes=True).items()}
+    return {clave: f['pago'] for clave, f in emparejar(cliente, deudas, vigentes=True, ocupados=ocupados).items()}
 
 
 def por_su_cuenta(cliente, hoy):
@@ -168,6 +193,10 @@ def por_su_cuenta(cliente, hoy):
     cuales = {f['pago'][0] for f in unidos.values() if not f['baja']}
     # Una factura que quedó para revisar y una cuota vencida no se restan en la caja: ahí el comprobante es lo único que la cuenta.
     aparte = {(f['solapa'], f['clave']) for f in armar(cliente, hoy)[0] if f['solapa'] == PAGAR and f['motivo']} if PAGAR in cuales else set()
+    if PROPIOS in cuales:
+        # Con un cheque anulado o rechazado se sigue debiendo.
+        aparte |= {(PROPIOS, clave) for clave, estado in m.Carga.objects.filter(cliente=cliente, solapa=PROPIOS, clave__in=[f['pago'][1] for f in unidos.values()]).values_list('clave', 'datos__estado')
+                   if re.search('anulad|rechazad', (estado or '').casefold())}
     if cuales - {PAGAR, PROPIOS}:
         aparte |= {(f['origen'], f['clave']) for f in vencimientos(cliente, hoy) if not f['pagado'] and (f['previsto'] or f['fecha']) < hoy}
     return [c for c in suyos if c.pk not in unidos or not unidos[c.pk]['baja'] and unidos[c.pk]['pago'] in aparte]

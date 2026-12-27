@@ -17,7 +17,7 @@ Pedido de Thomas (27/12): que la plataforma no sea solo información. Primero: c
 - Sin marcas, todos los números tienen que ser iguales a los de antes.
 
 ## Qué hice (27/12)
-- Programado por Claude. 36 pruebas nuevas; toda la batería bien (1.192).
+- Programado por Claude. 39 pruebas nuevas; toda la batería bien (1.195).
 - Con una copia de los datos reales: los importes de 14 pantallas son idénticos a los de antes, y vuelven a serlo después de marcar y deshacer todo.
 - Uso real en el navegador, 58 pasos: cargar con y sin archivo, repetido, ya pagado, en dólares, parcial, doble toque, otra fecha, adjuntar, archivos falsos o pesados, corregir, quitar, filtros, buscador. También en el teléfono y sin JavaScript. Tres fallas encontradas así y corregidas: el archivo de un comprobante quitado seguía contando como cargado, adjuntar dos veces el mismo daba error y los totales en dólares se salían de su lugar.
 - Para instalar: migración 0022 y darle el permiso `administrar_todos_los_clientes` a quien vaya a guardar.
