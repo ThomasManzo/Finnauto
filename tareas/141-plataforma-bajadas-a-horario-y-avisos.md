@@ -1,5 +1,5 @@
 # 141 — Plataforma: bajadas a horario y avisos
-Estado: en curso (Claude; Codex y Astra sin cupo hasta el 26/12/2026)
+Estado: lista para revisión (la hizo Claude; Codex y Astra sin cupo hasta el 26/12/2026)
 
 ## Contexto
 Va encima de la 140. Todavía no se instala en ningún lado: se deja listo para que el servidor llame a un solo comando cada pocos minutos.
@@ -20,4 +20,9 @@ Dos clientes y uno falla; no se repite el aviso; recordatorio; arreglado; mail c
 la clave del mail y la dirección de la señal no aparecen en ningún mensaje; las 228 anteriores siguen pasando.
 
 ## Qué hice
-(pendiente)
+- `manage.py tanda` (`datos/tanda.py`, `datos/avisos.py`), tabla `Aviso` (migración 0015) y variables de mail y señal de vida en `settings.py`.
+- **Cambié un punto de la consigna:** la señal de vida no marca falla por una fuente caída, solo si la tanda no pudo trabajar o no pudo avisar. Si
+  marcara falla por cada fuente, el servicio quedaría en rojo durante días y no notaría que además se cayó el servidor.
+- El aviso de "más de 26 horas" no salta si la próxima corrida está en fecha: una bajada buena a las 00:30 tiene la siguiente a las 07:30 del otro día.
+- El proceso que sale a internet recibía por el entorno la clave de cifrado y la de Django. Ahora no recibe ninguna variable `FINAUTO_*`, salvo la carpeta de Drive.
+- Probado: 14 pruebas nuevas, 242 en total. No probado: un servidor de mail real ni un servicio de señal real (no hay cuentas todavía).

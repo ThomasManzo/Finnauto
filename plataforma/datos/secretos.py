@@ -64,6 +64,14 @@ def descifrar(secreto, cifrador):
 
 
 @sensitive_variables()
+def descifrar_texto(cifrado):
+    try:
+        return claves()[0].decrypt(cifrado).decode()
+    except (InvalidToken, UnicodeError):
+        raise ErrorSecreto('No se pudo descifrar lo guardado.') from None
+
+
+@sensitive_variables()
 def leer_secreto(cliente, nombre):
     cifrador, _ = claves()
     try:

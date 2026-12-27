@@ -1,5 +1,5 @@
 # 140 — Plataforma: respaldos comprobados y lista para arrancar en un servidor
-Estado: en curso (Claude; Codex y Astra sin cupo hasta el 26/12/2026)
+Estado: lista en su rama; espera a Astra (sin cupo hasta el 26/12/2026) y que se mergeen antes la 136 y la 138
 
 ## Contexto
 Thomas pidió el 22/12/2026 seguir con la infraestructura antes que con lo visual. Hoy la plataforma solo anda en la Mac, no tiene respaldos y,
@@ -32,7 +32,7 @@ Contratar y configurar el servidor, guardar los respaldos fuera de él, el horar
 el segundo factor y el usuario de la base con menos permisos.
 
 ## Archivos permitidos
-`plataforma/finauto/`, `plataforma/requirements.txt`, `plataforma/LEEME.md`, `plataforma/datos/respaldo.py` (nuevo), `plataforma/datos/seguridad.py`,
+`plataforma/finauto/`, `plataforma/requirements.txt`, `plataforma/gunicorn.conf.py` (nuevo), `plataforma/LEEME.md`, `plataforma/datos/respaldo.py` (nuevo), `plataforma/datos/seguridad.py`,
 `plataforma/datos/management/commands/respaldo.py` (nuevo), `plataforma/datos/templates/`, `plataforma/datos/pruebas/`, `.gitignore` y esta consigna.
 Sin modelos ni migraciones.
 
@@ -44,3 +44,16 @@ Sin modelos ni migraciones.
 5. Datos que entran mientras se copia no rompen la comparación.
 6. Arranque de verdad con el desarrollo apagado: estilos y letras se sirven, los errores quedan registrados y `/salud/` da 200, y 503 sin base.
 7. Las 214 pruebas anteriores siguen pasando.
+
+## Qué hice
+(Claude, 22/12/2026)
+- Respaldo por partes cifradas con Fernet, cada una con el número del respaldo, su orden y su tipo. Usa el `pg_dump` y el `pg_restore` que ya
+  trae `embedded-postgres` (versión 18). El inventario y la copia salen de la misma foto de la base.
+- `restaurar` revisa el archivo entero antes de escribir y entra todo o nada.
+- Servidor: Gunicorn, WhiteNoise (nombres con versión), errores a la salida, páginas 403, 404 y 500 propias y `/salud/`.
+- Batería completa: **228 pruebas OK** (214 anteriores y 14 nuevas). Una levanta Gunicorn de verdad.
+- Con una copia de la base del piloto: el respaldo se probó y se restauró en otra base; los resúmenes de octubre, noviembre y diciembre dieron
+  iguales, letra por letra. La base original no se tocó.
+- **Para el servidor:** ver qué direcciones usa el proxy del proveedor (el freno por IP depende de eso), un usuario de la base con menos permisos,
+  horario y destino externo de los respaldos.
+- **Para que mire Astra:** el formato del archivo, los mensajes de error, y que `/salud/` responda antes que los controles de dominio y HTTPS.

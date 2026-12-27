@@ -1,0 +1,63 @@
+{% extends 'datos/base.html' %}
+{% load colores %}
+{% block titulo %}El mes{% endblock %}
+{% block contenido %}
+<div class="titulo"><header><h1>{{ nombre_mes|default:'El mes' }}</h1>
+  <p class="resumen">{{ cliente.nombre }}{% if en_curso %} · <strong>Mes en curso: todavía faltan días</strong>{% endif %}</p></header>
+<form class="filtros pasar" method="get">
+  {% if anterior %}<a href="?mes={{ anterior }}"><span aria-hidden="true">←</span><span class="saltar">Mes anterior</span></a>{% endif %}
+  <label><span class="saltar">Mes</span><select name="mes" id="mes">{% for m, nombre in meses %}<option value="{{ m }}" {% if m == mes %}selected{% endif %}>{{ nombre }}</option>{% endfor %}</select></label>
+  {% if siguiente %}<a href="?mes={{ siguiente }}"><span aria-hidden="true">→</span><span class="saltar">Mes siguiente</span></a>{% endif %}
+  <button id="ver-mes">Ver mes</button>
+</form></div>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if categorias %}{% include 'datos/mes_categorias.html' with c=categorias %}{% endif %}
+{% for moneda, filas in destacados %}<section{% if destacados|length > 1 %} aria-label="{{ moneda }}"{% endif %}>{% if destacados|length > 1 %}<h2 style="margin-bottom:12px">{% if moneda == 'ARS' %}En pesos{% elif moneda == 'USD' %}En dólares{% else %}{{ moneda }}{% endif %}</h2>{% endif %}
+  <div class="tarjetas de-a-cuatro">{% for i in filas %}<article class="tarjeta"><h3 class="nombre">{{ i.titulo }}{% if i.cuenta %}<span{% if not i.varias %} class="saltar"{% endif %}> · {{ i.cuenta }}</span>{% endif %}</h3>{% if i.numero is None %}<p class="valor">{{ i.valor }}</p>{% else %}{% include 'datos/importe.html' with i=i.importe clase='valor' %}{% endif %}{% if i.tecnico == 'venta_sin_canceladas_ni_devueltas' %}<small>Sin canceladas ni devueltas.</small>{% elif i.tecnico == 'neto_cobrado_total' %}<small>No descuenta la mercadería ni la publicidad.</small>{% endif %}{% for a in i.avisos %}<small{% if '$' in a %} class="plata"{% endif %}>{{ a }}</small>{% endfor %}</article>{% endfor %}</div></section>
+{% endfor %}
+{% if cierre %}<section class="caja"><h2>Cómo cerraría el mes <span class="punto estimado">Estimado</span></h2>
+{% if cierre.motivo %}<p>{{ cierre.motivo }}</p>{% else %}<p class="cierre">Las ventas llegarían a <strong class="plata">{{ cierre.ahora.cierra.corto }}</strong>: lo que ya va más <span class="plata">{{ cierre.ahora.suma.corto }}</span> en los {{ cierre.dias }} día{{ cierre.dias|pluralize }} que falta{{ cierre.dias|pluralize:',n' }}.
+  Como la peor vez, <strong class="plata">{{ cierre.peor.cierra.corto }}</strong>.</p>{% include 'datos/acierto.html' with a=cierre.acierto que='Se vendió' aclara='Las ventas que después se cancelaron no están en ninguna de las dos columnas, aunque en ese momento no se sabía: el error real puede ser algo mayor.' %}{% endif %}</section>{% endif %}
+{% for t in caja_meses %}<section class="caja"><h2>Caja mes a mes{% if t.moneda != 'ARS' %} · {{ t.moneda }}{% endif %}</h2>
+<div class="recuadro" tabindex="0" aria-label="Caja mes a mes"><table class="meses">
+  <thead><tr><th><span class="saltar">Concepto</span></th>{% for c in t.meses %}<th class="num{% if c.elegido %} elegido{% endif %}">{{ c.nombre }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for f in t.filas %}<tr class="{{ f.codigo }}"><th scope="row">{{ f.nombre }}</th>{% for v in f.valores %}<td class="num{% if v.elegido %} elegido{% endif %}">{{ v.texto }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table></div>
+<small>Galicia según el extracto y lo disponible en Mercado Pago, sin los pases entre ellas. A fin de mes puede no coincidir con el saldo de ese día: el banco fecha algunos movimientos el día hábil siguiente.</small>
+{% if t.no_cierran %}<p class="rojo" style="margin-top:14px">Hay saldos que no se explican con lo que entró y salió de su cuenta:</p><ul class="supone">{% for c in t.no_cierran %}<li>{{ c.nombre }}: {% for cuenta, valor in c.no_cierran %}{{ cuenta }}, <strong class="plata">{{ valor }}</strong>{% if not forloop.last %}; {% endif %}{% endfor %}.</li>{% endfor %}</ul>{% endif %}
+{% for c in t.avisos %}<small>{{ c.nombre }}: {{ c.avisos|join:' ' }}</small>{% endfor %}</section>{% endfor %}
+{% if ventas %}<section class="caja"><h2>Ventas por canal</h2>
+<div class="recuadro" tabindex="0" aria-label="Ventas por canal"><table>
+  <thead><tr><th>Canal</th><th class="num">Ventas</th><th class="num">Venta bruta</th><th class="num">Menos comisiones y envíos</th><th class="num">Anuladas</th><th class="num">Devueltas</th><th class="num">Sin pago</th></tr></thead>
+  <tbody>{% for v in ventas %}<tr><th scope="row">{{ v.canal }}<small>{{ v.moneda }}</small></th><td class="num">{{ v.cantidad }}</td><td class="num">{{ v.bruta }}</td>
+    <td class="num">{{ v.neto }}{% for a in v.avisos %}<small>{{ a }}</small>{% endfor %}</td>{% for cantidad, importe in v.excluidas %}<td class="num">{{ cantidad }}{% if importe %}<small>{{ importe }}</small>{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table></div>
+<small>«Ventas» no cuenta anuladas, devueltas ni sin pago. La venta bruta es el precio de los productos; en Mercado Libre incluye canceladas y devueltas. «Menos comisiones y envíos» descuenta también los reembolsos.</small></section>{% endif %}
+{% if publicidad_mes %}<section class="caja"><h2>Publicidad</h2>
+{% for i in publicidad_mes %}<p><strong class="plata">{{ i.valor }}</strong> en el mes{% if i.moneda != 'ARS' %} · {{ i.moneda }}{% endif %}</p>{% for a in i.avisos %}<small{% if '$' in a %} class="plata"{% endif %}>{{ a }}</small>{% endfor %}{% endfor %}
+{% if publicidad %}<div class="recuadro" tabindex="0" aria-label="Publicidad"><table class="corta">
+  <thead><tr><th>Plataforma</th><th class="num">Importe</th><th>De dónde sale</th></tr></thead>
+  <tbody>{% for p in publicidad %}<tr><th scope="row">{{ p.nombre }}</th><td class="num">{{ p.valor }}</td><td>{% for a in p.avisos %}<span{% if "$" in a %} class="plata"{% endif %}>{{ a }}</span> {% endfor %}</td></tr>{% endfor %}</tbody>
+</table></div>{% endif %}</section>{% endif %}
+{% if indicadores %}<details class="caja mas"{% if abrir %} open{% endif %}><summary>Más números del mes: venta bruta, saldos, cada cuenta, dólar y hasta cuándo llega cada dato</summary>
+{% for moneda, filas in grupos_arriba %}{% if filas %}<div class="tarjetas">{% for i in filas %}{% include 'datos/indicador.html' %}{% endfor %}</div>{% endif %}{% endfor %}
+{% if dolar %}<div class="tarjetas">{% for i in dolar %}{% include 'datos/indicador.html' %}{% endfor %}</div>{% endif %}
+{% if caja %}<section><h2>Cada cuenta</h2>
+<div class="recuadro" tabindex="0" aria-label="Caja"><table>
+  <thead><tr><th>Cuenta</th><th class="num">Entradas</th><th class="num">Salidas</th><th class="num">Neto</th></tr></thead>
+  <tbody>{% for c in caja %}<tr><th scope="row">{{ c.nombre }}<small>{{ c.cuenta }} {{ c.moneda }}</small>{% for a in c.avisos %}<small>{{ a }}</small>{% endfor %}</th>{% for importe in c.importes %}<td class="num{% if forloop.last %} neto {{ importe|tono }}{% endif %}">{{ importe }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table></div>
+<small>Galicia y Mercado Pago incluyen los pases entre ellas. La consolidada los saca.</small>
+{% if pases %}<h3 style="margin:18px 0 8px">Pases entre cuentas propias</h3>
+<div class="recuadro" tabindex="0" aria-label="Pases entre cuentas propias"><table class="corta">
+  <thead><tr><th>Sale</th><th>Entra</th><th>De</th><th>A</th><th class="num">Importe</th></tr></thead>
+  <tbody>{% for p in pases %}<tr><td>{{ p.sale|date:'d/m/Y' }}</td><td>{{ p.entra|date:'d/m/Y' }}</td><td>{{ p.de }}</td><td>{{ p.a }}</td><td class="num">{{ p.importe }}</td></tr>{% endfor %}</tbody>
+</table></div><small>Es plata que pasó de una cuenta propia a otra: no son ingresos ni gastos.</small>{% endif %}</section>{% endif %}
+{% if fuentes %}<section><h2>Datos hasta</h2><ul class="fuentes">{% for fuente, fecha in fuentes %}<li>{{ fuente }} <strong>{{ fecha }}</strong></li>{% endfor %}</ul></section>{% endif %}
+{% if indicadores %}<details><summary>Todos los números y cómo se calculan</summary>
+<div class="recuadro" tabindex="0" aria-label="Todos los números"><table>
+  <thead><tr><th>Número</th><th class="num">Valor</th><th>Cómo se calcula</th><th>Detalles</th></tr></thead>
+  <tbody>{% for i in indicadores %}<tr><th scope="row">{{ i.titulo }}<small>{{ i.tecnico }}</small></th><td class="num">{{ i.valor }}{% if i.valor != i.valor_calculado %}<small>El cálculo da {{ i.valor_calculado }}</small>{% endif %}</td><td>{{ i.criterio }}</td><td class="dato">{% for nombre, dato in i.detalles %}<small>{{ nombre }}: {{ dato }}</small>{% endfor %}</td></tr>{% endfor %}</tbody>
+</table></div></details>{% endif %}
+</details>{% endif %}
+{% endblock %}

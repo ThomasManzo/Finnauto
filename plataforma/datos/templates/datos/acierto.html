@@ -1,0 +1,5 @@
+<details class="acierto"><summary>Cuánto acierta: se equivoca, en promedio, un {{ a.error }}%</summary>
+<p>Se hizo la misma cuenta a {{ a.dias }} día{{ a.dias|pluralize }} en {{ a.pruebas }} semanas pasadas, usando solo los días anteriores a cada una. La peor vez pasó el {{ a.piso }}% de lo estimado: es lo peor que ya pasó, no un mínimo asegurado.{% if aclara %} {{ aclara }}{% endif %}</p>
+<div class="recuadro"><table class="corta chica"><thead><tr><th>Desde el</th><th class="num">Estimaba</th><th class="num">{{ que }}</th><th class="num">Diferencia</th></tr></thead>
+<tbody>{% for f in a.filas %}<tr><th scope="row">{{ f.desde|date:'d/m/y' }}</th><td class="num">{{ f.estimado }}</td><td class="num">{{ f.real }}</td><td class="num{% if f.menos %} rojo{% endif %}">{{ f.diferencia }}</td></tr>{% endfor %}</tbody></table></div>
+<small>Se muestra una de cada cuatro. Con un año de historia no se puede separar lo que es temporada.</small></details>

@@ -28,10 +28,14 @@ LAS TRES REGLAS QUE NO SON OBVIAS (NAVAR, 17/09/2026)
 -----------------------------------------------------
 1. **Residuos**: Tango arrastra facturas con $0,01 pendiente desde 2018. Todo lo
    que debe $1 o menos se descarta y se cuenta en el resumen.
-2. **Deuda vieja**: lo que venció antes del año en curso (facturas de 2007 a
+2. **Deuda vieja**: lo que venció antes de una fecha fija (facturas de 2007 a
    2025 que nadie dio de baja) entra a la Sheet **marcado con "REVISAR:"** en
    Observaciones. `cash_limpio.py` no lo suma al tablero: lo muestra como
    hallazgo hasta que la persona que carga diga qué es cobrable y qué no.
+   La fecha está en el catálogo del cliente (`tango.deuda_vieja_antes_de`) y se
+   cambia a mano, cuando la administración revisa lo viejo (tarea 150). No se
+   corre sola: antes era "el 1° de enero de este año", y al cambiar el año todo lo
+   vencido en los meses anteriores dejaba de sumar sin que nadie lo hubiera pagado.
 3. **Cheques propios**: en Tango figuran "Al Cobro" desde 1995 porque nadie los
    marca como debitados (no se concilia). Solo entran los que tienen fecha de
    pago de hoy en adelante; los de los últimos 30 días entran marcados
@@ -485,13 +489,28 @@ def leer_saldos(ruta):
 
 
 # ------------------------------------------------------------------ armado
+def corte_deuda_vieja(tango_cfg, hoy):
+    """Desde qué vencimiento una factura impaga cuenta. Lo anterior queda como REVISAR.
+
+    Si el cliente tiene la fecha en su catálogo, manda esa. Si no la tiene, un año
+    para atrás. Una fecha mal escrita corta la corrida con error: es preferible que
+    avise a que el Cash cambie de regla sin que nadie se entere."""
+    fecha = _txt(tango_cfg.get("deuda_vieja_antes_de"))
+    if not fecha:
+        return hoy - datetime.timedelta(days=365)
+    try:
+        return datetime.date.fromisoformat(fecha)
+    except ValueError:
+        raise ValueError("catalogo.json: tango.deuda_vieja_antes_de tiene que ser AAAA-MM-DD, dice: " + fecha)
+
+
 def procesar(carpeta, cliente, hoy=None, lista_proveedores=None):
     hoy = datetime.date.fromisoformat(hoy) if isinstance(hoy, str) else (hoy or datetime.date.today())
-    corte = datetime.date(hoy.year, 1, 1)
     ruta_cat = os.path.join(BASE_REPO, "clientes", cliente, "catalogo.json")
     with io.open(ruta_cat, encoding="utf-8") as f:
         cat = json.load(f)
     tango_cfg = cat.get("tango", {})
+    corte = corte_deuda_vieja(tango_cfg, hoy)
     cat_default = {k: v for k, v in tango_cfg.get("categoria_pagos_por_empresa", {}).items() if not k.startswith("_")}
     mapa_prov = {k: v for k, v in tango_cfg.get("categoria_por_proveedor", {}).items() if not k.startswith("_")}
 

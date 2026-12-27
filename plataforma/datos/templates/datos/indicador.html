@@ -1,0 +1,1 @@
+{% load colores %}<article class="tarjeta"><h3 class="nombre">{{ i.titulo }}{% if i.cuenta %} · {{ i.cuenta }}{% endif %}</h3><p class="valor plata{% if i.valor|tono == 'rojo' %} rojo{% endif %}">{{ i.valor }}</p>{% for aviso in i.avisos %}<small{% if '$' in aviso %} class="plata"{% endif %}>{{ aviso }}</small>{% endfor %}</article>

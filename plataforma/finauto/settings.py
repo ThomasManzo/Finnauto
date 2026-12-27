@@ -11,10 +11,21 @@ if not SECRET_KEY:
         raise ImproperlyConfigured("Definí FINAUTO_SECRET_KEY para iniciar Finauto.")
     SECRET_KEY = "django-insecure-solo-para-desarrollo-local"
 
+# Con una clave repetida, quien consigue una tiene también lo que protegen las otras.
+CLAVES = [v.strip() for nombre in ("FINAUTO_SECRET_KEY", "FINAUTO_CLAVE_RESPALDO", "FINAUTO_CLAVES_CIFRADO")
+          for v in os.environ.get(nombre, "").split(",") if v.strip()]
+if len(CLAVES) != len(set(CLAVES)):
+    raise ImproperlyConfigured("FINAUTO_SECRET_KEY, FINAUTO_CLAVE_RESPALDO y FINAUTO_CLAVES_CIFRADO tienen que ser todas distintas.")
+
 LANGUAGE_CODE = "es-ar"
 TIME_ZONE = "America/Argentina/Buenos_Aires"
 USE_TZ = True
-INSTALLED_APPS = ["django.contrib.auth", "django.contrib.contenttypes", "django.contrib.sessions", "datos"]
+INSTALLED_APPS = ["django.contrib.auth", "django.contrib.contenttypes", "django.contrib.sessions",
+                  "django.contrib.staticfiles", "datos"]
+# Los estilos, las letras y el logo salen de la plataforma: las pantallas no piden nada a otros sitios.
+STATIC_URL = "/static/"
+# collectstatic los junta acá al publicar una versión; la carpeta no va al repo.
+STATIC_ROOT = Path(__file__).resolve().parent.parent / "estaticos"
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -29,7 +40,7 @@ TEMPLATES = [{
 }]
 ROOT_URLCONF = "finauto.urls"
 LOGIN_URL = "login"
-LOGIN_REDIRECT_URL = "estado"
+LOGIN_REDIRECT_URL = "portada"
 LOGOUT_REDIRECT_URL = "login"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -37,6 +48,9 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 def configurar_base():
     url = os.environ.get("FINAUTO_DB_URL")
     if not url:
+        # Un servidor mal configurado tiene que frenar, no abrir una base local vacía.
+        if not DEBUG:
+            raise ImproperlyConfigured("Definí FINAUTO_DB_URL para iniciar Finauto en un servidor.")
         from embedded_postgres import get_server
 
         # El directorio padre también protege el socket local de Postgres.
@@ -107,6 +121,7 @@ SESSION_COOKIE_AGE = 8 * 60 * 60
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 SESSION_SAVE_EVERY_REQUEST = False
 AUTHENTICATION_BACKENDS = ['datos.seguridad.IngresoProtegido']
+PASSWORD_RESET_TIMEOUT = 3 * 24 * 60 * 60  # Lo que dura el link para elegir la contraseña.
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
     {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator', 'OPTIONS': {'min_length': 12}},
@@ -116,8 +131,52 @@ AUTH_PASSWORD_VALIDATORS = [
 MIDDLEWARE.insert(0, 'datos.seguridad.ProxySeguro')
 MIDDLEWARE.insert(MIDDLEWARE.index('django.contrib.auth.middleware.AuthenticationMiddleware') + 1,
                   'datos.seguridad.SesionLimitada')
+# «runserver» anota cada pedido con la dirección completa, también con el desarrollo apagado.
+LOGGING = {
+    'version': 1, 'disable_existing_loggers': False,
+    'filters': {'sin_consulta': {'()': 'finauto.registros.SinConsulta'}},
+    'handlers': {'pedidos': {'class': 'logging.StreamHandler', 'filters': ['sin_consulta']}},
+    'loggers': {'django.server': {'handlers': ['pedidos'], 'level': 'INFO', 'propagate': False}},
+}
+if not DEBUG:
+    # En la Mac los estilos los sirve runserver. En el servidor, WhiteNoise, con un nombre distinto por versión.
+    MIDDLEWARE.insert(MIDDLEWARE.index('django.middleware.security.SecurityMiddleware') + 1,
+                      'whitenoise.middleware.WhiteNoiseMiddleware')
+    STORAGES = {
+        'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+        'staticfiles': {'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage'},
+    }
+    # Sin esto, Django no escribe los errores en ningún lado cuando el desarrollo está apagado.
+    LOGGING['formatters'] = {'simple': {'()': 'finauto.registros.SinDatos', 'format': '%(asctime)s %(levelname)s %(name)s: %(message)s'}}
+    LOGGING['handlers']['salida'] = {'class': 'logging.StreamHandler', 'formatter': 'simple'}
+    LOGGING['root'] = {'handlers': ['salida'], 'level': 'WARNING'}
+# Va primero de todo: el control de salud del proveedor llega sin el dominio ni HTTPS.
+MIDDLEWARE.insert(0, 'datos.seguridad.Salud')
+
+# Mail y señal de vida. Sin configurar, la plataforma funciona igual y no le escribe a nadie.
+EMAIL_HOST = os.environ.get('FINAUTO_MAIL_SERVIDOR', '').strip()
+EMAIL_HOST_USER = os.environ.get('FINAUTO_MAIL_USUARIO', '').strip()
+EMAIL_HOST_PASSWORD = os.environ.get('FINAUTO_MAIL_CLAVE', '')
+DEFAULT_FROM_EMAIL = os.environ.get('FINAUTO_MAIL_DE', '').strip()
+EMAIL_TIMEOUT = 20
+FINAUTO_AVISOS_PARA = lista_entorno('FINAUTO_AVISOS_PARA')
+try:
+    EMAIL_PORT = int(os.environ.get('FINAUTO_MAIL_PUERTO') or 587)
+except ValueError:
+    raise ImproperlyConfigured('FINAUTO_MAIL_PUERTO tiene que ser un número.') from None
+if EMAIL_HOST and not (EMAIL_HOST_USER and EMAIL_HOST_PASSWORD and DEFAULT_FROM_EMAIL):
+    raise ImproperlyConfigured('Con FINAUTO_MAIL_SERVIDOR definí también FINAUTO_MAIL_USUARIO, FINAUTO_MAIL_CLAVE y FINAUTO_MAIL_DE.')
+# Siempre cifrado: 465 abre directo con TLS y el resto lo pide antes de mandar la clave.
+EMAIL_USE_SSL = EMAIL_PORT == 465
+EMAIL_USE_TLS = not EMAIL_USE_SSL
+FINAUTO_URL_LATIDO = os.environ.get('FINAUTO_URL_LATIDO', '').strip().rstrip('/')
+if FINAUTO_URL_LATIDO and not FINAUTO_URL_LATIDO.startswith('https://'):
+    raise ImproperlyConfigured('FINAUTO_URL_LATIDO tiene que empezar con https://.')
 TEST_RUNNER = 'datos.pruebas.runner.Runner'
 DEFAULT_EXCEPTION_REPORTER_FILTER = 'datos.seguridad.FiltroErrores'
 
 # Primero validamos el entorno; una configuración incompleta no arranca Postgres.
 DATABASES = {"default": configurar_base()}
+
+# Títulos de Ámbito en la cinta de Inicio. Apagado, la plataforma no le pide nada al medio.
+FINAUTO_NOTICIAS = os.environ.get('FINAUTO_NOTICIAS') == '1'

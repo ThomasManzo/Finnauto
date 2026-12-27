@@ -20,7 +20,7 @@ from openpyxl.worksheet._reader import FORMULA_TAG, VALUE_TAG, WorkSheetParser
 from datos.adaptadores.csv_ecommerce import (
     FilaInvalida, clave_con_aparicion, entero, guardar_fila, huella, instante, monto, requerido,
 )
-from datos.cargas import ESQUEMAS, campos as campos_carga, interpretar, normalizar, seleccionar
+from datos.cargas import ESQUEMAS, OPCIONALES, campos as campos_carga, interpretar, normalizar, seleccionar
 from datos.models import Carga, Cliente, Corrida, FlexMensual, Moneda, PublicidadMensual, Venta
 
 # Si falla la base, se corta todo y se reintenta. No es un problema del Excel.
@@ -321,7 +321,7 @@ def importar_cargas(cliente, archivo, rangos_mostrador=(), confirmar=(), informe
                   for ref in rangos_mostrador)
     corridas = []
     if informes is not None and libro is not None:
-        informes.extend(f'{nombre}: no está' for nombre in ESQUEMAS if nombre not in libro)
+        informes.extend(f'{nombre}: no está' for nombre in ESQUEMAS if nombre not in libro and nombre not in OPCIONALES)
         if 'Capital' in libro:
             informes.append('Capital: omitida a propósito')
     # Todos los frenos miran la misma foto, aun cuando los rangos se pisan.
@@ -339,6 +339,9 @@ def importar_cargas(cliente, archivo, rangos_mostrador=(), confirmar=(), informe
                 with transaction.atomic():
                     if libro is None:
                         raise FilaInvalida('No se pudo abrir el Excel.')
+                    anterior = Corrida.objects.filter(cliente=cliente, fuente=nombre, estado='ok').order_by('-pk').first()
+                    if anterior and 'foto' in anterior.parametros and nombre not in confirmar:
+                        raise FilaInvalida('Esto ya se trae de la planilla del cliente. Confirmar solo si ahora manda el Excel de cargas.')
                     totales, muestras = (cargar(cliente, libro, detalle=corrida.parametros)
                                          if nombre in ESQUEMAS else cargar(cliente, libro))
                     if muestras:

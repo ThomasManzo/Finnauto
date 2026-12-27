@@ -1,0 +1,44 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Stock{% endblock %}
+{% block contenido %}
+<header><h1>Stock</h1>
+  <p class="resumen">{{ cliente.nombre }}{% if not error %} · Es una estimación al {{ hoy|date:'j \d\e F' }}: último conteo, más lo que llegó, menos lo vendido y las mermas.{% endif %}</p></header>
+{% if error %}<p role="alert">{{ error }}</p>{% else %}
+<div class="tarjetas de-a-cuatro">
+  <article class="tarjeta"><h2 class="nombre">Para pedir</h2>{% if plazo %}<p class="valor{% if cuantos.pedir %} rojo{% endif %}">{{ cuantos.pedir }} producto{{ cuantos.pedir|pluralize }}</p><small>Con lo que hay y lo que viene no se cubren {{ plazo }} días.</small>{% else %}<p class="valor">Sin dato</p><small>Falta cargar cuánto tarda en reponer. Podés probar un plazo abajo.</small>{% endif %}</article>
+  <article class="tarjeta"><h2 class="nombre">Se cortan antes de que llegue</h2><p class="valor{% if cuantos.cortes %} rojo{% endif %}">{{ cuantos.cortes }} producto{{ cuantos.cortes|pluralize }}</p><small>Tienen mercadería en camino, pero se terminan antes.</small></article>
+  <article class="tarjeta"><h2 class="nombre">Parado</h2>{% include 'datos/importe.html' with i=valor_parado clase='valor' %}<small>{{ cuantos.parado }} producto{{ cuantos.parado|pluralize }}, a costo. Sin ventas en {{ dias_sin_venta }} días, o con stock para más de un año.</small></article>
+  <article class="tarjeta"><h2 class="nombre">Puesto en mercadería</h2>{% include 'datos/importe.html' with i=valor clase='valor' %}<small>{{ unidades }} unidades propias, a costo.{% if sin_costo %} <span class="rojo">No suma {{ sin_costo }} producto{{ sin_costo|pluralize }} sin costo cargado.</span>{% endif %} En camino: {{ camino }} unidades.</small></article>
+</div>
+<section class="caja"><div class="cabeza-stock"><h2>Producto por producto</h2>
+  <nav class="elegir" aria-label="Qué productos ver">{% for c, t, n in filtros %}<a href="?ver={{ c }}{% if probando %}&amp;plazo={{ plazo }}{% endif %}" {% if ver == c %}aria-current="true"{% endif %}>{{ t }} {{ n }}</a>{% endfor %}</nav>
+  <form method="get" class="filtros sola">{% if ver %}<input type="hidden" name="ver" value="{{ ver }}">{% endif %}<label>Días que tarda en reponer <input type="number" name="plazo" min="1" max="730" value="{{ plazo|default_if_none:'' }}"></label><button>Probar</button>{% if probando %}<a href="?ver={{ ver }}">{% if plazo_guardado %}Volver a {{ plazo_guardado }}{% else %}Sacar{% endif %}</a>{% endif %}</form></div>
+  <div class="recuadro" tabindex="0" aria-label="Producto por producto"><table class="renglones stock" role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Producto</th><th role="columnheader">Estado</th><th class="num" role="columnheader">Hay</th><th class="num" role="columnheader">Vende por día</th><th role="columnheader">Alcanza</th><th role="columnheader">Viene</th></tr></thead>
+  <tbody role="rowgroup">{% for p in filas %}<tr role="row"><th role="rowheader" scope="row">{{ p.nombre|default:'No está en Productos' }}<small>{{ p.sku }}</small></th>
+    <td role="cell" data-t="Estado"><span class="punto {{ p.estado }}">{{ p.etiqueta }}</span></td>
+    <td role="cell" class="num" data-t="Hay"><strong>{{ p.hay_texto }}</strong>{% if p.valor and p.hay %}<small class="plata">{{ p.valor }}{% if p.costo_estimado %} estimado{% endif %}</small>{% endif %}</td>
+    <td role="cell" class="num" data-t="Vende por día">{{ p.ritmo }}</td>
+    <td role="cell" data-t="Alcanza">{{ p.dura }}{% if p.hasta %}<small>Hasta el {{ p.hasta|date:'d/m/Y' }}</small>{% endif %}{% if p.ancho %}<span class="cubre" aria-hidden="true"><i style="width:{{ p.ancho }}%"></i><i class="llega" style="width:{{ p.ancho_viene }}%"></i></span>{% endif %}
+      {% for n in p.notas %}<small class="dice{% if p.estado == 'pedir' or p.corte %} rojo{% endif %}">{{ n }}</small>{% endfor %}</td>
+    <td role="cell" data-t="Viene"{% if not p.llegadas %} class="sin-nada"{% endif %}>{% for v in p.llegadas %}<span class="llegada">{{ v.unidades }}<small{% if v.paso %} class="rojo"{% endif %}>{% if v.paso %}Se esperaba el {{ v.fecha|date:'d/m/Y' }}{% elif v.fecha %}Llega el {{ v.fecha|date:'d/m/Y' }}{% else %}Sin fecha de llegada{% endif %}{% if v.estado %}, {{ v.estado|lower }}{% endif %}</small></span>{% empty %}<span class="suave">Nada</span>{% endfor %}</td></tr>{% endfor %}</tbody></table></div>
+  {% if plazo %}<p class="leyenda dos cubre-leyenda"><span class="con">Lo que hay</span><span class="sin">Lo que viene</span><span>La barra llena son {{ plazo }} días o más</span></p>{% endif %}</section>
+{% if sin_contenedor or sin_ficha or desconocidos or negativos or mostrador or dudosos or atrasadas or not conteo_nuevo %}<section class="caja"><h2>Para revisar</h2><ul class="supone">
+  {% if not conteo_nuevo %}<li>No hay ningún conteo cargado: sin eso no se puede saber cuánto queda.</li>{% endif %}
+  {% for canal, dia in atrasadas %}<li>Las ventas de {{ canal }} llegan hasta el {{ dia|date:'d/m/Y' }}: lo vendido después no está restado, puede quedar menos.</li>{% endfor %}
+  {% if dudosos %}<li>Figura{{ dudosos|pluralize:',n' }} como recibido{{ dudosos|pluralize }} sin una fecha de llegada que sirva: {{ dudosos|join:', ' }}. Esas unidades no están sumadas.</li>{% endif %}
+  {% if negativos %}<li>{{ negativos }} producto{{ negativos|pluralize }} vendi{{ negativos|pluralize:'ó,eron' }} más de lo que había. Puede ser un conteo viejo, una llegada sin cargar o ventas anticipadas.</li>{% endif %}
+  {% if sin_contenedor %}<li>Hay productos cargados en contenedores que no están en la lista de Contenedores: {{ sin_contenedor|join:', ' }}. Esas unidades no están sumadas.</li>{% endif %}
+  {% if sin_ficha %}<li>Tienen conteo o vienen en camino, pero no están en Productos: {{ sin_ficha|join:', ' }}. Sus ventas sí se restan.</li>{% endif %}
+  {% if desconocidos %}<li>Se vendieron códigos que no están en Productos y no se restaron: {% for s, u in desconocidos %}{{ s }} ({{ u }}){% if not forloop.last %}, {% endif %}{% endfor %}.</li>{% endif %}
+  {% if mostrador %}<li>Las ventas de mostrador se cargan sin el detalle de productos: esas unidades no están restadas.</li>{% endif %}</ul></section>{% endif %}
+<details class="caja"><summary>De dónde sale cada número</summary><div class="recuadro"><table class="corta"><thead><tr><th>Producto</th><th>Último conteo</th><th class="num">Contadas</th><th class="num">Llegaron</th><th class="num">Vendidas</th><th class="num">Mermas</th></tr></thead>
+  <tbody>{% for p in filas %}{% if p.conteo %}<tr><th scope="row">{{ p.nombre|default:p.sku }}<small>{{ p.sku }}</small></th><td class="fecha">{{ p.conteo|date:'d/m/Y' }}</td>{% for t, v in p.cuenta_texto %}<td class="num">{{ v }}</td>{% endfor %}</tr>{% endif %}{% endfor %}</tbody></table></div></details>
+<section class="caja"><h2>Qué supone</h2><ul class="supone">
+  <li>Que se sigue vendiendo como en los últimos {{ dias_venta }} días{% if ultimo_dia %}, hasta el {{ ultimo_dia|date:'d/m/Y' }}{% endif %}. Si un producto no vendió, se miran {{ dias_sin_venta }}.</li>
+  <li>Las canceladas, anuladas y devueltas vuelven al stock.</li>
+  <li>Las fechas de llegada son las estimadas que están cargadas.</li>
+  {% if estimados %}<li>{{ estimados }} producto{{ estimados|pluralize }} todavía no tiene{{ estimados|pluralize:',n' }} el costo final: se usa un costo estimado.</li>{% endif %}
+</ul></section>
+{% endif %}
+{% endblock %}

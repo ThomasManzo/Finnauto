@@ -838,6 +838,16 @@ var V = D.vocab || {proveedor:'proveedor', proveedores:'proveedores', Proveedor:
 function actual(){ return D.datos[UNIDAD]; }
 
 // ---------------------------------------------------------------- capas
+// CUANDO ENTRA LA COBRANZA (tarea 165). Los clientes no pagan el dia que vence: se dice cuantos dias despues.
+function textoDemora(){
+  var x = D.demora_cobranza, e = x && x.empresas, us = e ? Object.keys(e).filter(function(u){ return UNIDAD === 'GRUPO' || u === UNIDAD; }) : [];
+  if (!us.length) return 'Las facturas están en su vencimiento: no se pudo calcular con cuántos días de atraso se cobran.';
+  return 'Cada factura está el día en que se espera la plata: ' + us.map(function(u){
+    return 'en ' + u + ', ' + e[u].dias + ' días después de vencer'; }).join(' y ') +
+    '. Es el promedio de lo cobrado en los últimos ' + x.ventana + ' días, con los cheques contados en su fecha. ' +
+    'Lo que venció hace más que eso no está sumado.';
+}
+
 function verPosicion(){
   var d = actual(), k = d.kpis, out = [];
 
@@ -879,6 +889,7 @@ function verPosicion(){
       celdas.forEach(function(c){
         var td = el('td'); td.textContent = c.t;
         if (c.rojo) td.style.color = 'var(--rojo)';
+        if (c.aviso){ td.appendChild(document.createTextNode(' ')); var av = el('span', 'chip mal', c.aviso); av.style.whiteSpace = 'nowrap'; td.appendChild(av); }
         if (negrita) td.style.fontWeight = '600';
         tr.appendChild(td);
       });
@@ -891,7 +902,8 @@ function verPosicion(){
       bc.appendChild(filaCuenta([
         {t: x.nombre + (x.es_caja ? ' (efectivo)' : '')}, {t: x.unidad},
         {t: pesos(real), rojo: real < 0}, {t: desc ? pesos(desc) : '—', rojo: desc > 0},
-        {t: pesos(x.saldo), rojo: x.saldo < 0}, {t: String(x.nota || '').replace(/^al /, '')}
+        {t: pesos(x.saldo), rojo: x.saldo < 0}, {t: String(x.nota || '').replace(/^al /, ''),
+         aviso: x.viejo ? (x.extracto ? 'viejo: ' : 'sin movimientos: ') + x.viejo + ' días' : ''}
       ]));
     });
     bc.appendChild(filaCuenta([
@@ -901,6 +913,10 @@ function verPosicion(){
     tc.appendChild(bc); cc.appendChild(tc);
     cc.appendChild(el('p', 'nota', 'Saldo real: la plata que hay en cada cuenta y en las cajas. Descubierto usado: ' +
       'lo que se le debe al banco por tener la cuenta en negativo. Neto = saldo real − descubierto usado.'));
+    if (d.cuentas.some(function(x){ return x.viejo && x.extracto; })) cc.appendChild(el('p', 'nota',
+      '<b>Viejo:</b> hace más de 5 días que no llega el extracto de esa cuenta. Los totales usan ese saldo hasta que llegue uno nuevo.'));
+    if (V.nota_cajas_juntas && d.cuentas.some(function(x){ return x.es_caja; })) cc.appendChild(el('p', 'nota',
+      V.nota_cajas_juntas + (UNIDAD === 'GRUPO' ? '' : ' Juntas hoy suman <b>' + pesos(d.efectivo_junto) + '</b>.')));
     out.push(cc);
   }
 
@@ -945,6 +961,7 @@ function verPosicion(){
     ci.appendChild(barrasApiladas(d.ingresos_dia));
     ci.appendChild(el('p', 'nota', dia(d.ingresos_dia.desde) + ' a ' + dia(d.ingresos_dia.hasta) +
       ' · Total: <b>' + pesos(d.ingresos_dia.total) + '</b>. Cero significa sin ingresos cargados para ese día.'));
+    ci.appendChild(el('p', 'nota', textoDemora()));
     var detalle = el('details');
     detalle.appendChild(el('summary', null, 'Ver importes por día y cheques aparte'));
     var tdia = el('table');
@@ -1722,10 +1739,8 @@ function verProyeccion(){
   var sale = curva.reduce(function(a, x){ return a + x.sale; }, 0);
   var entra = curva.reduce(function(a, x){ return a + x.entra; }, 0);
   cg.appendChild(el('p', 'nota',
-    '<b>Que toma:</b> el comportamiento de los ultimos meses — cada tipo de movimiento ' +
-    'se repite con su propio ritmo. La deuda con ' + V.proveedores + ' NO se estima: ya tiene ' +
-    'fecha y monto en la planilla, por eso sus resumenes salen sin la marca de ' +
-    '“estimado”. En ' + VENTANA + ' dias entran ' + pesos(entra) + ' y salen ' +
+    '<b>Qué toma:</b> solo lo que ya está cargado con fecha: facturas a cobrar, ' + V.proveedores + ', cuotas, impuestos ' +
+    'y cheques propios. No estima ventas ni gastos nuevos. ' + textoDemora() + ' En ' + VENTANA + ' dias entran ' + pesos(entra) + ' y salen ' +
     pesos(sale) + '.'));
   out.push(cg);
 
@@ -1872,6 +1887,7 @@ function verHallazgos(){
   // "acertamos el 83% de los movimientos": es "el mes pasado te dije que el 14
   // quedabas corto, quedaste el 16". Sin esto, cada visita arranca de cero y lo
   // que se cobra es una foto, no una relacion.
+  /*si:comparacion*/
   var mem = D.memoria_tablero || {};
   var cm = el('div', 'card');
   cm.style.borderLeft = '3px solid var(--violeta)';
@@ -1898,7 +1914,8 @@ function verHallazgos(){
   } else {
     cm.appendChild(el('p', 'nota', (mem.por_que || 'sin memoria todavia') + '.'));
   }
-  out.push(cm);
+  if (suyas.length || D.en_prueba) out.push(cm);
+  /*fin:comparacion*/
   if (D.cierre) out.push(el('h2', null, 'Lo que vemos en los datos'));
   if (!D.hallazgos.length) {
     out.push(el('div', 'card', 'No se encontró nada raro en los datos de este export.'));
@@ -1917,7 +1934,7 @@ function verHallazgos(){
   (D.faltantes || []).forEach(function(f){ u.appendChild(el('li', null, f)); });
   if (V.no_sabe_cobranza) u.appendChild(el('li', null, V.no_sabe_cobranza));
   if (d.puente.cobranza_vencida) u.appendChild(el('li', null,
-    '<b>Si entra la cobranza que ya venció</b> (' + pesos(d.puente.cobranza_vencida) +
+    '<b>Si entra la cobranza ' + (D.demora_cobranza ? 'más atrasada' : 'que ya venció') + '</b> (' + pesos(d.puente.cobranza_vencida) +
     '). No está contada en ningún número de acá.'));
   if (d.puente.cheques) u.appendChild(el('li', null,
     '<b>Qué se hace con los cheques en cartera</b> (' + pesos(d.puente.cheques) +
@@ -1931,6 +1948,7 @@ function verHallazgos(){
   // Es el activo de una asesoria recurrente. Sin esto cada visita arranca de
   // cero, y el motor es una promesa que nunca mostro un acierto.
   // Es otra foto, movimiento por movimiento, que no todos los clientes tienen: sin ninguna, no se muestra.
+  /*si:memoria*/
   if (D.memoria && D.memoria.snapshots.length){
     out.push(el('h2', null, 'La memoria: que proyectamos antes'));
     var cm = el('div', 'card');
@@ -1949,10 +1967,10 @@ function verHallazgos(){
     });
     var wm = el('div', 'envuelve'); wm.appendChild(tm); cm.appendChild(wm);
     cm.appendChild(el('p', 'nota', 'Para conciliar una proyeccion hace falta el cash del ' +
-      'periodo que proyecta. Mientras no se concilie, el motor es una promesa: ' +
-      '<b>lo que se vende es "te lo dije y paso", no "el motor calcula bien".</b>'));
+      'periodo que proyecta.'));
     out.push(cm);
   }
+  /*fin:memoria*/
   return out;
 }
 
@@ -2183,12 +2201,18 @@ def _detalle_debito(grupos, impuestos=False):
     return ''.join(partes)
 
 
+def _partes_que_no_van(paquete):
+    """Los pedazos de pantalla que este tablero no muestra: tampoco viaja su texto adentro del archivo."""
+    return [n for n, va in (("comparacion", paquete.get("en_prueba")),
+                            ("memoria", (paquete.get("memoria") or {}).get("snapshots"))) if not va]
+
+
 def _para_afuera(paquete):
     """Lo que viaja en el archivo. La comparación contra lo proyectado se muestra solo en la versión de prueba hasta que
     Thomas la vea (tarea 161): las proyecciones se guardan igual, y el día que se apruebe ya hay historia."""
     d = {k: v for k, v in paquete.items() if k not in ("paneles", "droguerias")}
-    if not d.get("en_prueba") and (d.get("memoria_tablero") or {}).get("filas"):
-        d["memoria_tablero"] = {"hay": False, "por_que": "Se guarda una proyeccion por dia; la comparacion todavia no se muestra"}
+    if not d.get("en_prueba") and "memoria_tablero" in d:      # siempre: si la lectura falla, el error trae rutas de la máquina
+        d["memoria_tablero"] = {"hay": False}
     return d
 
 
@@ -2259,7 +2283,7 @@ def render(paquete):
     A('<script>%s</script>' % LIMPIEZA.codigo(JS.replace('// ---------------------------------------------------------------- pintar',
         JS_CANCHADA + '\n// ---------------------------------------------------------------- pintar').replace(
         'hallazgos: verHallazgos}', 'hallazgos: verHallazgos, canchada: verCanchada}')
-        if (paquete.get('tablero') or {}).get('escenario_canchada') else JS))
+        if (paquete.get('tablero') or {}).get('escenario_canchada') else JS, _partes_que_no_van(paquete)))
     return "\n".join(H)
 
 

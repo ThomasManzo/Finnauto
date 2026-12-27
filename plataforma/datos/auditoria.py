@@ -11,11 +11,15 @@ from django.utils import timezone
 from .models import RegistroAcceso
 
 
-@contextmanager
-def conexion_independiente():
+def abrir_conexion():
     opciones = connection.get_connection_params().copy()
     opciones.pop('cursor_factory', None)
-    with psycopg.connect(**opciones, autocommit=True) as conexion:
+    return psycopg.connect(**opciones, autocommit=True)
+
+
+@contextmanager
+def conexion_independiente():
+    with abrir_conexion() as conexion:
         # Django configura UTC al abrir su conexión; esta conexión debe hacer lo mismo.
         conexion.execute("SET TIME ZONE 'UTC'")
         yield conexion

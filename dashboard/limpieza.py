@@ -61,8 +61,12 @@ def _empieza_regex(salida):
     return not antes or antes[-1] in "(,=:[!&|?{};+" or antes.endswith("return")
 
 
-def codigo(js):
-    """El JavaScript del tablero, listo para salir."""
+def codigo(js, sin=()):
+    """El JavaScript del tablero, listo para salir. `sin`: las partes marcadas /*si:nombre*/ … /*fin:nombre*/ que se sacan."""
+    for nombre in sin:
+        js, veces = re.subn(r"/\*si:%s\*/.*?/\*fin:%s\*/" % (nombre, nombre), "", js, flags=re.S)
+        if veces != 1:
+            raise ValueError("no encuentro la parte «%s» del tablero" % nombre)
     return re.sub(r"\bdroguerias?\b", lambda m: NOMBRES[m.group()], sin_comentarios_js(js))
 
 

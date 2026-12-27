@@ -1,0 +1,9 @@
+<section class="caja"><h2>Ventas{% if ventas_mes %} de {{ ventas_mes.nombre }}{% endif %}</h2>
+{% if ventas_mes %}{% include 'datos/importe.html' with i=ventas_mes.ventas clase='grande' %}
+{% if ventas_mes.comparacion %}<p class="cambio {{ ventas_mes.tono }}">{{ ventas_mes.comparacion }}</p>{% endif %}<small>Sin canceladas ni devueltas. Hasta el {{ ventas_mes.dia|date:'d/m/Y' }}.{% for a in ventas_mes.ventas.avisos %} {{ a }}{% endfor %}</small>
+<div class="recuadro" tabindex="0" aria-label="Ventas por canal" style="margin-top:16px"><table>
+<thead><tr><th>Canal</th><th class="num">Ventas</th><th class="num">Venta bruta</th><th class="num">Menos comisiones y envíos</th></tr></thead>
+<tbody>{% for v in ventas_mes.canales %}<tr><th scope="row">{{ v.canal }}<small>{{ v.moneda }}</small></th><td class="num">{{ v.cantidad }}</td><td class="num">{{ v.bruta }}</td><td class="num">{{ v.neto }}</td></tr>{% endfor %}</tbody></table></div>
+<small>La venta bruta de Mercado Libre incluye canceladas y devueltas; por eso puede sumar más que el total de arriba.</small>
+<p style="margin-top:12px"><a href="{% url 'mes' cliente.codigo %}?mes={{ ventas_mes.clave }}">Ver el mes completo</a></p>
+{% else %}<p class="grande">Sin dato</p><p class="suave">Todavía no hay ventas guardadas.</p>{% endif %}</section>

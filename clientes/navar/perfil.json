@@ -216,6 +216,8 @@
   },
   "cajas": {
     "_ayuda": "Que cuentas de tesoreria de Tango son caja fisica de cada empresa. Se reconocen por el COMIENZO de 'Desc. cuenta' (sin importar mayusculas). Todas las cuentas de una empresa suman en UNA sola caja del cash (nombre_en_el_cash, que es el Banco / Cuenta de Movimientos y el Banco del arqueo en Saldos Bancarios). Lo lee lector/cajas.py (tarea 48).",
+    "desde": "2026-06-01",
+    "_desde": "Desde que dia se conservan los movimientos de caja. Tango entrega solo 180 dias: lo anterior se completa con los archivos ya guardados en Drive (tarea 175). Es el primer dia del Cash historico.",
     "A": {"nombre_en_el_cash": "Caja A", "cuentas": ["CAJA CONTADO"],
           "_pendiente": "CAJA FACTURACION: ¿es efectivo fisico o una cuenta de paso de las facturas de contado? Si es efectivo, se agrega aca (preguntado a NAVAR el 06/10/2026)."},
     "AA": {"nombre_en_el_cash": "Caja AA", "cuentas": ["CAJA DIRECTORIO", "CAJA CONTADO"],

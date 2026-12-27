@@ -1,6 +1,6 @@
 from collections import defaultdict
 from datetime import timedelta
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 
 from django.db.models import Count, Sum
 from django.utils import timezone
@@ -9,7 +9,7 @@ from datos.models import (
     FlexMensual, Moneda, Movimiento, ParametroCliente, PublicidadDiaria, PublicidadMensual, Venta,
 )
 
-CERO = Decimal("0.00")
+CERO, CENTAVO = Decimal("0.00"), Decimal("0.01")
 COMISION_TN = "comision_tiendanube"
 
 
@@ -17,21 +17,72 @@ def redondear(importe):
     return importe.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
-def motivo_exclusion(venta):
-    estado = venta.estado.strip().casefold()
+def motivo_estado(estado, canal):
+    estado = estado.strip().casefold()
     if "devuelt" in estado:
         return "devueltas"
-    if "cancel" in estado or (venta.canal == Venta.Canal.TN and "anulad" in estado):
+    if "cancel" in estado or (canal == Venta.Canal.TN and "anulad" in estado):
         return "anuladas"
-    if venta.canal == Venta.Canal.TN and estado not in {"pagada", "paga", "paid"}:
+    if canal == Venta.Canal.TN and estado not in {"pagada", "paga", "paid"}:
         return "sin_pago"
     return None
+
+
+def motivos_productos(venta):
+    """Por qué se excluye cada producto de un paquete de Mercado Libre. Sin estado propio vale el de la venta."""
+    return [motivo_estado(i.estado, venta.canal) if i.estado else None for i in venta.items.all()]
+
+
+def motivo_exclusion(venta):
+    motivo = motivo_estado(venta.estado, venta.canal)
+    if motivo:
+        return motivo
+    # Un paquete queda afuera cuando no queda ningún producto en pie.
+    motivos = motivos_productos(venta)
+    return motivos[0] if motivos and all(motivos) else None
+
+
+def repartir(total, pesos):
+    """En proporción y al centavo. Lo que sobra del redondeo va de a un centavo a los que más perdieron, nunca a uno que vale cero."""
+    if not sum(pesos):
+        return [total] + [CERO] * (len(pesos) - 1)
+    exactas = [total * p / sum(pesos) for p in pesos]
+    partes = [e.quantize(CENTAVO, ROUND_DOWN) for e in exactas]
+    orden = sorted((n for n, p in enumerate(pesos) if p), key=lambda n: (partes[n] - exactas[n], n))
+    sobra = total - sum(partes, CERO)
+    for n in orden:
+        toma = min(CENTAVO, sobra)
+        partes[n] += toma
+        sobra -= toma
+    partes[orden[0]] += sobra
+    return partes
+
+
+def bruto_caido(venta):
+    """De un paquete válido, la parte de los productos cancelados o devueltos: {motivo: importe}.
+
+    El precio del paquete se reparte por precio × unidades, como en el tablero."""
+    # Siempre en el mismo orden: si no, el centavo podría caer en uno acá y en otro en «Ventas».
+    productos = sorted(zip(venta.items.all(), motivos_productos(venta)), key=lambda x: (x[0].posicion, x[0].pk))
+    pesos, motivos = [i.precio_unitario * i.unidades for i, _ in productos], [motivo for _, motivo in productos]
+    caido = defaultdict(lambda: CERO)
+    if any(motivos) and sum(pesos):
+        # Todas las partes suman el paquete: redondeando cada una por su lado, lo caído podía pasarse un centavo del total.
+        for parte, motivo in zip(repartir(venta.bruto, pesos), motivos):
+            if motivo:
+                caido[motivo] += parte
+    return caido
 
 
 def bruto_venta(venta):
     if venta.canal == Venta.Canal.TN and venta.items.all():
         return sum((item.precio_unitario * item.unidades for item in venta.items.all()), CERO)
     return venta.bruto
+
+
+def bruto_valido(venta):
+    """Lo que esta venta suma en «Ventas»: nada si se cayó, y solo los productos en pie si es un paquete."""
+    return CERO if motivo_exclusion(venta) else bruto_venta(venta) - sum(bruto_caido(venta).values(), CERO)
 
 
 def estimar_tiendanube(venta, comision):
@@ -46,9 +97,11 @@ def estimar_tiendanube(venta, comision):
     return venta.total - sum((redondear(parte * comision) for parte in partes), CERO)
 
 
-def resumen_ventas(agregar, cliente, inicio, fin, mes):
+def resumen_ventas(agregar, cliente, inicio, fin, mes, solo=None):
     moneda_ventas = defaultdict(lambda: defaultdict(list))
     ventas = Venta.objects.filter(cliente=cliente, fecha__gte=inicio, fecha__lt=fin).prefetch_related("items")
+    if solo is not None:
+        ventas = ventas.filter(canal__in=solo)
     for venta in ventas:
         moneda_ventas[venta.moneda][venta.canal].append(venta)
     moneda_ventas.setdefault(Moneda.ARS, defaultdict(list))
@@ -74,6 +127,10 @@ def resumen_ventas(agregar, cliente, inicio, fin, mes):
             agregar("ventas_cantidad", len(validas), "Ventas válidas del canal en el mes.", **dato)
             agregar("ventas_total", sum((v.total for v in validas), CERO),
                     "Suma de los totales de las ventas válidas del canal.", **dato)
+            caidos = defaultdict(lambda: CERO)
+            for venta in validas:
+                for motivo, importe in bruto_caido(venta).items():
+                    caidos[motivo] += importe
             for motivo in ("anuladas", "devueltas", "sin_pago"):
                 filas = excluidas[motivo]
                 if motivo == "sin_pago" and canal != Venta.Canal.TN:
@@ -82,14 +139,14 @@ def resumen_ventas(agregar, cliente, inicio, fin, mes):
                         estado=motivo, **dato)
                 agregar("ventas_excluidas_importe", sum((v.total for v in filas), CERO),
                         "Suma del total original de las ventas excluidas por su estado.", estado=motivo, **dato)
-                agregar("ventas_excluidas_bruto", sum((bruto_venta(v) for v in filas), CERO),
-                        "Precio de los productos en las ventas excluidas por su estado.", estado=motivo, **dato)
+                agregar("ventas_excluidas_bruto", sum((bruto_venta(v) for v in filas), CERO) + caidos[motivo],
+                        "Precio de los productos excluidos por su estado, también los de un paquete que sigue en pie.", estado=motivo, **dato)
             grupo_bruto = validas if canal == Venta.Canal.TN else grupo
             bruto = sum((bruto_venta(v) for v in grupo_bruto), CERO)
             agregar("ventas_brutas_canal", bruto if grupo or canal != Venta.Canal.MOSTRADOR else None,
                     "Precio de los productos, con todos los estados de ML y solo pagadas de Tiendanube.", **dato)
             bruta += bruto
-            sin_anuladas += sum((bruto_venta(v) for v in validas), CERO)
+            sin_anuladas += sum((bruto_valido(v) for v in validas), CERO)
             if canal == Venta.Canal.ML:
                 neto = resumen_ml(agregar, cliente, moneda, grupo)
             elif canal == Venta.Canal.TN:

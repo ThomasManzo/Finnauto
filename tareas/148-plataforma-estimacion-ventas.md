@@ -1,5 +1,5 @@
 # 148 — Plataforma: estimar las ventas que vienen y medir cuánto se acierta
-Estado: en curso (Claude; Codex y Astra sin cupo hasta el 26/12/2026)
+Estado: terminada en su rama; espera la revisión de Astra (sin cupo hasta el 26/12/2026)
 
 ## Contexto
 «Caja» cuenta solo lo que ya tiene fecha e importe. Falta la otra mitad: si se sigue vendiendo, cuánto entra. Una estimación sin medir el error es una opinión, así que
@@ -25,5 +25,18 @@ La cuenta a mano con pocas ventas; la demora que deja plata afuera; que la prueb
 descuento mensual previsto, ya debitado, ya cargado y con meses incompletos; casos «¿Y si…?» combinados; otro cliente; los números de arriba no cambian; cantidad de consultas.
 
 ## Qué hice
+La programó Claude, porque Codex no tenía cupo.
+- `estimacion.py`: ritmo, prueba contra el pasado, débito mensual de Mercado Libre y las dos secciones. `caja_futura.py` y `vistas.py` solo la llaman.
+- `resumen_mes.py`: la cuenta de «lo que esta venta suma en Ventas» pasó a una función (`bruto_valido`), para que «El mes» y la estimación usen la misma.
+- La estimación también responde a «Mercado Pago libera 7 días más tarde».
+- Comprobado con datos reales en una copia descartable contra una cuenta aparte: las ventas coinciden día por día, y dan igual lo estimado, el error y la peor vez.
+- Batería completa: 328 pruebas bien.
+
+### Límites, a propósito
+- El error es grande (más de un tercio en el e-commerce probado): por eso nunca se muestra solo, y no se suma a la caja cierta.
+- Una venta cancelada semanas después ya no figura en la prueba de «El mes»: ese error puede dar un poco mejor que el real. En «Caja» no pasa, porque cada devolución tiene su fecha.
+- El débito de Mercado Libre se apoya en pocos meses de publicidad completos; mejora solo a medida que se junta historia.
+- El débito de Mercado Pago sin venta detrás puede incluir pagos hechos con esa plata, no solo publicidad.
+- No mira temporada: hacen falta por lo menos dos años.
 
 ## Revisión

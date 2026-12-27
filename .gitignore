@@ -27,6 +27,11 @@ venv/
 # Node / clasp (si se versionan Apps Script mas adelante)
 node_modules/
 
+# Plataforma: estilos que junta collectstatic y respaldos (llevan datos reales, aunque vayan cifrados)
+plataforma/estaticos/
+*.respaldo
+*.parcial
+
 # Sistema
 Thumbs.db
 desktop.ini

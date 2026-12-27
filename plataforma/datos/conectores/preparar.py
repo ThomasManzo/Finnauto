@@ -123,15 +123,27 @@ def cfg_cliente(trabajo):
     return json.loads((trabajo / 'pedido.json').read_text())['cliente']
 
 
-if __name__ == '__main__':
-    trabajo = Path(sys.argv[1])
+def principal(trabajo, permisos):
+    """Devuelve lo que lee el proceso principal. Un error inesperado no cuenta su texto: puede traer datos."""
+    rechazados = []
     try:
         pedido = json.loads((trabajo / 'pedido.json').read_text())
-        archivos, resumen = preparar(pedido['fuente'], trabajo, date.fromisoformat(pedido['desde']),
-                                      date.fromisoformat(pedido['hasta']), pedido.get('configuracion'))
+        fuente, desde, hasta = pedido['fuente'], date.fromisoformat(pedido['desde']), date.fromisoformat(pedido['hasta'])
+        if fuente in ('dolar', 'dolar_tipos', 'galicia'):
+            archivos, resumen = preparar(fuente, trabajo, desde, hasta, pedido.get('configuracion'))
+        else:
+            from ecommerce import preparar_ecommerce, rechazados
+            archivos, resumen = preparar_ecommerce(fuente, trabajo, desde, hasta, pedido, permisos, csv_bytes)
         for nombre, contenido in archivos.items():
             (trabajo / ('nuevo_' + nombre)).write_bytes(contenido)
-        resultado = dict(archivos=list(archivos), resumen=resumen)
+        return dict(archivos=list(archivos), resumen=resumen)
     except Exception as error:
-        resultado = dict(error=str(error) if isinstance(error, Fallo) else 'No se pudo consultar o leer la fuente.')
-    (trabajo / 'resultado.json').write_text(json.dumps(resultado))
+        propio = isinstance(error, (Fallo, dolar.ml.ErrorDatos, dolar.ml.meli_oauth.ErrorAutorizacion))
+        return dict(error=str(error) if propio else 'No se pudo consultar o leer la fuente.', rechazados=sorted(rechazados))
+
+
+if __name__ == '__main__':
+    carpeta = Path(sys.argv[1])
+    # Los permisos llegan por la entrada del programa: no quedan en un archivo ni en la lista de procesos.
+    recibido = sys.stdin.read()
+    (carpeta / 'resultado.json').write_text(json.dumps(principal(carpeta, json.loads(recibido) if recibido else {})))

@@ -97,4 +97,16 @@ assert.ok(!cumple('Tango AA · cajas · x', 'Tango caja A*'));
 assert.ok(!cumple('Tango caja A · cajas · x', 'Tango AA*'));
 assert.equal(contexto._hastaReal_('Tango caja A*'), 'MIN({F},$B$5+1)');
 assert.equal(contexto._hastaReal_('Extracto*'), 'MIN({F},$B$3+1)');
+// ---- 5. El descubierto es de los bancos (tarea 165): una caja en negativo no cuenta como usado y las dos van juntas.
+{
+  // filas 10 a 13: Caja A −900, Caja AA +950, banco −70 con acuerdo 100, banco +20 sin acuerdo; 14: excedido (−60 de 50)
+  const lista = [{caja: 'Caja A'}, {caja: 'Caja AA'}, {caja: ''}, {caja: ''}, {caja: ''}];
+  const B = [-900, 950, -70, 20, -60], Z = ['', '', 100, '', 50];
+  const calcular = f => Function('MAX', 'MIN', 'N', 'B', 'Z', 'return ' + f.replace(/\$?([BZ])(\d+)/g, (_, c, n) => c + '[' + (n - 10) + ']'))(
+    Math.max, Math.min, v => typeof v === 'number' ? v : 0, B, Z);
+  assert.equal(calcular(contexto._fxDescubiertoUsado_(lista, 'B', 10)), 130);
+  assert.equal(calcular(contexto._fxDescubiertoDisponible_(lista, 'B', 10, 'Z')), 30);     // el excedido no se compensa
+  assert.equal(calcular(contexto._fxPositivos_(lista, 'B', 10)), 70);                      // 20 + (950 − 900)
+  assert.equal(contexto._fxDescubiertoUsado_([], 'B', 10), '0');
+}
 console.log('OK: saldo de Caja A y Caja AA por separado desde su arqueo; lo real de cada origen hasta su corte; el depósito cuenta una vez.');

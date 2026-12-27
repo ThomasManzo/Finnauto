@@ -91,7 +91,7 @@ export FINAUTO_DEBUG=1
 
 El comando muestra el semáforo, su motivo, la última bajada, las bajas de la última importación y el último día guardado. Si falló la carga, aclara de cuándo es lo último bueno. Devuelve código 1 si hay alguna fuente en rojo.
 
-Para abrir el mismo panel en la Mac, corré `.venv/bin/python manage.py runserver 127.0.0.1:8000 --noreload` y entrá a [Estado de las bajadas](http://127.0.0.1:8000/estado/). Iniciá sesión con un usuario de Django. Quien administra la base asigna los clientes por membresía o da el permiso `datos.ver_todos_los_clientes` para consultar el conjunto. Las reglas de cada color están en [MAPEO.md](datos/MAPEO.md).
+Para abrir el mismo panel en la Mac, corré `.venv/bin/python manage.py runserver 127.0.0.1:8000 --noreload` y entrá a [Conexiones](http://127.0.0.1:8000/estado/). Iniciá sesión con un usuario de Django. Quien administra la base asigna los clientes por membresía o da el permiso `datos.ver_todos_los_clientes` para consultar el conjunto. Las reglas de cada color están en [MAPEO.md](datos/MAPEO.md).
 
 ## Verificar con ejemplos inventados
 
@@ -235,12 +235,17 @@ Con `FINAUTO_DEBUG` distinto de `1` hacen falta:
 - `FINAUTO_SECRET_KEY`: clave privada de Django, larga y aleatoria.
 - `FINAUTO_ALLOWED_HOSTS`: hosts separados por comas, por ejemplo `plataforma.example.test`.
 - `FINAUTO_CSRF_TRUSTED_ORIGINS`: orígenes HTTPS separados por comas, por ejemplo `https://plataforma.example.test`.
-- `FINAUTO_DB_URL`: conexión privada de Postgres del servidor. Sin ella se usa el Postgres local.
+- `FINAUTO_DB_URL`: conexión privada de Postgres del servidor. Sin ella no arranca; solo en desarrollo se usa el Postgres local.
 - `FINAUTO_CLAVES_CIFRADO`: sólo cuando se operen secretos.
+- `FINAUTO_CLAVE_RESPALDO`: sólo cuando se hagan o prueben respaldos.
+
+Las claves (`FINAUTO_SECRET_KEY`, las de cifrado y la de respaldo) tienen que ser todas distintas: con una repetida no arranca.
 
 Si hay proxy, configurar `FINAUTO_DETRAS_DE_PROXY=1` y `FINAUTO_PROXIES_CONFIABLES` con sus IP o
-redes separadas por comas. La lista vacía impide arrancar. Sólo desde esas direcciones se acepta
-el último valor de `X-Forwarded-For` y `X-Forwarded-Proto`, que debe agregar o reemplazar el proxy.
+redes separadas por comas. La lista vacía impide arrancar. Sólo desde esas direcciones se aceptan `X-Forwarded-For`
+(de atrás para adelante, la primera dirección que no sea un proxy propio) y el último valor de `X-Forwarded-Proto`.
+Render no documenta cuántos proxies pone ni qué manda: al abrir el servidor, entrar desde dos conexiones y comprobar que el
+Historial de ingresos muestre dos direcciones distintas. Si muestra la misma, el freno por dirección bloquearía a todos juntos.
 Desde otras direcciones los encabezados no cambian la IP ni el reconocimiento de HTTPS.
 En desarrollo sólo se aceptan `localhost` y `127.0.0.1`.
 
@@ -250,14 +255,118 @@ otros sitios. `manage.py check --deploy` deja visibles **security.W005 y securit
 HSTS se eligió sin subdominios ni preload, para no afectar otros subdominios. No se silencia
 ninguna advertencia.
 
-Quedan para B5 del servidor: ingreso con código por mail, segundo factor de administradores,
-copias de seguridad, dos ambientes y usuario de base sin permiso de TRUNCATE. Estas protecciones
+Queda para el servidor: dos ambientes, uno de prueba y otro de verdad. Estas protecciones
 no reemplazan la administración del acceso directo a Postgres.
 
 Las pruebas usan otra base. Su runner habilita TRUNCATE únicamente durante la limpieza, dentro
 de una transacción y sólo sobre bases cuyo nombre empieza con `test_`; no cambia los triggers
 que protegen la ejecución normal. Para probar sin iniciar el Postgres habitual, definir siempre
 `FINAUTO_DB_URL` apuntando a un servidor de pruebas aislado.
+
+### Arrancar en un servidor
+
+Desde `plataforma/`, con las variables de arriba ya cargadas:
+
+```sh
+python -m pip install -r requirements.txt
+python manage.py collectstatic --noinput
+python manage.py migrate
+gunicorn finauto.wsgi
+```
+
+Los dos primeros comandos arman la versión; `migrate` va una sola vez por publicación, antes de prenderla. `gunicorn.conf.py` toma
+el puerto de `PORT` y la cantidad de procesos de `FINAUTO_PROCESOS` (2 si no se indica). Los estilos salen de la misma plataforma.
+Los errores y los pedidos van a la salida del servidor; los pedidos se anotan sin lo que sigue al `?`, porque una búsqueda puede
+llevar un nombre. Un error puede citar un dato: ese registro es privado.
+
+`/salud/` responde `ok`, o 503 si no llega a la base. Es para el control automático del proveedor: no pide ingreso ni muestra datos.
+Que dé `ok` dice que la plataforma está prendida, no que las bajadas estén al día: para eso está el panel de estado.
+
+**Al contratar el servidor hay que comprobar** desde qué direcciones llega el proxy y qué valor deja último en `X-Forwarded-For`. Si
+fuera la dirección del proveedor y no la de la persona, 20 claves equivocadas de cualquiera frenarían el ingreso de todos.
+
+## Respaldos
+
+Un respaldo es la base entera en un archivo cifrado: datos, originales, historial, usuarios y secretos (que además siguen cifrados
+con su propia clave). `FINAUTO_CLAVE_RESPALDO` es una clave Fernet, distinta de las de `FINAUTO_CLAVES_CIFRADO`. **Sin esa clave el
+respaldo no se abre nunca más**: guardala en un gestor de contraseñas, lejos de los respaldos. Lo mismo vale para las de secretos.
+
+```sh
+.venv/bin/python manage.py respaldo crear --carpeta /ruta/privada
+.venv/bin/python manage.py respaldo probar --archivo /ruta/privada/finauto_AAAA-MM-DD_HHMMSS.respaldo
+```
+
+`crear` anota adentro del archivo cuántas filas tiene cada tabla, una huella de su contenido y las reglas que la protegen. Se puede
+usar mientras entran datos. No pisa archivos ni borra los viejos. `probar` lo restaura en un Postgres descartable, compara todo y lo
+elimina; no toca la base en uso. Mientras prueba, los datos quedan sin cifrar en una carpeta temporal privada de esa máquina. Si dice
+que no es igual, ese respaldo no sirve.
+
+Para recuperarse de una pérdida, creá una base **vacía** de la misma versión de Postgres, cargá su dirección en
+`FINAUTO_DB_DESTINO_URL` y corré `manage.py respaldo restaurar --archivo ...`. Si la base tiene alguna tabla, se niega. Cuando
+diga que es igual al original, falta un paso: **los permisos no viajan en el respaldo**. Con `FINAUTO_DB_URL` apuntando a la base nueva y
+con el usuario dueño, corré `manage.py usuario_base --nombre finauto_app` (si es otro servidor de Postgres, lo crea y pide la
+contraseña). Recién ahí apuntá `FINAUTO_DB_URL` a esa base con el usuario limitado. Entra todo o nada.
+
+### Todos los días, fuera del servidor
+
+La tanda hace uno por día, desde las 3 de la mañana: lo crea, lo prueba restaurándolo, lo sube y lo vuelve a bajar para comprobar que
+llegó igual y que aparece en la lista. Si falla, reintenta cada hora y avisa por mail. También avisa si pasan más de 26 horas sin uno bueno, o si en un servidor
+falta configurarlo. Sirve cualquier almacenamiento compatible con S3, como Cloudflare R2.
+
+| Variable | Para qué |
+|---|---|
+| `FINAUTO_RESPALDO_URL` | Dirección del almacenamiento, con el nombre del depósito al final. |
+| `FINAUTO_RESPALDO_USUARIO`, `FINAUTO_RESPALDO_SECRETO` | La clave de acceso. Tiene que servir solo para ese depósito. |
+| `FINAUTO_RESPALDO_REGION` | Si falta, `auto`, que es la de R2. |
+
+El registro de que un respaldo salió bien va sellado con `FINAUTO_CLAVE_RESPALDO`: uno inventado en la base, uno con fecha futura o uno
+hecho con otra clave no cuenta, y se hace otro. La clave de acceso tiene que poder subir, leer y ver la lista.
+
+**La plataforma nunca borra ni pisa respaldos.** Cuánto se guardan, y que nadie los pueda pisar ni borrar antes, se define en el almacenamiento.
+
+```sh
+.venv/bin/python manage.py respaldo afuera
+.venv/bin/python manage.py respaldo traer --carpeta /ruta/privada
+```
+
+`afuera` hace uno en el momento. `traer` baja el último, o el que se indique con `--nombre` (así no hace falta permiso para ver la
+lista), y prueba que se pueda recuperar.
+
+## Usuario de la base
+
+La plataforma no debería trabajar con el usuario dueño de la base. `usuario_base` crea otro que puede leer y cargar, pero no vaciar
+tablas, cambiar su estructura ni tocar los originales, el historial y el registro de accesos. Solo borra en las pocas tablas donde la
+plataforma lo necesita (`BORRABLES`, en el comando). Si el usuario ya existía con permisos de más, propios o por otro lado, se niega:
+
+```sh
+.venv/bin/python manage.py usuario_base --nombre finauto_app
+```
+
+Se corre con el usuario dueño, y **de nuevo después de cada `migrate`**, para que alcance a las tablas nuevas. La contraseña se pide sin
+mostrarla. Después, `FINAUTO_DB_URL` usa el usuario nuevo; `migrate` y `usuario_base` siguen con el dueño.
+
+## La tanda: bajadas a horario, avisos y señal de vida
+
+`manage.py tanda` es el único comando que el servidor tiene que llamar, cada 5 minutos. Recorre los clientes activos, corre las fuentes
+a las que les toca, manda los avisos y al final da señal de vida. Si una fuente falla, las demás siguen. Si la tanda anterior todavía
+trabaja, la nueva se retira sola.
+
+Avisa por mail cuando una fuente falla 3 veces seguidas o pasó más de 26 horas sin una bajada buena. Lo recuerda una vez por día y avisa
+cuando se arregla. El mail dice cliente, fuente y desde cuándo; nunca importes. Si no sale, se reintenta en la tanda siguiente.
+
+La señal de vida es una visita a un servicio de afuera, que avisa si deja de recibirla: es la única forma de enterarse si se cayó el
+servidor entero. Marca falla solo si la tanda no pudo trabajar o no pudo avisar. Una fuente caída va por mail y no por acá: si no, el
+servicio quedaría en rojo y no notaría una caída posterior.
+
+| Variable | Para qué |
+|---|---|
+| `FINAUTO_MAIL_SERVIDOR`, `FINAUTO_MAIL_PUERTO` | Servidor de mail. El puerto, si falta, es 587. Siempre va cifrado. |
+| `FINAUTO_MAIL_USUARIO`, `FINAUTO_MAIL_CLAVE`, `FINAUTO_MAIL_DE` | Obligatorias si se definió el servidor. |
+| `FINAUTO_AVISOS_PARA` | Quién recibe los avisos, separados por coma. |
+| `FINAUTO_NOTICIAS` | `1` para traer títulos de Ámbito a la cinta de Inicio, una vez por hora. Sin ella no se pide nada. |
+| `FINAUTO_URL_LATIDO` | Dirección de la señal de vida. Funciona como una clave: no compartirla. |
+
+Los candados usan la conexión directa a Postgres: no sirve una dirección que pase por un repartidor de conexiones (pgbouncer).
 
 ## Bajadas propias: dólar y Galicia
 
@@ -322,8 +431,66 @@ Para comparar contra una carpeta de CSV, sin guardar nada ni mostrar importes:
 Informa un resumen por archivo: fechas comparadas y filas que coinciden, faltan, sobran o
 difieren, contando movimientos repetidos y distinguiendo cuenta y moneda. Lista sólo fechas
 con diferencias (hasta 20 por archivo y “y N más”). La cantidad de fechas que sólo tiene un
-lado se muestra aparte y no causa error; diferencias en fechas comunes o un
+lado se muestra aparte y no causa error; compara las fuentes que tengan archivos en la carpeta, o una con `--fuente`; diferencias en fechas comunes o un
 archivo ilegible devuelven código 1.
+
+## Mercado Libre, Mercado Pago y Tiendanube
+
+Fuentes `mercadolibre`, `mercadolibre_publicidad`, `mercadopago`, `mercadopago_saldo` y `tiendanube`. Nacen apagadas y se prenden con
+`manage.py bajada`, igual que el dólar. Usan las mismas ingestas que la Mac, en un proceso aparte que no ve la base ni las claves: recibe
+un permiso corto por su entrada y devuelve archivos.
+
+Las ventas se actualizan cada 30 minutos con una búsqueda corta, y una vez por día con la pasada completa. El resto, una vez por día.
+Una bajada larga que se queda sin tiempo guarda lo que leyó y sigue en la tanda siguiente.
+
+**Permisos.** Todo lo que se escribe queda oculto y se guarda cifrado:
+
+```sh
+.venv/bin/python manage.py permiso aplicacion --fuente mercadolibre
+.venv/bin/python manage.py permiso link --fuente mercadolibre
+.venv/bin/python manage.py permiso canjear --cliente comercio-ejemplo --fuente mercadolibre
+.venv/bin/python manage.py permiso copiar-tiendanube --cliente comercio-ejemplo --llavero comercio-ejemplo
+.venv/bin/python manage.py permiso estado --cliente comercio-ejemplo
+```
+
+- La aplicación tiene que ser la **nueva**, de la plataforma. Con la que usa hoy la Mac, las dos se anularían los permisos.
+- Las ventas necesitan los dos permisos, el de Mercado Libre y el de Mercado Pago.
+- El de Tiendanube se copia y no se pide de nuevo: pedir otro anula el que está en uso.
+- Si autorizan con una cuenta que ya es de otro cliente, o distinta de la de antes, no se guarda.
+- Una base restaurada de un respaldo trae permisos viejos. Si se renovaron después, hay que pedir la autorización otra vez.
+
+**Memoria.** `Guardado` conserva lo que la próxima bajada necesita. De cada venta quedan solo los campos que usan las cuentas: nada del
+comprador, salvo la provincia. Los reportes de Mercado Pago se guardan como vienen. Antes de prender las fuentes de un cliente que ya
+baja en la Mac, conviene traer lo suyo (solo lee): la publicidad de más de 90 días no se puede volver a pedir.
+
+```sh
+.venv/bin/python manage.py memoria traer --cliente comercio-ejemplo --carpeta /ruta/clientes/comercio-ejemplo/.run
+```
+
+## Recibir archivos de otra computadora
+
+En el servidor, la plataforma no ve los archivos que las computadoras de cada cliente ya juntan. Se los mandan ellas, con
+`herramientas/enviar.py`: arma un paquete con la última foto de cada archivo y lo manda por `https`. La plataforma lo importa con los
+comandos de siempre, así que valen los mismos controles: un archivo con errores no pisa lo último bueno, y lo repetido no cambia nada.
+
+Cada computadora tiene su llave. Se crea en ella, queda en su llavero, atada a esa dirección, y no se muestra nunca. En la plataforma se carga solo la
+**huella**, que no es secreta. La llave sirve para un cliente y para los tipos que se le den (`csv`, `tango`, `bancos`, `planilla`, `cargas`).
+
+1. En la computadora, con la configuración en `clientes/<cliente>/privado/envio.json` (el ejemplo está al principio de `enviar.py`):
+   `python herramientas/enviar.py --config <envio.json> --mirar` muestra qué mandaría, y con `--crear-llave` da la huella.
+2. En la plataforma:
+
+```sh
+.venv/bin/python manage.py llave_envio habilitar --cliente comercio-ejemplo --nombre "notebook" --huella <huella> --tipos tango bancos
+.venv/bin/python manage.py llave_envio ver --cliente comercio-ejemplo
+.venv/bin/python manage.py llave_envio apagar --cliente comercio-ejemplo --nombre "notebook"
+```
+
+3. En la computadora, el mismo programa sin opciones manda lo que cambió. Si algo falla, termina con error y lo reintenta la próxima vez.
+
+Límites: 30 MB por paquete, 120 MB abierto, 200 MB cada Excel al abrirlo, 100 archivos y 300 MB por día y por cliente. A los 20 rechazos en 15 minutos desde una misma dirección, se frena.
+Conviene correr `enviar.py` varias veces por día: aunque no haya nada nuevo, avisa que la computadora sigue ahí. Si pasa más de
+26 horas sin mandar alguno de sus tipos, o uno no entra bien, sale en el mail de avisos. Si una computadora se pierde, se apaga su llave. Para confirmar bajas no hay atajo: se hace en la plataforma, a mano.
 
 ## Cargas a mano desde Excel
 
@@ -351,3 +518,114 @@ Una solapa vacía con datos anteriores siempre requiere esa confirmación. Para 
 `historial --cliente comercio-ejemplo --tipo carga --fuente Deudas`; `--registro` permite elegir
 un registro y `--buscar` su clave interna. `verificar_integridad`, también con `--completo`, reconstruye
 las cargas desde los originales, sin modificar lo guardado.
+
+## Listas de Tango
+
+```sh
+.venv/bin/python manage.py importar_tango --cliente comercio-ejemplo --carpeta "/ruta/a/Datos"
+```
+
+Toma la última foto de cada lista y empresa, en esa carpeta o un nivel adentro: `A cobranzas 2026-01-31.xlsx`, `A pagos …`, `A cheques terceros …` y `A cheques propios …`.
+Son los Excel que ya baja `ingestas/tango_live.py`; acá solo se leen. Cada archivo entra entero o no entra. Lo que ya no figura se da de baja solo: se cobró, se pagó o cambió.
+Se frena si viene vacío, si es más viejo que lo guardado o si desaparece más del 40% de las facturas. Después de revisarlo: `--confirmar-bajas "Tango_a_pagar A"`.
+Se guarda todo como vino; qué suma y qué hay que revisar se decide al mostrar (`cuentas.py`). Lo que venció antes de la fecha elegida para el cliente no suma:
+`parametro --cliente comercio-ejemplo --nombre deuda_vieja_antes_de --valor 2026-01-31`. No se corre sola: se cambia cuando alguien revisa lo viejo. Sin esa fecha, 365 días para atrás. No usa los saldos de Tesorería de Tango: no son la caja.
+
+También trae el detalle de Tesorería (`A tesoreria detalle 2026-01-31.xlsx`): lo que Tango registró en cada cuenta, por comprobante. Es la única lista de Tango que no es una foto completa: trae los últimos meses, y lo anterior queda guardado.
+
+Y las ventas (`A ventas detalle 2026-01-31.xlsx`): un renglón por comprobante y artículo, con el vendedor de ese comprobante. Son la pantalla «Ventas»: facturado sin IVA, menos
+bonificaciones y notas de crédito; las notas de débito van aparte. El código y nombre del artículo y la provincia pueden faltar: ahí no se ofrecen esos cruces. También trae un tramo.
+Con eso y los bancos, «Cruce» (`cruce.py`) compara mes a mes qué está igual, qué falta en Tango y qué no aparece en el banco. Las reglas para emparejar son las de `lector/cruce.py`, el mismo archivo que usa el cruce de los miércoles: si se cambia ahí,
+cambia en los dos lados. Qué cuenta de Tango es cada cuenta del banco sale del bloque `cruce` de `clientes/<cliente>/perfil.json`; sin ese bloque, la pantalla no aparece. Lo de los últimos 7 días va aparte. El resultado de un mes tarda hasta 2 segundos
+la primera vez y queda en memoria hasta que entre otra lista. Si se cambia el perfil, hay que reiniciar el servidor.
+
+Si en la carpeta (o un nivel adentro) está `lista_administracion.json`, la trae también: qué deuda con proveedores es real, según la administración, hasta un día. Lo real suma aunque sea viejo, con su ajuste; lo demás queda en
+«Para revisar». Lo que se emitió después sigue las reglas de siempre. Si el archivo viene roto o falta, vale la última lista buena. Para dejar de usarla: el mismo archivo con los dos grupos vacíos y `--confirmar-bajas Lista_proveedores`.
+
+## Bancos y cajas en efectivo
+
+```sh
+.venv/bin/python manage.py importar_bancos --cliente comercio-ejemplo --carpeta "/ruta/a/_para la Sheet"
+```
+
+Toma el último `para_pegar_bancos_2026-01-31.xlsx` y el último `para_pegar_cajas_2026-01-31.xlsx`, que ya deja ordenados el sistema actual; acá solo se leen. Cada solapa entra entera o no entra.
+Se frena si viene vacía, si es más vieja que lo guardado, si trae algo que no sea «Real» o si faltan más de 15 filas y 2% en bancos (60 y 10% en cajas). Después de revisarlo: `--confirmar-bajas Banco_movimientos`.
+El saldo de un banco es el último de su extracto. El de una caja es su último cierre más lo que se movió después de ese día (`bancos.py`); sin cierre, dice que falta y no lo inventa.
+Dos solapas del Excel de cargas a mano: `Cierres_caja` (cuenta, fecha, saldo) y `Descubiertos` (cuenta, importe). El descubierto nunca se suma a la caja: solo se dice cuánto queda hasta el límite.
+
+Si el cliente tiene la planilla con la solapa Cash, los cierres y los descubiertos salen de la copia en Excel que ella misma deja en Drive, y no hace falta cargarlos de nuevo:
+
+```sh
+.venv/bin/python manage.py importar_planilla --cliente comercio-ejemplo --carpeta "/ruta/a/Tablero/fuente"
+```
+
+Toma la copia más nueva (`Comercio - Cash Flow 2026-01-31 0900.xlsx`), solo la lee y guarda nada más que esos renglones. Un renglón a medio cargar frena esa lista y deja lo anterior. Si ya se cargaban a mano con el Excel de cargas, la primera
+vez pide `--confirmar-bajas Cierres_caja` (o `Descubiertos`): desde ahí manda la planilla.
+
+En la misma carpeta toma `para_pegar_deuda_2026-01-31.xlsx` (cuotas de préstamos) y `para_pegar_impuestos_2026-01-31.xlsx`, si están. Se frenan si faltan más de 15 filas y 40%: pasa cuando se refinancia. Se confirma con
+`--confirmar-bajas Cuotas_prestamos` o `--confirmar-bajas Impuestos_a_pagar`. Si la lista tiene más de 35 días, «Caja» y Conexiones lo avisan.
+«Lo que viene» resta las cuotas y los impuestos en su fecha; los que ya vencieron quedan aparte. Los sueldos, los impuestos, las comisiones, los gastos bancarios y los honorarios de todos los meses se estiman con los movimientos ya clasificados (`compromisos.py`): el mes del medio de los
+últimos 3 a 6 completos. Para poner el valor justo, se carga en `Deudas` (con vencimiento) o en `Gastos_fijos`: lo cargado a mano reemplaza a la estimación.
+Si la factura de un comisionista ya está en Tango, se resta la factura y se descuenta de lo estimado para el mes en que se emitió. Se lo reconoce porque sus pagos anteriores llevan su nombre completo en el concepto y esa categoría.
+Si una cuota o un impuesto figura impago pero la plata ya salió (mismo importe, o hasta 5% más en una cuota), no se resta: se muestra aparte y se avisa en Inicio para que corrijan la lista.
+«El mes» de quien trae bancos y cajas clasificados (`mes_categorias.py`) muestra en qué entró y en qué se fue la plata por categoría, y controla cuenta por cuenta que eso explique los saldos.
+Inicio avisa el día que falta plata (la misma cuenta que «Caja») y los descubiertos por vencer, si la planilla tiene la fecha en «Fecha Vto. Final» del renglón del descubierto.
+El buscador de arriba (`buscador.py`) mira todas las tablas del cliente: un texto sin importar acentos ni orden, o un importe escrito como venga. El filtro de cada tabla busca igual.
+
+### Ventas
+
+`/c/<cliente>/ventas/` muestra lo vendido por producto, provincia, canal o mes, cruza dos de esas cosas y filtra por las demás. Todo el pedido va en
+la dirección, con formato fijo: `desde`, `hasta` (AAAA-MM), `por`, `y`, `medida` (`plata` o `unidades`), `producto`, `provincia`, `canal`. Lo que no
+se entiende vuelve a lo normal. La cuenta está en `datos/ventas.py`: usa la misma regla que «El mes» (precio de los productos, sin canceladas,
+devueltas ni sin pago) y, si el total no da igual al centavo, no muestra números. Solo pesos. El mostrador se carga por importe, sin producto.
+
+### Respuestas
+
+`datos/respuestas.py` contesta preguntas sin ninguna IA: recibe un pedido con formato fijo y devuelve la frase con el número, el período y lo que hay que
+saber (hasta qué día hay datos, qué empresa falta, qué quedó sin provincia). Usa las mismas cuentas que las pantallas. El día que haya IA, ella solo arma el
+pedido; `herramienta()` le da el formato, con lo que esa persona puede ver. Lo que no se entiende se rechaza y lo que no está no se contesta como cero. Cada
+pregunta queda en el registro de accesos con la acción `respuesta`; las que no salieron bien dicen qué sumar. Para probarlo:
+
+```bash
+python manage.py preguntar --cliente ejemplo --usuario ana '{"medida": "vendido", "desde": "2026-11", "hasta": "2026-11", "por": "producto", "cuantos": 5}'
+```
+
+Con `--guia` muestra qué se puede pedir. Para sumar algo nuevo, se agrega una `Medida` al catálogo del final del archivo.
+
+### Ingreso de la gente de un cliente
+
+Nadie de un cliente entra hasta que se lo habilita, y ve solamente lo de su empresa. La contraseña la elige cada persona con un link que
+sirve una vez y vence en 3 días. Para quien se la olvida, `clave` da un link nuevo.
+
+```sh
+.venv/bin/python manage.py usuario_cliente alta --cliente comercio-ejemplo --usuario persona --rol dueno --direccion https://plataforma.ejemplo.com
+.venv/bin/python manage.py usuario_cliente clave --usuario persona --direccion https://plataforma.ejemplo.com
+.venv/bin/python manage.py usuario_cliente ver --cliente comercio-ejemplo
+.venv/bin/python manage.py usuario_cliente baja --cliente comercio-ejemplo --usuario persona
+```
+
+- `dueno`: Inicio, Caja, Cuentas, Cruce, El mes, Ventas, Stock y Conexiones.
+- `operativo`: Cuentas, Cruce, Stock y Conexiones. No ve saldos, caja ni ventas del mes.
+- Tablas, Historial, Buscar y las descargas son solo del equipo de finauto. Qué ve cada rol está en `PANTALLAS`, en `datos/acceso.py`.
+- Si el usuario ya existe en otro cliente, el alta frena: con `--es-la-misma-persona` se le suma este cliente y entra con la contraseña que ya tiene.
+- La baja corta en el momento, aunque la persona tenga la página abierta. Todo queda en el registro de accesos.
+
+### Pantalla interna de finauto
+
+Con el entorno de la plataforma instalado, corré `./.venv/bin/python manage.py usuario_finauto --usuario operador`
+desde esta carpeta. Te pide la contraseña dos veces, sin mostrarla, y habilita solamente el permiso de lectura
+interna. Si la persona ya existe, pide confirmación y conserva los permisos que tenía.
+Después hacé doble clic en `abrir.command`: abre el navegador y deja el servidor en tu propia computadora.
+Si faltan migraciones o el puerto está ocupado, avisa; no aplica migraciones. Para apagarlo, usá Control+C en esa terminal.
+Entrás por Inicio: la caja, lo que hay para resolver y los números del mes. «Quiero ver primero» y el ojo que tapa los importes se recuerdan en ese navegador.
+En «Caja» están los próximos 30 días con lo que ya tiene fecha e importe, y los casos «¿Y si…?». No cuenta ventas nuevas ni cambia datos.
+En «Cuentas», solo para clientes con Tango, está lo que falta cobrar y pagar, cuándo vence, quién más debe, los cheques y lo que hay que revisar, por empresa.
+Con Tango, «Caja» suma las facturas a cobrar y los cheques el día que vencen y resta lo que hay que pagar, con lo vencido hoy. Lo que los clientes deben vencido no se cuenta. Sin sueldos, impuestos ni préstamos, salvo que estén cargados.
+En «Stock» está cuánto queda de cada producto (último conteo + llegadas − ventas − mermas), para cuántos días alcanza, qué viene y cuánta plata hay parada.
+En «Caja», «Si se sigue vendiendo» estima lo que entraría por ventas que todavía no pasaron (`estimacion.py`), sin tocar los números de arriba. El ritmo es el menor entre el promedio de las
+últimas 4 semanas y el de las últimas 8, con la demora real de Mercado Pago. Al lado va lo mismo «como la peor vez» y cuánto erró la misma cuenta en cada semana pasada. También espera el débito
+mensual de publicidad y cargos de Mercado Libre, según la publicidad del mes. Con menos de 12 semanas de prueba o datos de más de 3 días, no estima. En «El mes» en curso dice con cuánto cerraría.
+Usa dos parámetros del cliente: `parametro --nombre plazo_reposicion --valor <días>` y `factor_costo` (cuánto suma nacionalizar sobre el FOB, si falta el costo final).
+En «El mes», «Caja mes a mes» dice con cuánto empezó y terminó cada mes; si no cierra con lo que entró y salió, muestra la diferencia.
+En las otras pantallas podés elegir cliente y mes, consultar tablas, bajar el Excel filtrado y ver qué cambió entre lecturas.
+No permite modificar los datos. Los valores sin fuente se avisan; no se presentan como ceros.

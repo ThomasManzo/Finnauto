@@ -98,7 +98,8 @@ class Command(BaseCommand):
                     for lado, productos in (('antes', antes), ('después', despues)):
                         for producto in productos or []:
                             self.stdout.write(f'  producto {lado}: {producto["unidades"]} × {producto["titulo"]} '
-                                              f'({producto["sku"] or "sin SKU"}) a {producto["precio_unitario"]} {producto["moneda"]}')
+                                              f'({producto["sku"] or "sin SKU"}) a {producto["precio_unitario"]} {producto["moneda"]}'
+                                              + (f' [{producto["estado"]}]' if producto.get('estado') else ''))
                 else:
                     self.stdout.write(f'  {campo}: {antes} → {despues}')
         if not total:

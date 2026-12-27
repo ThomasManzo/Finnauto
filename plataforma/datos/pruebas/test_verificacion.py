@@ -6,7 +6,7 @@ from unittest.mock import patch
 from django.apps import apps
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.db import connection
+from django.db import IntegrityError, connection, transaction
 from django.test import TestCase, TransactionTestCase
 
 from datos import models as m
@@ -93,11 +93,23 @@ class VerificacionPrueba(TestCase):
         self.cargar([self.fila()])
         self.comprobar()
 
+    def cambiar_original(self, corrida, otro):
+        """La base no deja cambiar el original de una importación. Solo el dueño puede, sacando la protección."""
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            m.Corrida.objects.filter(pk=corrida.pk).update(original=otro)
+        with self.assertRaises(IntegrityError), transaction.atomic(), connection.cursor() as c:
+            c.execute('DELETE FROM datos_corrida WHERE id=%s', [corrida.pk])
+        with connection.cursor() as c:
+            c.execute('SET CONSTRAINTS ALL IMMEDIATE')
+            c.execute('ALTER TABLE datos_corrida DISABLE TRIGGER original_fijo')
+            m.Corrida.objects.filter(pk=corrida.pk).update(original=otro)
+            c.execute('ALTER TABLE datos_corrida ENABLE TRIGGER original_fijo')
+
     def test_original_roto_no_extrae(self):
         corrida = self.cargar([self.fila()])
         roto = m.Original.objects.create(cliente=self.cliente, fuente=corrida.fuente,
             sha256='0'*64, tamano=1, contenido=gzip.compress(b'x'))
-        m.Corrida.objects.filter(pk=corrida.pk).update(original=roto)
+        self.cambiar_original(corrida, roto)
         self.comprobar(False)
         with self.assertRaises(CommandError):
             call_command('originales', cliente=self.cliente.codigo, extraer=roto.pk,
@@ -336,7 +348,7 @@ class VerificacionPrueba(TestCase):
         import hashlib
         otro = m.Original.objects.create(cliente=self.cliente, fuente=corrida.fuente, tamano=len(contenido),
             sha256=hashlib.sha256(contenido).hexdigest(), contenido=gzip.compress(contenido))
-        m.Corrida.objects.filter(pk=corrida.pk).update(original=otro)
+        self.cambiar_original(corrida, otro)
         texto = '\n'.join(self.comprobar(False))
         self.assertIn(f'No se pudo repetir {corrida.fuente} (corrida {corrida.pk})', texto)
         self.assertNotIn('privado', texto)

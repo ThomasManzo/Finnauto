@@ -1,0 +1,11 @@
+{% extends "datos/base.html" %}
+{% block titulo %}Elegir contraseña{% endblock %}
+{% block ingreso %}
+<section class="caja entrar">{% if validlink %}<h1>Elegí tu contraseña</h1>
+<p>Tu usuario es <strong>{{ form.user.get_username }}</strong>. Mínimo 12 caracteres; una frase corta que te acuerdes sirve.</p>
+<form method="post">
+  {% csrf_token %}
+  {% for campo in form %}<div>{{ campo.label_tag }}{{ campo }}{{ campo.errors }}</div>{% endfor %}
+  <button type="submit">Guardar y entrar</button>
+</form>{% else %}<h1>Este link ya no sirve</h1><p>Se usó o venció. Pedile uno nuevo a finauto.</p>{% endif %}</section>
+{% endblock %}

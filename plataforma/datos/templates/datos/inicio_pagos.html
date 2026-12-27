@@ -1,0 +1,8 @@
+<section class="caja"><h2>Falta pagar{% if tango %}, cargado a mano{% endif %}</h2>
+{% for suma in pagos_sumas %}{% include 'datos/importe.html' with i=suma clase='grande' %}{% empty %}<p class="grande">Nada cargado</p>{% endfor %}
+<small>Deudas sin pagar y pagos de contenedores marcados «previsto», según las cargas a mano. No incluye gastos fijos ni impuestos.</small>{% for a in pagos_revisar %}<small class="amarillo">{{ a }}</small>{% endfor %}
+{% if pagos %}<div class="recuadro" tabindex="0" aria-label="Pagos pendientes" style="margin-top:16px"><table>
+<thead><tr><th>Cuándo</th><th>A quién</th><th>Por qué</th><th class="num">Importe</th></tr></thead>
+<tbody>{% for p in pagos %}<tr><td class="fecha{% if p.vencido %} rojo{% endif %}">{{ p.fecha|date:'d/m/Y'|default:'Sin fecha' }}{% if p.fecha %}<small{% if p.vencido %} class="rojo"{% endif %}>{% if p.vencido %}Vencida {% endif %}{{ p.cuando }}</small>{% endif %}</td><th scope="row">{{ p.quien }}</th><td>{{ p.concepto|capfirst }}</td><td class="num">{{ p.texto }}</td></tr>{% endfor %}</tbody></table></div>
+{% if pagos_total > pagos|length %}<p class="suave">Se muestran los primeros {{ pagos|length }} de {{ pagos_total }}.</p>{% endif %}{% endif %}
+{% if interno %}<p style="margin-top:12px"><a href="{% url 'tabla' cliente.codigo 'deudas' %}">Ver las deudas</a> · <a href="{% url 'tabla' cliente.codigo 'contenedor-pagos' %}">Ver los pagos de contenedores</a></p>{% endif %}</section>

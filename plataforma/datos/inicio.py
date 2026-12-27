@@ -1,0 +1,497 @@
+"""Pantalla de Inicio: reúne lo que ya está guardado. Los números del mes salen de «El mes», no se recalculan."""
+from bisect import bisect_right
+from collections import defaultdict
+from datetime import datetime, time, timedelta
+from decimal import Decimal, ROUND_HALF_UP
+
+from django.db.models import F, Max, Sum
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.html import format_html
+
+from . import models as m
+from .bancos import acuerdos_por_vencer, cuentas_propias, normalizar, sin_repetir
+from .compromisos import con_fecha, hay_listas
+from .cruce import aviso_guardado, tiene_cruce
+from .cuentas import resumen_inicio, tiene_tango
+from .estado_bajadas import FUENTES, panel_bajadas
+from .noticias import para_la_cinta
+from .resumen import CANALES, MESES, bajada_entera, cubierto, limite_cobertura, nombre_mes, pantalla_mes, sin_huecos
+from .resumen_mes import resumen_ventas
+from .tablas import importe, mostrar
+
+DIAS_GRAFICO = 30
+DIAS_AVISO = 7
+AVISOS_A_LA_VISTA = 5
+DIAS_ACUERDO = 30  # Renovar un descubierto lleva tiempo.
+PRIMEROS = (('caja', 'Caja'), ('ventas', 'Ventas'), ('pagos', 'Pagos'))
+# El mismo dato que usa «El mes» como saldo de cada banco: lo que se puede usar hoy, sin lo que falta liberar.
+SALDOS = {'Galicia': ('galicia_saldo.csv', 'saldo'), 'Mercado Pago': ('mp_saldo.csv', 'disponible')}
+YA_LLEGO = {'nacionalizado', 'recibido', 'entregado', 'cancelado', 'anulado'}
+# Entre comprar y vender dólares nunca hay tanta diferencia: si la hay, el que publica la cotización la cargó mal.
+BRECHA_CREIBLE = Decimal('1.10')
+SIN_VENDER, SIN_CARGAR = 3, 7  # Días seguidos sin ventas que todavía se creen: en un archivo suelto y en el mostrador, que se carga a mano.
+TIPOS_DOLAR = (('oficial', 'Dólar oficial'), ('mep', 'Dólar MEP'), ('blue', 'Dólar blue'))
+
+
+def plata(texto):
+    """Marca un importe para que el ojo de arriba lo tape."""
+    return format_html('<span class="plata">{}</span>', texto)
+
+
+def dia_y_mes(fecha):
+    return f'{fecha.day} de {MESES[fecha.month - 1].lower()}'
+
+
+def corto(valor, moneda):
+    """En las frases alcanza con millones; el importe completo siempre está en la misma pantalla o en El mes."""
+    if abs(valor) < 1_000_000:
+        return mostrar(valor.quantize(Decimal(1), ROUND_HALF_UP), 'n', moneda).removesuffix(',00')
+    millones = (valor / 1_000_000).quantize(Decimal('0.1'), ROUND_HALF_UP)
+    texto = mostrar(millones, 'n', moneda).removesuffix(',00')
+    return (texto[:-1] if ',' in texto else texto) + (' millón' if abs(millones) == 1 else ' millones')
+
+
+def cajas(cliente, hoy):
+    """Caja de cada moneda. Un día sin saldo informado repite el último de esa cuenta."""
+    grupos = []
+    cuentas = m.Cuenta.objects.filter(cliente=cliente, entidad__in=SALDOS).order_by('moneda', 'entidad', 'identificador')
+    por_moneda = defaultdict(list)
+    for cuenta in cuentas:
+        fuente, campo = SALDOS[cuenta.entidad]
+        saldos = dict(m.SaldoDiario.objects.filter(
+            cliente=cliente, cuenta=cuenta, moneda=cuenta.moneda, fuente=fuente, fecha__lte=hoy,
+        ).exclude(**{campo: None}).order_by('fecha').values_list('fecha', campo))
+        por_moneda[cuenta.moneda].append(dict(cuenta=cuenta, saldos=saldos))
+    for filas in por_moneda.values():
+        entidades = [f['cuenta'].entidad for f in filas]
+        for f in filas:
+            c = f['cuenta']
+            f['nombre'] = f'{c.entidad} {c.identificador}' if entidades.count(c.entidad) > 1 else c.entidad
+    propias, sueltos = cuentas_propias(cliente, hoy)
+    dobles = sin_repetir(por_moneda['ARS'], propias) if propias else []
+    if propias:
+        por_moneda['ARS'] += propias
+    for moneda, filas in por_moneda.items():
+        con_dato = [(f, f['saldos'], sorted(f['saldos'])) for f in filas if f['saldos']]
+        grupo = dict(moneda=moneda, faltan=[f['nombre'] for f in filas if not f['saldos']], sueltos=sueltos if moneda == 'ARS' else [], dobles=dobles if moneda == 'ARS' else [], total=None, cuentas=[])
+        grupos.append(grupo)
+        if not con_dato:
+            continue
+        ultimo = max(fechas[-1] for _, _, fechas in con_dato)
+        dias = [ultimo - timedelta(days=n) for n in range(DIAS_GRAFICO, -1, -1)]
+        serie, repite = [], set()
+        for dia in dias:
+            lugares = [(saldos, fechas, bisect_right(fechas, dia)) for _, saldos, fechas in con_dato]
+            # Si una cuenta todavía no tenía saldo, sumar solo las otras mostraría un salto que no existió.
+            total = sum((s[f[n - 1]] for s, f, n in lugares), Decimal(0)) if all(n for _, _, n in lugares) else None
+            if total is not None and any(f[n - 1] != dia for _, f, n in lugares):
+                repite.add(dia)
+            serie.append((dia, total))
+        # El primero de la lista es solo para comparar: el gráfico muestra los 30 de después.
+        repite.discard(dias[0])
+        grupo.update(total=serie[-1][1], ultimo=ultimo, hace_un_mes=serie[0][1], repetidos=len(repite), repite=repite, serie=serie[1:],
+                     cuentas=[dict(nombre=c['nombre'], valor=mostrar(s[f[-1]], 'n', moneda), fecha=f[-1], caja=c.get('caja'), importe=s[f[-1]], cierre=c.get('cierre'),
+                                   # Contra hoy: si todo se atrasó a la par, comparar entre ellas no lo mostraría.
+                                   hasta=max(f[-1], c.get('hasta') or f[-1]), vieja=(hoy - max(f[-1], c.get('hasta') or f[-1])).days > DIAS_AVISO, limite=limite(s[f[-1]], c.get('descubierto'), moneda)) for c, s, f in con_dato])
+        grupo['cuentas'] = juntar_efectivo(grupo['cuentas'], moneda)
+    return grupos
+
+
+def juntar_efectivo(cuentas, moneda):
+    """Las cajas en efectivo van juntas: los pases de una a otra no siempre se registran, y por separado una puede dar negativa sin que falte plata."""
+    efectivo = [c for c in cuentas if c['caja']]
+    if len(efectivo) < 2:
+        return cuentas
+    # La fecha es la de la más atrasada: una caja al día no puede tapar a otra que no se cargó.
+    fecha = min(c['hasta'] for c in efectivo)
+    juntas = dict(nombre='Cajas en efectivo', valor=mostrar(sum(c['importe'] for c in efectivo), 'n', moneda), fecha=fecha, caja=True, cierre=min((c['cierre'] for c in efectivo)),
+                  vieja=any(c['vieja'] for c in efectivo), limite=None, partes=[(c['nombre'], c['valor']) for c in efectivo])
+    return [c for c in cuentas if not c['caja']] + [juntas]
+
+
+def limite(saldo, descubierto, moneda):
+    """Cuánto queda hasta el límite acordado con el banco. Es crédito, no plata propia: se dice y no se suma."""
+    if descubierto is None:
+        return None
+    queda = saldo + descubierto
+    return dict(pasado=queda < 0, texto=mostrar(abs(queda), 'n', moneda))
+
+
+def linea(serie, junto=(), repite=()):
+    """Los puntos del gráfico, en porcentaje y con el cero siempre a la vista. Un día sin dato corta la línea: no se dibuja como cero.
+    «junto» son los valores de otra línea que se dibuja encima: las dos comparten la escala.
+    «repite» son los días en que alguna cuenta no informó: hasta ahí la línea va punteada, porque ese saldo es el anterior."""
+    valores = [v for _, v in serie if v is not None] + list(junto)
+    techo, piso = max([*valores, Decimal(0)]), min([*valores, Decimal(0)])
+    rango = techo - piso or Decimal(1)
+    dias, tramos, abierto = [], [], None
+    for n, (dia, valor) in enumerate(serie):
+        x = (Decimal(n) + Decimal('0.5')) / len(serie) * 100
+        y = None if valor is None else (valor - piso) / rango * 100
+        # Se pasan como texto con punto: con el formato argentino llevarían coma y el navegador no los entiende.
+        dias.append(dict(fecha=dia, valor=valor, x=f'{x:.2f}', y=None if y is None else f'{y:.2f}'))
+        if y is None:
+            abierto = None
+            continue
+        if abierto is None:
+            abierto = []
+            tramos.append(abierto)
+        abierto.append((x, 100 - y, dia in repite))
+    cero = 100 + piso / rango * 100
+    dibujo = []
+    for puntos in tramos:
+        # Un día suelto entre dos sin dato se repite, para que se vea como un punto.
+        puntos = puntos if len(puntos) > 1 else puntos * 2
+        en_texto = [f'{x:.2f},{y:.2f}' for x, y, _ in puntos]
+        borde, partes = ' '.join(en_texto), []
+        for n in range(1, len(puntos)):
+            if partes and partes[-1]['repite'] == puntos[n][2]:
+                partes[-1]['borde'] += f' {en_texto[n]}'
+            else:
+                partes.append(dict(repite=puntos[n][2], borde=f'{en_texto[n - 1]} {en_texto[n]}'))
+        dibujo.append(dict(borde=borde, partes=partes, relleno=f'{puntos[0][0]:.2f},{cero:.2f} {borde} {puntos[-1][0]:.2f},{cero:.2f}'))
+    return dict(cero=f'{cero:.2f}', tramos=dibujo, dias=dias)
+
+
+def presentar_caja(grupo, mep):
+    moneda, total = grupo['moneda'], grupo['total']
+    grupo['titulo'] = {'ARS': 'Caja en pesos', 'USD': 'Caja en dólares'}.get(moneda, f'Caja en {moneda}')
+    if total is None:
+        return grupo
+    grupo['titulo'] += f" al {dia_y_mes(grupo['ultimo'])}"
+    grupo['importe'] = importe(total, moneda)
+    if grupo['hace_un_mes'] is not None:
+        cambio = total - grupo['hace_un_mes']
+        grupo['cambio'] = (format_html('{} {} que 30 días antes, el {}', plata(corto(abs(cambio), moneda)), 'más' if cambio > 0 else 'menos',
+                                       dia_y_mes(grupo['serie'][0][0] - timedelta(days=1)))
+                           if cambio else 'Igual que 30 días antes')
+        grupo['tono'] = 'sube' if cambio > 0 else 'baja' if cambio < 0 else ''
+    if moneda == 'ARS' and mep:
+        grupo['dolares'] = format_html('Son {} al MEP de {} del {}.',
+            plata(mostrar((total / mep.venta).quantize(Decimal(1), ROUND_HALF_UP), 'n', 'USD').removesuffix(',00')),
+            mostrar(mep.venta, 'n', 'ARS'), mostrar(mep.fecha, 'f'))
+    grafico = linea(grupo['serie'], repite=grupo['repite'])
+    conocidos = [d for d in grafico['dias'] if d['valor'] is not None]
+    grafico['conocidos'] = len(conocidos)
+    # Si el mismo importe se repite, se marca el día más reciente. Con un solo saldo no hay más alto ni más bajo.
+    grafico['extremos'] = [] if len(conocidos) < 2 else [dict(clase=clase, nombre=nombre, texto=importe(d['valor'], moneda)['corto'], **{k: d[k] for k in ('fecha', 'x', 'y')})
+        for clase, nombre, d in (('alto', 'Más alto', max(conocidos, key=lambda d: (d['valor'], d['fecha']))),
+                                 ('bajo', 'Más bajo', min(conocidos, key=lambda d: (d['valor'], -d['fecha'].toordinal()))))]
+    for dia in grafico['dias']:
+        dia['repite'] = dia['fecha'] in grupo['repite']
+        dia['texto'] = 'Sin dato' if dia['valor'] is None else mostrar(dia['valor'], 'n', moneda)
+    grupo['grafico'] = grafico
+    return grupo
+
+
+def por_liberar(cliente, grupos, hoy):
+    """Lo que Mercado Pago todavía no liberó, con la misma cuenta que usa «Caja». Va al lado de la caja, nunca sumado. Un cero se muestra: es distinto de no saber."""
+    from .caja_futura import sin_liberar  # Esa pantalla usa funciones de esta.
+    for g in grupos:
+        filas = list(sin_liberar(cliente, hoy, g['moneda']))
+        g['liberar'] = [dict({} if cobros is None else importe(cobros.aggregate(suma=Sum('monto'))['suma'] or Decimal(0), g['moneda']), sin_dato=cobros is None,
+                             cuenta=cuenta.identificador if len(filas) > 1 else '', desde=desde) for cuenta, desde, cobros in filas]
+
+
+def dolares(cliente, hoy):
+    """La última cotización creíble de cada tipo y la anterior del mismo archivo, para decir cuánto cambió."""
+    encontrados = []
+    for tipo, nombre in TIPOS_DOLAR:
+        filas = m.Cotizacion.objects.filter(cliente=cliente, tipo=tipo, moneda_base='USD', moneda='ARS', fecha__lte=hoy)
+        rara = filas.order_by('-fecha', 'origen', 'pk').first()
+        # Ni una venta en cero, ni una compra más cara que la venta, ni las dos demasiado lejos.
+        filas = filas.filter(venta__gt=0).exclude(compra__lte=0).exclude(compra__gt=F('venta')).exclude(compra__gt=0, venta__gt=F('compra') * BRECHA_CREIBLE)
+        ultima = filas.order_by('-fecha', 'origen', 'pk').first()
+        if ultima is None:
+            continue
+        anterior = filas.filter(origen=ultima.origen, fecha__lt=ultima.fecha).order_by('-fecha').first()
+        cambio = ''
+        if anterior and anterior.venta:
+            diferencia = ((ultima.venta / anterior.venta - 1) * 100).quantize(Decimal('0.1'), ROUND_HALF_UP)
+            cambio = ('sin cambios' if not diferencia else
+                      f"{'subió' if diferencia > 0 else 'bajó'} {abs(diferencia)}%".replace('.', ','))
+        if rara.fecha > ultima.fecha:
+            cambio = f'el del {rara.fecha:%d/%m} vino mal y no se usa'
+        encontrados.append(dict(tipo=tipo, nombre=nombre, fila=ultima, cambio=cambio))
+    return encontrados
+
+
+def pagos(cliente):
+    """Lo que falta pagar: deudas sin marcar como pagadas y pagos de contenedores marcados «previsto».
+    Una deuda con fecha de pago y sin marcar como pagada se contradice: se suma igual, y se avisa al lado del total."""
+    lista = []
+    for fila in m.Carga.objects.filter(cliente=cliente, solapa__in=('Deudas', 'Contenedor_pagos')):
+        d = fila.datos
+        deuda = fila.solapa == 'Deudas'
+        if (d.get('pagada') is not False) if deuda else str(d.get('estado') or '').strip().casefold() != 'previsto':
+            continue
+        fecha = d.get('vencimiento' if deuda else 'fecha')
+        lista.append(dict(fecha=datetime.fromisoformat(fecha).date() if fecha else None, moneda=str(d['moneda']).strip().upper(),
+            contradice=deuda and bool(d.get('fecha_pago')),
+            importe=Decimal(d['importe']), deuda=deuda, socios=not deuda and normalizar(d.get('pagado_por')) in ('SOCIOS', 'SOCIO'), tabla=fila.solapa.lower().replace('_', '-'),
+            quien=d['acreedor'] if deuda else f"Contenedor {d['contenedor']}", concepto=d.get('concepto') or 'sin concepto',
+            contenedor=None if deuda else d['contenedor']))
+    # Lo que no tiene fecha va al final: no se puede saber si es urgente.
+    return sorted(lista, key=lambda p: (p['fecha'] is None, p['fecha'] or datetime.max.date(), p['quien']))
+
+
+def contenedores_en_camino(cliente):
+    return [f.datos for f in m.Carga.objects.filter(cliente=cliente, solapa='Contenedores')
+            if not f.datos.get('llegada_real') and str(f.datos.get('estado') or '').strip().casefold() not in YA_LLEGO]
+
+
+def en_palabras(dias):
+    return 'hoy' if dias == 0 else 'mañana' if dias == 1 else 'ayer' if dias == -1 else \
+        f'en {dias} días' if dias > 0 else f'hace {-dias} días'
+
+
+def por_resolver(cliente, fuentes, lista_pagos, contenedores, hoy, otros=(), interno=True):
+    """Cada aviso dice qué pasa y lleva a donde se ve. Grave = 0, para mirar = 1."""
+    avisos = list(otros)
+    # Los archivos y los motivos son nuestros: a la gente del cliente le sirve saber hasta qué día llegan los datos.
+    detalle = lambda f: f'{f.motivo}.' if interno else (f'Los datos llegan al {f.dato_hasta:%d/%m/%Y}. ' if f.dato_hasta else 'Todavía no llegaron datos. ') + 'finauto también lo ve.'
+    for color, grave, uno, varios in (('rojo', 0, 'no se está actualizando', 'fuentes no se están actualizando'),
+                                      ('amarillo', 1, 'necesita una mirada', 'fuentes necesitan una mirada')):
+        malas = [f for f in fuentes if f.color == color]
+        if malas:
+            avisos.append(dict(orden=(grave, hoy), titulo=f'{malas[0].nombre} {uno}' if len(malas) == 1 else f'{len(malas)} {varios}',
+                detalle=detalle(malas[0]) if len(malas) == 1 else ', '.join(f.nombre for f in malas) + '.',
+                enlace=reverse('estado'), accion='Ver las conexiones'))
+    for p in lista_pagos:
+        if p['fecha'] is None or (p['fecha'] - hoy).days > DIAS_AVISO:
+            continue
+        dias = (p['fecha'] - hoy).days
+        # Un pago previsto que pasó puede estar hecho y sin marcar: se pide mirarlo, no se lo da por vencido.
+        verbo = ('Venció' if dias < 0 else 'Vence') if p['deuda'] else ('Estaba previsto' if dias < 0 else 'Está previsto')
+        avisos.append(dict(orden=(0 if p['deuda'] and dias <= 1 else 1, p['fecha']),
+            titulo=format_html('{}: {}', p['quien'], plata(mostrar(p['importe'], 'n', p['moneda']))),
+            detalle=f"{p['concepto'][:1].upper()}{p['concepto'][1:]}. {verbo} {en_palabras(dias)}, el {dia_y_mes(p['fecha'])}.",
+            contenedor=p.get('contenedor'), enlace=reverse('tabla', args=[cliente.codigo, p['tabla']]), accion='Ver el pago'))
+        avisos[-1]['resumen'] = format_html('{}: {}', plata(mostrar(p['importe'], 'n', p['moneda'])), avisos[-1]['detalle'])
+    for c in contenedores:
+        fecha = c.get('llegada_estimada')
+        if fecha and datetime.fromisoformat(fecha).date() < hoy:
+            fecha = datetime.fromisoformat(fecha).date()
+            detalle = f'e esperaba el {dia_y_mes(fecha)} y no tiene llegada cargada.'
+            avisos.append(dict(orden=(1, fecha), titulo=f"Contenedor {c['contenedor']}: pasó la fecha de llegada",
+                detalle='S' + detalle, resumen='Pasó la fecha de llegada: s' + detalle, contenedor=c['contenedor'],
+                enlace=reverse('tabla', args=[cliente.codigo, 'contenedores']), accion='Ver los contenedores'))
+    for aviso in avisos:
+        aviso['grave'] = aviso['orden'][0] == 0
+    return sorted(juntar(avisos), key=lambda a: a['orden'])
+
+
+def avisos_tango(cliente, tango, hoy):
+    """Dos avisos y no uno por comprobante: pueden ser cientos. El detalle está en «Cuentas»."""
+    if not tango:
+        return []
+    enlace = dict(enlace=reverse('cuentas', args=[cliente.codigo]), accion='Ver las cuentas')
+    avisos, pagar, propios = [], tango['pagar'], tango['propios']
+    if pagar['vencido']:
+        varios = pagar['atrasados'] != 1
+        avisos.append(dict(enlace, orden=(0, hoy - timedelta(days=pagar['atraso'])), titulo=format_html('Vencido con proveedores: {}', plata(pagar['vencido']['corto'])),
+            detalle=f"{pagar['atrasados']} comprobante{'s' * varios} en Tango. El más viejo venció {en_palabras(-pagar['atraso'])}."))
+    if propios['semana_numero']:
+        avisos.append(dict(enlace, orden=(1, propios['proximo']), titulo=format_html('Cheques propios por debitar: {}', plata(propios['semana']['corto'])),
+            detalle=f"En los próximos 7 días. El primero, {en_palabras((propios['proximo'] - hoy).days)}."))
+    return avisos
+
+
+def avisos_caja(cliente, hoy):
+    """El día que falta plata y los acuerdos de descubierto que se vencen."""
+    from .caja_futura import DIAS, peor_dia  # Esa pantalla usa funciones de esta.
+    avisos, peor = [], peor_dia(cliente, hoy)
+    if peor and peor['termina'] < 0:
+        cuando = 'hoy' if peor['fecha'] == hoy else f"el {dia_y_mes(peor['fecha'])}, {en_palabras((peor['fecha'] - hoy).days)}"
+        avisos.append(dict(orden=(0, hoy - timedelta(days=36500)), titulo=format_html('Falta plata en los próximos {} días: {}', DIAS, plata(importe(peor['termina'], 'ARS')['corto'])),
+            detalle=f'Es el día más justo, {cuando}, con lo que ya se sabe. No cuenta ventas nuevas.', enlace=reverse('caja', args=[cliente.codigo]), accion='Ver lo que viene'))
+    for vence, banco, acordado in acuerdos_por_vencer(cliente, hoy, DIAS_ACUERDO):
+        faltan = (vence - hoy).days
+        avisos.append(dict(orden=(0 if faltan <= DIAS_AVISO else 1, vence), titulo=format_html('{} el descubierto de {}: {}', 'Venció' if faltan < 0 else 'Vence', banco, plata(importe(acordado, 'ARS')['corto'])),
+            detalle=f"{'Fue' if faltan < 0 else 'Es'} {en_palabras(faltan)}, el {dia_y_mes(vence)}. Hay que renovar el acuerdo o cubrir la cuenta.", enlace=reverse('tabla', args=[cliente.codigo, 'descubiertos']), accion='Ver los acuerdos'))
+    return avisos
+
+
+def avisos_listas(cliente, hoy):
+    """Cuotas o impuestos que la lista da por impagos y se parecen a un débito de una cuenta: alguien tiene que mirarlo."""
+    parecen = con_fecha(cliente, hoy)[1] if hay_listas(cliente) else []
+    if not parecen:
+        return []
+    varios, ultimo = len(parecen) != 1, max(f['debito']['fecha'] for f in parecen)
+    return [dict(orden=(1, ultimo), titulo=f"Posible{'s' * varios} pago{'s' * varios} detectado{'s' * varios}: {len(parecen)} vencimiento{'s' * varios} que figura{'n' * varios} sin pagar",
+        detalle=', '.join(dict.fromkeys(f['quien'] for f in parecen)) + f". Revisar antes de marcarlo{'s' * varios} pagado{'s' * varios}.",
+        enlace=reverse('caja', args=[cliente.codigo]) + '#aparte', accion='Ver cuáles son')]
+
+
+def avisos_cruce(cliente, hoy):
+    """Lo que el banco ya movió y en Tango no está. Uno solo: el detalle está en «Cruce»."""
+    falta = aviso_guardado(cliente) if tiene_cruce(cliente) else None
+    if falta is False:
+        return [dict(orden=(2, hoy), titulo='Falta comparar los bancos con Tango', detalle='Entró una lista nueva y la cuenta todavía no se hizo.',
+                     enlace=reverse('cruce', args=[cliente.codigo]), accion='Verlo ahora')]
+    if not falta:
+        return []
+    varios = falta['cantidad'] != 1
+    return [dict(orden=(1, hoy), titulo=format_html('Falta cargar en Tango: {}', plata(importe(falta['importe'], 'ARS')['corto'])),
+        detalle=f"{falta['cantidad']} movimiento{'s' * varios} de los bancos, de hace una semana o más.", enlace=reverse('cruce', args=[cliente.codigo]) + f"?mes={falta['mes']:%Y-%m}", accion='Ver cuáles son')]
+
+
+def juntar(avisos):
+    """Un solo aviso por contenedor, con todo lo que le pasa. Manda la urgencia del más grave."""
+    grupos = defaultdict(list)
+    for n, a in enumerate(avisos):
+        grupos[normalizar(a['contenedor']) if a.get('contenedor') else n].append(a)
+    juntos = []
+    for lista in grupos.values():
+        lista.sort(key=lambda a: a['orden'])
+        aviso = dict(lista[0], lineas=[lista[0]['detalle']], enlaces=[(lista[0]['enlace'], lista[0]['accion'])])
+        if len(lista) > 1:
+            enlaces = dict.fromkeys((a['enlace'], a['accion']) for a in lista)
+            aviso.update(titulo=f"Contenedor {aviso['contenedor']}", lineas=[a['resumen'] for a in lista], enlaces=list(enlaces))
+        juntos.append(aviso)
+    return juntos
+
+
+def ventas_del_mes(cliente, desde, hasta, canales=None):
+    """Usa la misma cuenta que «El mes», con otro corte de días."""
+    valores = {}
+    zona = timezone.get_default_timezone()
+
+    def anotar(nombre, valor, criterio, **detalle):
+        if nombre == 'venta_sin_canceladas_ni_devueltas':
+            valores[detalle['moneda']] = valor
+
+    resumen_ventas(anotar, cliente, timezone.make_aware(datetime.combine(desde, time.min), zona),
+                   timezone.make_aware(datetime.combine(hasta + timedelta(days=1), time.min), zona), desde, solo=canales)
+    return valores
+
+
+def canales_comparables(cliente, anterior, primero, corte):
+    """Los canales con datos completos en los dos tramos, y los que vendieron en alguno pero no se pueden comparar.
+    Un canal al que le falta una parte haría creer que se vendió menos. Si no hay una bajada automática que lo asegure, varios días seguidos sin ventas son días que faltan."""
+    tramos, vendio = ((anterior, anterior.replace(day=corte.day)), (primero, corte)), []
+    for desde, hasta in tramos:
+        por_canal = defaultdict(set)
+        for canal, dia in m.Venta.objects.filter(cliente=cliente, moneda='ARS', fecha__date__gte=desde, fecha__date__lte=hasta).values_list('canal', 'fecha__date').distinct():
+            por_canal[canal].add(dia)
+        vendio.append(por_canal)
+    si, no = [], []
+    for canal, nombre in CANALES.items():
+        archivo = FUENTES[canal][1] if canal in FUENTES else 'Ventas_mostrador'
+        manana = corte + timedelta(days=1)
+        if canal in FUENTES:
+            completo = cubierto(cliente, archivo, manana, anterior)
+        else:
+            # El mostrador se carga a mano: su última venta no es el último día cargado.
+            completo = m.Corrida.objects.filter(cliente=cliente, fuente=archivo, es_control=False, estado='ok', rechazadas=0, fin__gte=limite_cobertura(manana)).exists()
+            # Si vendió en un solo tramo, puede ser que el otro todavía no se haya cargado: no se compara.
+            completo = completo and bool(vendio[0][canal]) == bool(vendio[1][canal])
+        if completo and not bajada_entera(cliente, archivo, manana):
+            completo = all(sin_huecos(v[canal], desde, hasta, SIN_VENDER if canal in FUENTES else SIN_CARGAR) for (desde, hasta), v in zip(tramos, vendio))
+        if completo:
+            si.append(canal)
+        elif any(v[canal] for v in vendio):
+            no.append(nombre)
+    return si, no
+
+
+def comparar_ventas(cliente, primero, ultimo, hoy):
+    """Contra los mismos días del mes anterior. El día de hoy no entra: todavía no terminó."""
+    corte = min(ultimo, hoy - timedelta(days=1))
+    anterior = (primero - timedelta(days=1)).replace(day=1)
+    if corte < primero or corte.day > (primero - timedelta(days=1)).day:
+        return ''
+    canales, afuera = canales_comparables(cliente, anterior, primero, corte)
+    antes = ventas_del_mes(cliente, anterior, anterior.replace(day=corte.day), canales).get('ARS')
+    ahora = ventas_del_mes(cliente, primero, corte, canales).get('ARS')
+    if not antes:
+        return ''
+    cambio = ((ahora / antes - 1) * 100).quantize(Decimal(1), ROUND_HALF_UP)
+    dias = (f'del 1 al {corte.day}' if corte.day > 1 else 'el día 1') + (f", sin contar {' ni '.join(afuera)}" if afuera else '')
+    if not cambio:
+        return f'Igual que en {MESES[anterior.month - 1].lower()}, {dias}.'
+    return f"{abs(cambio)}% {'más' if cambio > 0 else 'menos'} que en {MESES[anterior.month - 1].lower()}, {dias}."
+
+
+def sumar(lista):
+    totales = defaultdict(Decimal)
+    for p in lista:
+        totales[p['moneda']] += p['importe']
+    return [importe(v, moneda) for moneda, v in sorted(totales.items())]
+
+
+def para_revisar(lista, hoy):
+    """Lo que está sumado en «Falta pagar» y quizás ya se pagó."""
+    revisar = []
+    for filas, texto in (([p for p in lista if p['contradice']], 'de deudas con fecha de pago cargada, pero sin marcar como pagadas.'),
+                         ([p for p in lista if not p['deuda'] and p['fecha'] and p['fecha'] < hoy], 'de pagos previstos para una fecha que ya pasó: pueden estar hechos y sin marcar.')):
+        if filas:
+            revisar.append(format_html('Incluye {} {}', plata(' y '.join(s['exacto'] for s in sumar(filas))), texto))
+    return revisar
+
+
+def pantalla_inicio(cliente, primero_ver, interno=True):
+    hoy = timezone.localdate()
+    zona = timezone.get_default_timezone()
+    cotizaciones = dolares(cliente, hoy)
+    mep = next((d['fila'] for d in cotizaciones if d['tipo'] == 'mep' and d['fila'].venta), None)
+    grupos = [presentar_caja(g, mep) for g in cajas(cliente, hoy)]
+    fuentes = panel_bajadas([dict(id=cliente.pk, nombre=cliente.nombre)])[0]['fuentes']
+    lista_pagos, contenedores = pagos(cliente), contenedores_en_camino(cliente)
+    tango = resumen_inicio(cliente, hoy) if tiene_tango(cliente) else None
+    avisos = por_resolver(cliente, fuentes, lista_pagos, contenedores, hoy, avisos_caja(cliente, hoy) + avisos_tango(cliente, tango, hoy) + avisos_listas(cliente, hoy) + avisos_cruce(cliente, hoy), interno)
+
+    ventas = m.Venta.objects.filter(cliente=cliente, fecha__date__lte=hoy)
+    ultima = ventas.aggregate(fecha=Max('fecha'))['fecha']
+    mes, clave, datos = None, '', None
+    if ultima:
+        dia = timezone.localtime(ultima, zona).date()
+        clave = f'{dia:%Y-%m}'
+        datos = pantalla_mes(cliente, clave)
+        arriba = {i['tecnico']: i for i in datos['arriba'] if i['moneda'] == 'ARS'}
+        numeros = {k: dict(importe(arriba[t]['numero'], 'ARS'), avisos=arriba[t]['avisos'])
+                   for k, t in (('ventas', 'venta_sin_canceladas_ni_devueltas'), ('neto', 'neto_cobrado_total'),
+                                ('publicidad', 'publicidad_mes')) if t in arriba}
+        mes = dict(clave=clave, nombre=nombre_mes(clave).split()[0].lower(), dia=dia, canales=datos['ventas'],
+                   comparacion=comparar_ventas(cliente, dia.replace(day=1), dia, hoy), **numeros)
+        mes['tono'] = 'sube' if '% más' in mes['comparacion'] else 'baja' if '% menos' in mes['comparacion'] else ''
+
+    por_liberar(cliente, grupos, hoy)
+
+    # Una cotización vieja lleva su fecha al lado: sin eso parecería la de hoy.
+    cinta = [dict(que=d['nombre'] + ('' if d['fila'].fecha == hoy else f" al {d['fila'].fecha:%d/%m}"), valor=mostrar(d['fila'].venta, 'n', 'ARS'), extra=d['cambio'],
+                  tono={'subió': 'sube', 'bajó': 'baja'}.get(d['cambio'].split(' ')[0], ''), publico=True) for d in cotizaciones]
+    if mes:
+        del_dia = ventas_del_mes(cliente, mes['dia'], mes['dia'])
+        cinta += [dict(que=f"Ventas del {mes['dia']:%d/%m}", valor=mostrar(v, 'n', moneda), extra='')
+                  for moneda, v in sorted(del_dia.items()) if v]
+    proximo = next((p for p in lista_pagos if p['fecha'] and p['fecha'] >= hoy), None)
+    if proximo:
+        cinta.append(dict(que=f"Próximo pago: {proximo['quien']}", valor=mostrar(proximo['importe'], 'n', proximo['moneda']),
+                          extra=en_palabras((proximo['fecha'] - hoy).days)))
+
+    for p in lista_pagos:
+        p['texto'] = mostrar(p['importe'], 'n', p['moneda'])
+        p['cuando'] = en_palabras((p['fecha'] - hoy).days) if p['fecha'] else 'sin fecha'
+        p['vencido'] = bool(p['fecha'] and p['deuda'] and p['fecha'] < hoy)
+    estados = defaultdict(int)
+    for c in contenedores:
+        estados[str(c.get('estado') or 'sin estado').strip().lower()] += 1
+    llegadas = sorted(c['llegada_estimada'] for c in contenedores if c.get('llegada_estimada') and c['llegada_estimada'] >= hoy.isoformat())
+    # Un cliente con Tango puede no tener ventas online ni importar: esas tarjetas dirían «Sin dato» para siempre.
+    con_ventas, con_stock = bool(ultima) or not tango, bool(contenedores or ultima) or not tango
+    if not con_ventas and primero_ver == 'ventas':
+        primero_ver = PRIMEROS[0][0]
+    # Los urgentes van todos a la vista, aunque sean más de cinco. Ya vienen primero.
+    a_la_vista = max(AVISOS_A_LA_VISTA, sum(a['grave'] for a in avisos))
+    return dict(hoy=hoy, cinta=cinta, noticias=para_la_cinta(timezone.now()), cajas=grupos, avisos=avisos[:a_la_vista], avisos_resto=avisos[a_la_vista:], avisos_total=len(avisos), avisos_mas=max(len(avisos) - a_la_vista, 0),
+        ventas_mes=mes, pagos=lista_pagos[:8], pagos_total=len(lista_pagos), pagos_sumas=sumar(lista_pagos), pagos_revisar=para_revisar(lista_pagos, hoy),
+        proximo=proximo, camino=len(contenedores), camino_estados=', '.join(f'{n} {e}' for e, n in sorted(estados.items(), key=lambda x: (-x[1], x[0]))),
+        llegada=datetime.fromisoformat(llegadas[0]).date() if llegadas else None,
+        avisos_graves=any(a['grave'] for a in avisos),
+        fuentes_total=len(fuentes), fuentes_colores=sorted((f.color for f in fuentes), key=('verde', 'amarillo', 'rojo').index),
+        fuentes_bien=sum(f.color == 'verde' for f in fuentes),
+        tango=tango,
+        con_ventas=con_ventas, con_stock=con_stock,
+        primero=primero_ver, primeros=[p for p in PRIMEROS if con_ventas or p[0] != 'ventas'])

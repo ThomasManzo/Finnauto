@@ -3,14 +3,20 @@ import re
 from contextvars import ContextVar
 from datetime import timedelta
 from ipaddress import ip_address, ip_network
+from urllib.parse import urlencode
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib.auth import logout
 from django.contrib.auth.backends import ModelBackend
+from django.contrib.auth.views import INTERNAL_RESET_SESSION_TOKEN, PasswordResetConfirmView
 from django.contrib.auth.signals import user_logged_in, user_logged_out, user_login_failed
 from django.core.exceptions import PermissionDenied
+from django.db import DatabaseError, connection, transaction
 from django.dispatch import receiver
+from django.http import HttpResponse
+from django.shortcuts import redirect
+from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.views.debug import SafeExceptionReporterFilter
 
@@ -38,11 +44,36 @@ def ip_del_pedido(request):
         return None
     valor = request.META.get('REMOTE_ADDR', '')
     if proxy_confiable(request):
-        valor = request.META.get('HTTP_X_FORWARDED_FOR', valor).split(',')[-1].strip()
+        # De derecha a izquierda: lo último lo agregaron nuestros proxies; la primera dirección ajena es la persona.
+        # Lo que está más a la izquierda lo puede haber inventado cualquiera.
+        for valor in reversed([v.strip() for v in request.META.get('HTTP_X_FORWARDED_FOR', valor).split(',')]):
+            try:
+                if not any(ip_address(valor) in ip_network(red) for red in settings.FINAUTO_PROXIES_CONFIABLES):
+                    break
+            except ValueError:
+                return None
     try:
         return str(ip_address(valor))
     except ValueError:
         return None
+
+
+class Salud:
+    """Dice si la plataforma llega a su base. No muestra datos ni pide ingreso."""
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.path_info != '/salud/':
+            return self.get_response(request)
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute('SELECT 1')
+            respuesta = HttpResponse('ok', content_type='text/plain')
+        except DatabaseError:
+            respuesta = HttpResponse('sin base', content_type='text/plain', status=503)
+        respuesta['Cache-Control'] = 'no-store'
+        return respuesta
 
 
 class ProxySeguro:
@@ -114,17 +145,60 @@ class IngresoProtegido(ModelBackend):
         return await sync_to_async(self.authenticate)(request, **kwargs)
 
 
+class ElegirClave(PasswordResetConfirmView):
+    """El link que recibe cada persona. El código pasa enseguida a la sesión: en la dirección queda solo a quién corresponde, y así dos links abiertos a la vez no se mezclan."""
+    template_name = 'registration/clave.html'
+    success_url = reverse_lazy('login')
+    LINKS = 5
+
+    def dispatch(self, request, *args, **kwargs):
+        codigos = dict(request.session.get('codigos', {}))
+        if request.user.is_authenticated:
+            logout(request)  # Si en esa computadora había entrado otra persona, sale.
+        quien = request.GET.get('u', '')[:50]
+        if 't' in request.GET:
+            codigos.pop(quien, None)
+            request.session['codigos'] = dict([*codigos.items(), (quien, request.GET['t'][:100])][-self.LINKS:])
+            return redirect(f"{reverse('clave')}?{urlencode({'u': quien})}")
+        request.session['codigos'] = codigos
+        request.session[INTERNAL_RESET_SESSION_TOKEN] = codigos.get(quien, '')
+        return super().dispatch(request, uidb64=quien, token=self.reset_url_token)
+
+    def get_user(self, uidb64):
+        # Si después de recibir el link pasó a ser del equipo, ese link ya no sirve.
+        from .acceso import es_del_equipo
+        persona = super().get_user(uidb64)
+        return None if persona is None or es_del_equipo(persona) else persona
+
+    @transaction.atomic
+    def form_valid(self, form):
+        from .acceso import es_del_equipo
+        # Se relee con candado: si el mismo link se confirma dos veces a la vez, vale la primera.
+        persona = type(self.user).objects.select_for_update().get(pk=self.user.pk)
+        if not persona.is_active or es_del_equipo(persona) or not self.token_generator.check_token(persona, self.request.session[INTERNAL_RESET_SESSION_TOKEN]):
+            self.validlink = False
+            return self.render_to_response(self.get_context_data())
+        form.user = persona
+        respuesta = super().form_valid(form)
+        quien = self.request.GET.get('u', '')[:50]
+        # Solo el de esta persona: en otra pestaña puede estar abierto el de otra.
+        self.request.session['codigos'] = {u: c for u, c in self.request.session.get('codigos', {}).items() if u != quien}
+        registrar('clave_elegida', nombre_usuario=persona.get_username(), request=self.request)
+        return respuesta
+
+
 class FiltroErrores(SafeExceptionReporterFilter):
     # Las pantallas de error (incluida la de desarrollo) tapan también nuestras variables:
     # claves de cifrado y la URL de la base, que puede traer la contraseña.
-    hidden_settings = re.compile('API|AUTH|TOKEN|KEY|SECRET|PASS|SIGNATURE|HTTP_COOKIE|CLAVE|CIFRADO|DB_URL|DATABASE',
+    hidden_settings = re.compile('API|AUTH|TOKEN|KEY|SECRET|PASS|SIGNATURE|HTTP_COOKIE|CLAVE|CIFRADO|DB_URL|DATABASE|LATIDO',
                                  flags=re.I)
 
     @staticmethod
     def secretos_conocidos():
         # Valores que nunca pueden verse: contraseña de la base, claves de cifrado y la de Django.
-        from django.db import connection
         valores = [connection.settings_dict.get('PASSWORD'), settings.SECRET_KEY,
+                   os.environ.get('FINAUTO_CLAVE_RESPALDO'), os.environ.get('FINAUTO_RESPALDO_SECRETO'),
+                   settings.EMAIL_HOST_PASSWORD, settings.FINAUTO_URL_LATIDO,
                    *os.environ.get('FINAUTO_CLAVES_CIFRADO', '').split(',')]
         # Sin largo mínimo: una contraseña corta también se tapa (en la pantalla de error, tapar de más no hace daño).
         return [v.strip() for v in valores if v and v.strip()]

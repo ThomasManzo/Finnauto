@@ -17,9 +17,10 @@ from django.test import TestCase
 
 from datos.acceso import para_usuario
 from datos.models import (
-    Cliente, Corrida, Cotizacion, Cuenta, Liberacion, Membresia, Movimiento,
+    Cambio, Cliente, Corrida, Cotizacion, Cuenta, Liberacion, Membresia, Movimiento,
     PublicidadDiaria, SaldoDiario, Venta, VentaItem,
 )
+from datos.verificacion import datos as datos_guardados, revisar_historial
 
 
 class ImportacionPrueba(TestCase):
@@ -90,6 +91,25 @@ class ImportacionPrueba(TestCase):
         self.assertEqual(list(venta.items.order_by("posicion").values_list("sku", flat=True)), ["AAA", "BBB"])
         self.assertEqual(Venta.objects.filter(canal=Venta.Canal.ML).count(), 1)
         self.assertEqual(Corrida.objects.filter(fuente="ml_ventas.csv").latest("pk").actualizadas, 3)
+
+    def test_producto_cancelado_dentro_de_un_paquete(self):
+        self.importar()
+        venta = Venta.objects.get(canal=Venta.Canal.ML)
+        # Mismo estado que la venta: no se repite en cada producto.
+        self.assertEqual(set(venta.items.values_list("estado", flat=True)), {""})
+
+        def cancelar(filas):
+            filas[2]["estado"] = "Cancelada"
+
+        self.editar_csv("ml_ventas.csv", cancelar)
+        self.importar()
+        self.assertEqual(list(venta.items.order_by("posicion").values_list("estado", flat=True)), ["", "Cancelada", ""])
+        cambio = Cambio.objects.get(tipo="venta", registro=venta.pk)
+        self.assertEqual([p.get("estado") for p in cambio.antes["productos"]], [None] * 3)
+        self.assertEqual([p.get("estado") for p in cambio.despues["productos"]], [None, "Cancelada", None])
+        self.importar()
+        self.assertEqual(Corrida.objects.filter(fuente="ml_ventas.csv").latest("pk").actualizadas, 0)
+        self.assertEqual(revisar_historial(venta.cliente, datos_guardados(venta.cliente, bajas=True)), set())
 
     def test_venta_incompleta_nueva_y_actualizacion_revertidas(self):
         def romper(filas):

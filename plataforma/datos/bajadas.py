@@ -3,60 +3,99 @@ import json
 import os
 import subprocess
 import sys
+import time as reloj
 from collections import Counter
 from contextlib import contextmanager
-from datetime import datetime, time, timedelta
+from datetime import datetime, time, timedelta, timezone as zona
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from django.db import connection, transaction
+from django.db import transaction
+from django.db.models import Prefetch
 from django.utils import timezone
 
 from . import models as m
 from .adaptadores.csv_ecommerce import importar_archivo, importar_filas
-from .conectores import ARCHIVOS, DESDE
-from .integridad import ArchivoMemoria, pendientes, serializar, original
+from . import memoria
+from .auditoria import abrir_conexion
+from .conectores import ARCHIVOS, DESDE, FRECUENTES, LIMITE_RAPIDA, LIMITES, PERMISOS
+from .integridad import ArchivoMemoria, fecha, pendientes, serializar, original
 from .verificacion import CSV_MODELOS, bytes_original
 
 SEGUNDOS_LIMITE = 5 * 60
 MINUTOS_REINTENTO = (5, 15, 45)
 MINUTOS_REINTENTO_SOSTENIDO = 120
 HORA_DIARIA = time(7, 30)
+MINUTOS_FRECUENTES = 30
+# Lo único que recibe del entorno el proceso que sale a internet.
+ENTORNO = ('PATH', 'HOME', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'TMPDIR', 'SSL_CERT_FILE', 'SSL_CERT_DIR')
 
 
 class Fallo(ValueError):
     pass
 
 
+class Avance(Fallo):
+    """Se terminó el tiempo pero lo bajado quedó guardado: la próxima sigue desde ahí."""
+
+
 @contextmanager
-def candado(cliente, fuente):
-    # Es de sesión: Postgres lo libera incluso si se mata el proceso.
-    clave = 'bajada:%s:%s' % (cliente.pk, fuente)
-    with connection.cursor() as cursor:
-        cursor.execute('SELECT pg_try_advisory_lock(hashtextextended(%s, 0))', [clave])
-        tomado = cursor.fetchone()[0]
+def candado_de(clave, espera=0):
+    # Es de sesión: Postgres lo libera incluso si se mata el proceso. Va en su propia conexión: si la de trabajo
+    # se corta o se renueva, el candado sigue tomado.
+    conexion = abrir_conexion()
     try:
+        limite = reloj.monotonic() + espera
+        while True:
+            tomado = conexion.execute('SELECT pg_try_advisory_lock(hashtextextended(%s, 0))', [clave]).fetchone()[0]
+            if tomado or reloj.monotonic() >= limite:
+                break
+            reloj.sleep(.5)
         yield tomado
     finally:
-        if tomado:
-            with connection.cursor() as cursor:
-                cursor.execute('SELECT pg_advisory_unlock(hashtextextended(%s, 0))', [clave])
+        conexion.close()  # Al cerrarla se suelta. No falla aunque la base ya la haya cortado.
+
+
+def candado(cliente, fuente):
+    return candado_de('bajada:%s:%s' % (cliente.pk, fuente))
 
 
 def vigentes(cliente, nombre):
     modelo = CSV_MODELOS[nombre]
     consulta = modelo.objects.filter(cliente=cliente, **{'origen' if modelo is m.Cotizacion else 'fuente': nombre})
-    return consulta if modelo is m.Cotizacion else consulta.select_related('cuenta')
+    if modelo is m.Venta:
+        consulta = consulta.prefetch_related(Prefetch('items', m.VentaItem.todos.order_by('posicion')))
+    return consulta.select_related('cuenta') if hasattr(modelo, 'cuenta') else consulta
 
 
-def firma(dato):
+def productos(venta):
+    items = getattr(venta, 'productos', None)
+    if items is None:
+        items = [m.VentaItem.comparable({c: getattr(i, c) for c in m.VentaItem.CAMPOS}) for i in venta.items.all()]
+    return items
+
+
+def mismo(valor):
+    # La base devuelve la hora en UTC y los importes con todos sus decimales; el archivo, como vinieron. Es el mismo dato.
+    if isinstance(valor, datetime):
+        return valor.astimezone(zona.utc)
+    if isinstance(valor, Decimal):
+        return format((valor + 0).normalize(), 'f')
+    return valor
+
+
+def firma(dato, con_estados=True):
     # La comparación cuenta repeticiones; la posición no cambia el movimiento.
     omitir = {'id', 'cliente', 'cuenta', 'clave', 'corrida', 'corrida_alta', 'corrida_cambio',
               'corrida_baja', 'baja_en', 'base_identidad', 'orden_origen'}
     valores = {f.name: getattr(dato, f.attname) for f in dato._meta.concrete_fields if f.name not in omitir}
+    valores = {c: mismo(v) for c, v in valores.items()}
     if hasattr(dato, 'cuenta'):
         valores['cuenta'] = [dato.cuenta.identificador, dato.cuenta.moneda]
+    if isinstance(dato, m.Venta):
+        valores['productos'] = [{c: mismo(v) for c, v in p.items() if con_estados or c != 'estado'} for p in productos(dato)]
     return json.dumps(serializar(valores), sort_keys=True)
 
 
@@ -65,12 +104,19 @@ def filas_csv(cliente, nombre, contenido):
     token = pendientes.set(filas)
     try:
         # El número provisorio permite comparar claves sin guardar una cuenta en la base.
-        cuenta = m.Cuenta(pk=0, cliente=cliente, identificador='galicia-principal', moneda='ARS')
+        identificador = 'mercadopago' if nombre.startswith('mp_') else 'galicia-principal'
+        cuenta = m.Cuenta(pk=0, cliente=cliente, identificador=identificador, moneda='ARS')
         totales, mensaje = importar_filas(cliente, ArchivoMemoria(nombre, contenido),
                                          m.Corrida(cliente=cliente), cuenta=cuenta)
         if mensaje or totales['rechazadas']:
             raise Fallo('El archivo contiene filas inválidas.')
-        return [modelo(**clave, **valores) for modelo, clave, valores, _, _ in filas]
+        datos = []
+        for modelo, clave, valores, items, _ in filas:
+            dato = modelo(**clave, **valores)
+            if items is not None:
+                dato.productos = items
+            datos.append(dato)
+        return datos
     finally:
         pendientes.reset(token)
 
@@ -80,14 +126,33 @@ def historia(cliente, fuente):
     for nombre in ARCHIVOS[fuente]:
         ultima = m.Corrida.objects.filter(cliente=cliente, fuente=nombre, es_control=False,
                     estado='ok', original__isnull=False).order_by('-fin', '-pk').first()
-        actuales = Counter(firma(d) for d in vigentes(cliente, nombre))
+        # Las ventas guardadas antes de que cada producto tuviera su propio estado se comparan sin él: la bajada que sigue lo completa.
+        viejas, otras = [], []
+        for d in vigentes(cliente, nombre):
+            (viejas if isinstance(d, m.Venta) and not any(p.get('estado') for p in productos(d)) else otras).append(d)
         contenido = bytes_original(ultima.original) if ultima else None
-        respaldo = Counter(firma(d) for d in filas_csv(cliente, nombre, contenido)) if contenido is not None else Counter()
-        if actuales - respaldo:
+        del_archivo = filas_csv(cliente, nombre, contenido) if contenido is not None else []
+        if Counter(firma(d) for d in otras) - Counter(firma(d) for d in del_archivo) or Counter(firma(d, False) for d in viejas) - Counter(firma(d, False) for d in del_archivo):
             raise Fallo('Primero hay que importar un CSV completo que respalde la historia actual.')
         if contenido is not None:
             resultado[nombre] = contenido
     return resultado
+
+
+def pedido_ecommerce(cliente, fuente, ahora, trabajo):
+    """Qué tiene que hacer el proceso aparte y cuánto tiempo tiene."""
+    marca = memoria.leer_marca(cliente, fuente)
+    local = timezone.localtime(ahora)
+    # La pasada completa repasa lo de los últimos días. Va una vez por día, desde la hora diaria.
+    dia = local.date() if local.time() >= HORA_DIARIA else local.date() - timedelta(days=1)
+    # Si se amplió el período, la rápida no alcanza: solo mira desde ayer.
+    rapida = fuente == 'mercadolibre' and marca.get('completa', '') >= dia.isoformat() and marca.get('desde', '9999') <= DESDE
+    if fuente == 'mercadopago':
+        ventas = m.Corrida.objects.filter(cliente=cliente, fuente='ml_ventas.csv', es_control=False, estado='ok',
+                                          original__isnull=False).order_by('-fin', '-pk').first()
+        if ventas:
+            (trabajo / 'ventas.csv').write_bytes(bytes_original(ventas.original))
+    return dict(marca=marca, rapida=rapida, ahora=local.isoformat()), LIMITE_RAPIDA if rapida else LIMITES[fuente], dia
 
 
 def preparar(cliente, fuente, anteriores, ahora, *, limite=None):
@@ -97,26 +162,56 @@ def preparar(cliente, fuente, anteriores, ahora, *, limite=None):
         for nombre, contenido in anteriores.items():
             (trabajo / nombre).write_bytes(contenido)
         hoy = timezone.localdate(ahora)
-        hasta = hoy if fuente == 'galicia' else hoy - timedelta(days=1)
+        hasta = hoy if fuente == 'galicia' or fuente in FRECUENTES else hoy - timedelta(days=1)
         pedido = dict(cliente=cliente.codigo, fuente=fuente, desde=DESDE, hasta=hasta.isoformat())
+        con_permiso, permisos, huellas, segundos, hechos = fuente in PERMISOS, {}, {}, SEGUNDOS_LIMITE, None
+        if con_permiso:
+            from .permisos import prestar
+            permisos = prestar(cliente, fuente)
+            (trabajo / 'memoria').mkdir()
+            if not memoria.atar(cliente, fuente, {p: str(d.get('user_id') or d.get('store_id')) for p, d in permisos.items()}):
+                raise Fallo('El permiso es de otra cuenta que la de los datos guardados. No se bajó nada: hay que volver a autorizar con la de siempre.')
+            huellas = memoria.sacar(cliente, fuente, trabajo / 'memoria')
+            extra, minutos, dia = pedido_ecommerce(cliente, fuente, ahora, trabajo)
+            pedido.update(extra)
+            if fuente == 'mercadolibre' and not pedido['rapida']:
+                hechos = memoria.leer_hechos(cliente, fuente)
+                pedido['hechos'] = sorted(hechos)
+            segundos = minutos * 60
         (trabajo / 'pedido.json').write_text(json.dumps(pedido))
         programa = Path(__file__).parent / 'conectores' / 'preparar.py'
-        # Sin credenciales de base en el hijo; su única salida son archivos privados.
-        entorno = {k: v for k, v in os.environ.items() if not k.startswith(('FINAUTO_DB', 'PG', 'DJANGO'))}
+        permitidas = ENTORNO + (('FINAUTO_DRIVE',) if fuente == 'galicia' else ())
+        entorno = {k: v for k, v in os.environ.items() if k in permitidas}
+        problema, cortada = None, False
         try:
             subprocess.run([sys.executable, str(programa), str(trabajo)], env=entorno,
+                           input=json.dumps(permisos).encode() if con_permiso else b'',
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           timeout=SEGUNDOS_LIMITE if limite is None else limite, check=True)
+                           timeout=segundos if limite is None else limite, check=True)
         except subprocess.TimeoutExpired:
-            raise Fallo('La fuente superó el tiempo máximo; se volverá a intentar.') from None
+            cortada = True
+            problema = Fallo('La fuente superó el tiempo máximo; se volverá a intentar.')
         except subprocess.CalledProcessError:
-            raise Fallo('No se pudo preparar la bajada.') from None
+            problema = Fallo('No se pudo preparar la bajada.')
+        if con_permiso:
+            # También si se cortó: lo que ya bajó no se vuelve a pedir.
+            nuevos = memoria.recoger(cliente, fuente, trabajo / 'memoria', huellas, hechos)
+            if cortada and nuevos:
+                problema = Avance(f'Se terminó el tiempo; quedaron listos {nuevos} archivos más y sigue desde ahí.')
+        if problema:
+            raise problema
         resultado = json.loads((trabajo / 'resultado.json').read_text())
         if resultado.get('error'):
+            for permiso in resultado.get('rechazados', ()):
+                from .permisos import vencer
+                vencer(cliente, permiso, permisos[permiso]['access_token'])
             raise Fallo(resultado['error'])
         if set(resultado['archivos']) != set(ARCHIVOS[fuente]) or resultado['resumen'].get('ok') is not True:
             raise Fallo('La fuente no devolvió una respuesta válida.')
-        return {n: (trabajo / ('nuevo_' + n)).read_bytes() for n in ARCHIVOS[fuente]}, resultado['resumen']
+        resumen = resultado['resumen']
+        if con_permiso:
+            resumen['marca']['completa'] = pedido['marca'].get('completa') if pedido['rapida'] else dia.isoformat()
+        return {n: (trabajo / ('nuevo_' + n)).read_bytes() for n in ARCHIVOS[fuente]}, resumen
 
 
 def publicar(cliente, fuente, archivos, confirmar=()):
@@ -147,12 +242,20 @@ def publicar(cliente, fuente, archivos, confirmar=()):
 
 def registrar_resultado(bajada, ahora, ok, motivo='', resumen=None):
     fin = timezone.now()
+    # Al terminar bien, los dos quedan iguales. Si no, el último intento falló o se cortó por tiempo.
+    venia_mal = bajada.ultimo_intento != bajada.ultimo_exito or not bajada.ultimo_exito
     bajada.ultimo_intento = ahora
     bajada.motivo = motivo
     if ok:
+        if bajada.fuente == 'mercadolibre' and venia_mal:
+            # Mercado Pago pudo haber corrido sin las ventas de ayer: se repite para vincularlas.
+            m.Bajada.objects.filter(cliente=bajada.cliente, fuente='mercadopago').update(proximo_intento=None)
         bajada.ultimo_exito = ahora
         bajada.fallos_seguidos = 0
-        bajada.proximo_intento = timezone.make_aware(datetime.combine(timezone.localdate(ahora) + timedelta(days=1), HORA_DIARIA))
+        if bajada.fuente in FRECUENTES:
+            bajada.proximo_intento = ahora + timedelta(minutes=MINUTOS_FRECUENTES)
+        else:
+            bajada.proximo_intento = timezone.make_aware(datetime.combine(timezone.localdate(ahora) + timedelta(days=1), HORA_DIARIA))
     else:
         bajada.fallos_seguidos += 1
         n = bajada.fallos_seguidos
@@ -178,6 +281,7 @@ def correr(bajada, *, ahora=None, forzar=False):
         try:
             anteriores = historia(bajada.cliente, bajada.fuente)
             archivos, resumen = preparar(bajada.cliente, bajada.fuente, anteriores, ahora)
+            marca = resumen.pop('marca', None)
             if resumen.get('ok') is not True:
                 raise Fallo('La fuente informó un fallo; se conserva lo último bueno.')
             with transaction.atomic():
@@ -189,9 +293,18 @@ def correr(bajada, *, ahora=None, forzar=False):
                 fallidas = [c for c in corridas if c.estado != 'ok']
                 motivo = '; '.join(c.mensaje for c in fallidas if c.parametros.get('origino_rechazo'))
                 registrar_resultado(bajada, ahora, not fallidas, motivo, resumen)
+                if marca and not fallidas:
+                    # Junto con la publicación: si no se publicó, la próxima vuelve a mirar el mismo tramo.
+                    memoria.guardar_marca(bajada.cliente, bajada.fuente, marca)
             repetida = all(not (c.nuevas or c.actualizadas or c.bajas) for c in corridas)
             return not fallidas, motivo or ('Repetida, sin cambios.' if repetida else 'Bajada publicada.')
+        except Avance as avance:
+            bajada.ultimo_intento, bajada.proximo_intento, bajada.motivo = ahora, None, str(avance)
+            bajada.save()
+            return None, bajada.motivo
         except Exception as error:
+            # Si falló después de anotar un éxito, la base lo deshizo pero este objeto todavía lo tiene.
+            bajada.refresh_from_db()
             motivo = str(error) if isinstance(error, Fallo) else 'No se pudo completar la bajada; se conserva lo último bueno.'
             with transaction.atomic():
                 registrar_resultado(bajada, ahora, False, motivo)
@@ -224,15 +337,15 @@ def confirmar_bajas(bajada, numero):
 def comparar(cliente, nombre, contenido):
     base = list(vigentes(cliente, nombre))
     archivo = filas_csv(cliente, nombre, contenido)
-    fechas_base, fechas_archivo = {d.fecha for d in base}, {d.fecha for d in archivo}
+    fechas_base, fechas_archivo = {fecha(d) for d in base}, {fecha(d) for d in archivo}
     comunes = fechas_base & fechas_archivo
     detalle = []
-    for fecha in sorted(comunes):
-        a = Counter(firma(d) for d in base if d.fecha == fecha)
-        b = Counter(firma(d) for d in archivo if d.fecha == fecha)
+    for dia in sorted(comunes):
+        a = Counter(firma(d) for d in base if fecha(d) == dia)
+        b = Counter(firma(d) for d in archivo if fecha(d) == dia)
         faltan, sobran = sum((b-a).values()), sum((a-b).values())
         difieren = min(faltan, sobran)
-        detalle.append(dict(fecha=fecha.isoformat(), coinciden=sum((a & b).values()),
+        detalle.append(dict(fecha=dia.isoformat(), coinciden=sum((a & b).values()),
                             faltan=faltan-difieren, sobran=sobran-difieren, difieren=difieren))
     return dict(fechas=detalle, solo_base=sorted(str(f) for f in fechas_base-fechas_archivo),
                 solo_archivo=sorted(str(f) for f in fechas_archivo-fechas_base))

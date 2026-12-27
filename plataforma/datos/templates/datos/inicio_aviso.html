@@ -1,0 +1,2 @@
+{% load colores %}<li{% if a.grave %} class="grave"{% endif %}><span class="marca" aria-hidden="true">!</span>
+    <strong>{% if a.grave %}<span class="saltar">Urgente: </span>{% endif %}{{ a.titulo }}</strong>{% for l in a.lineas %}<p>{{ l }}</p>{% endfor %}<p class="ir">{% for enlace, accion in a.enlaces %}{% if interno or not enlace|a_una_tabla %}<a href="{{ enlace }}">{{ accion }}</a>{% endif %}{% endfor %}</p></li>

@@ -1,5 +1,5 @@
 # 153 — Plataforma: los cierres de caja y los descubiertos salen de la planilla
-Estado: en curso
+Estado: programada, espera la revisión de Astra (Codex y Astra sin cupo hasta el 26/12/2026)
 
 ## Contexto
 Desde la 151 la plataforma sabe cuánta plata hay en cada caja y cuánto queda de descubierto, pero los cierres de caja y los descubiertos acordados hay que cargarlos a mano otra vez: hoy viven solo en la planilla de Google del cliente.
@@ -27,5 +27,16 @@ de la misma caja el mismo día; lo cargado antes a mano; que el original guardad
 Leer la planilla por internet, cambiar los scripts del cliente, y correr sola a horario (con el servidor).
 
 ## Qué hice
+La programó Claude, porque Codex no tenía cupo.
+- `adaptadores/planilla_excel.py` y el comando `importar_planilla`: buscan la copia más nueva, recortan lo que se usa y lo publican con los mismos frenos y la misma verificación que las demás listas. Sin tablas ni migraciones.
+- El original que se guarda es el recorte (`planilla.json`), no la planilla. Traer dos veces lo mismo no lo guarda dos veces.
+- `publicar_foto` (compartido con la 149 y la 151) acepta también el contenido ya recortado, y no pisa sin confirmar lo que se cargó con el Excel de cargas.
+- Conexiones: renglón «Planilla». Los cierres que vienen de ahí ya no figuran como carga a mano.
+- Comprobado con datos reales en una copia descartable: los saldos de las siete cuentas, en los siete días que muestra la pantalla Cash, iguales a los de la planilla, y los descubiertos también.
+  La solapa «Cash histórico» puede diferir: guarda cada día como estaba al salir del Cash, y después el sistema de gestión corrige comprobantes. Los movimientos de hoy de la planilla y de la lista son los mismos.
+- A un cliente sin planilla no le cambia nada: diez pantallas iguales a las de la 152. Batería completa bien, con 12 pruebas nuevas.
+
+### Para más adelante
+- Correrlo solo, a horario, con el servidor. El vencimiento de cada acuerdo de descubierto está en un texto libre: para avisar antes de que venza hace falta una columna con la fecha.
 
 ## Revisión

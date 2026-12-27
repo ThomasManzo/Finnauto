@@ -68,15 +68,39 @@ def _banco(texto):
     return None
 
 
-def pagos_de_banco(raiz, vendedores):
-    """Órdenes de pago a vendedores que salieron por un banco, según la tesorería de A más nueva."""
+def pagos_de_banco(raiz, vendedores, desde=None):
+    """Órdenes de pago a vendedores que salieron por un banco, según la tesorería de A más nueva.
+
+    Tango entrega solo 180 días: con `desde`, lo anterior sale de los archivos guardados (tarea 175). Si no,
+    las comisiones más viejas volvían a figurar como proveedores a medida que Tango dejaba de traerlas.
+    """
     if not vendedores:
         return []
     archivos = [x for x in glob.glob(os.path.join(raiz, "Tesoreria A detalle", "*.xlsx"))
                 if not x.lower().endswith(".parte.xlsx")]
     if not archivos:
         return []
-    wb = openpyxl.load_workbook(max(archivos, key=os.path.getmtime), read_only=True, data_only=True)
+    nuevo = max(archivos, key=os.path.getmtime)
+    salida = _ordenes(nuevo, vendedores)
+    for ruta, primero, ultimo in _anteriores(nuevo, desde):
+        salida += [p for p in _ordenes(ruta, vendedores) if primero <= p["fecha"] <= ultimo]
+    return salida
+
+
+def _anteriores(ruta, desde):
+    """[(archivo guardado, primer día, último día)] para lo que `ruta` ya no trae."""
+    if not desde:
+        return []
+    from lector import cajas            # cajas importa este módulo: arriba sería un círculo
+    try:
+        partes = cajas.completar(ruta, cajas.leer_detalle(ruta), desde)
+    except ValueError:                  # el archivo nuevo vino mal para las cajas: el banco sigue con lo que hay
+        return []
+    return [(r, min(x["fecha"] for x in f), max(x["fecha"] for x in f)) for r, f in partes]
+
+
+def _ordenes(ruta, vendedores):
+    wb = openpyxl.load_workbook(ruta, read_only=True, data_only=True)
     try:
         filas = wb.active.iter_rows(values_only=True)
         enc = {_norm(c): i for i, c in enumerate(next(filas, ())) if c}

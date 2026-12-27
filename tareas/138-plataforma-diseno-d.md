@@ -1,5 +1,5 @@
 # 138 — Plataforma: pantallas con el diseño D y la marca Finauto, y un Inicio nuevo
-Estado: en curso (Claude; Codex y Astra sin cupo hasta el 26/12/2026)
+Estado: lista en su rama; espera a Astra (sin cupo hasta el 26/12/2026) y que se mergee antes la 136
 
 ## Contexto
 Thomas eligió el diseño D el 22/12/2026, con la marca de la web: hueso, carbón y bordó, Fraunces y Libre Franklin. La maqueta y las reglas están en
@@ -47,5 +47,24 @@ de `resumen*.py` no se tocan.
 7. Ninguna pantalla pide nada a otro sitio. Las 197 pruebas anteriores siguen pasando.
 
 ## Qué hice
+(Claude, 22/12/2026)
+- `inicio.py` arma la pantalla nueva. Ventas, neto y publicidad salen de `pantalla_mes`, sin recalcular; la comparación con el mes anterior usa
+  `resumen_ventas` con otro corte de días. Lo único que se calcula nuevo es la caja sumada por día.
+- `base.html`, los estilos (`static/datos/estilo.css`), un JavaScript chico (`pantalla.js`), el ícono y las dos letras con su licencia. Se
+  habilitaron los archivos estáticos de Django. **Para publicarla en un servidor falta decidir cómo se sirven** (hoy solo anda en la Mac).
+- El Mes, Tablas, Historial, Estado e Ingresar conservan su contenido; cambió el aspecto y los importes se pueden tapar.
+- Decisiones: las fuentes con el mismo problema van en un solo aviso; un pago de contenedor «previsto» que ya pasó pide que lo miren, no figura como
+  vencido (puede estar pagado y sin marcar); una cotización que no es de hoy lleva su fecha; la caja dice hasta qué día llega.
+- La comparación de ventas no incluye el día de hoy, y no aparece si el mes anterior no tiene ventas o no tiene ese día.
+- Batería completa: **214 pruebas OK** (197 anteriores, tres con el texto esperado actualizado, y 17 nuevas).
+- **Más color (pedido de Thomas, 22/12):** menú negro, bordó en lo elegido, los botones y «Para resolver», beige en tarjetas y encabezados, y verde para
+  lo que viene bien. Cambia la regla anterior, que dejaba el bordó solo para lo que hay que mirar. En los números: verde = subió o está bien,
+  bordó = bajó, resta o hay que mirarlo; siempre con flecha, signo o palabra al lado. Las barras de la caja se comparan con el día anterior.
+  El verde de los gráficos (#4F9A5B) es más claro que el de los textos porque el otro se confundía con el bordó para quien no distingue rojo de verde.
+- **Comprobado con una copia local de la base:** los 30 cierres de caja y el de 30 días antes coinciden con una cuenta hecha aparte; ventas, neto y
+  publicidad son iguales a "El mes"; Inicio abre en 0,25 segundos. Mirada en navegador, en escritorio y celular (375 px, sin correrse de costado).
+- **Tres textos (pedido de Thomas, 23/12):** «Sin ventas este mes» en vez de «Faltan datos de» cuando la bajada del canal está en verde y ya había
+  ventas de antes; con la bajada vieja, caída o pausada, o en el mostrador (se carga a mano), sigue diciendo que faltan datos. «Falta 1 día» en
+  singular. El Historial dice de qué cuenta y de qué día es cada fila. Se tocó `resumen.py` solo en los textos: ningún cálculo cambió. Cinco pruebas nuevas.
 
 ## Revisión

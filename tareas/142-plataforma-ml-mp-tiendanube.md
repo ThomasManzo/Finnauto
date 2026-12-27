@@ -1,5 +1,5 @@
 # 142 — Plataforma: Mercado Libre, Mercado Pago y Tiendanube directo a la base
-Estado: en curso (Claude; Codex y Astra sin cupo hasta el 26/12/2026)
+Estado: lista para revisión (la hizo Claude; Codex y Astra sin cupo hasta el 26/12/2026)
 
 ## Contexto
 Va encima de la 141. Hoy esas bajadas corren en la Mac y dejan archivos. **`ingestas/` no se toca**: es lo que usa el cliente todos los días. La
@@ -24,4 +24,13 @@ tiempo con avance; fuentes nuevas de punta a punta; aislamiento entre clientes. 
 la memoria recortada dan igual que con la original.
 
 ## Qué hice
-(pendiente)
+- `datos/permisos.py` (renovador único, comando `permiso`), `datos/memoria.py` (tabla `Guardado`, comando `memoria`), `datos/conectores/ecommerce.py`
+  (el proceso aparte) y cambios en `datos/bajadas.py`. Migración 0016. `ingestas/` sin tocar.
+- Si rechazan un permiso que por fecha servía, se renueva en el intento siguiente. Antes de renovar se comprueba que la base guarda.
+- Si las ventas se recuperan después de una falla, Mercado Pago se repite para vincular los cobros.
+- **Error encontrado en lo anterior:** al comparar la historia guardada con el archivo, la hora y los importes se escribían distinto en la base y en
+  el archivo. Con dólar y Galicia no se notaba; con ventas y cobros habría frenado la segunda bajada de cada fuente.
+- Probado: 24 pruebas nuevas con respuestas inventadas. Con una copia de los datos de un cliente real y sin internet, los seis archivos que arman los
+  conectores son iguales, fila por fila, a los que deja la Mac; la memoria recortada da las mismas cuentas que la original.
+- **No probado:** una consulta real a los tres servicios. Falta que aprueben la aplicación de Mercado Libre y cargar las credenciales.
+- Para saber: cada cambio en las ventas guarda el archivo completo. En un cliente con 7.000 ventas son unos 190 MB por mes como máximo.

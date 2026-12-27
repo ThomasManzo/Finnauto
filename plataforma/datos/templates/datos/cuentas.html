@@ -1,0 +1,37 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Cuentas{% endblock %}
+{% block contenido %}
+<div class="titulo"><header><h1>Por cobrar y por pagar</h1>
+  <p class="resumen">{{ cliente.nombre }}{% if not error %} · Lo pendiente en Tango al {{ ultima|date:'j \d\e F' }}. <strong>No incluye la plata que hay en los bancos.</strong>{% endif %}</p></header>
+  {% if empresas %}<nav class="elegir" aria-label="Qué empresa ver"><a href="?" {% if not empresa %}aria-current="true"{% endif %}>Todas</a>{% for e in empresas %}<a href="?empresa={{ e|urlencode }}" {% if empresa == e %}aria-current="true"{% endif %}>{{ e }}</a>{% endfor %}</nav>{% endif %}</div>
+{% if error %}<p role="alert">{{ error }}</p>{% else %}
+{% if vieja %}<p class="rojo">La última lista de Tango es del {{ ultima|date:'d/m/Y' }}: puede haber cobros y pagos posteriores que acá no se ven.</p>{% endif %}
+{% if atrasadas %}<p class="rojo">Hay listas de un día anterior: {% for a in atrasadas %}{{ a.que }} ({{ a.fecha|date:'d/m' }}){% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+<div class="tarjetas de-a-cuatro">
+  <article class="tarjeta"><h2 class="nombre">A cobrar</h2>{% include 'datos/importe.html' with i=cobrar clase='valor' %}<small>{{ cobrar.cantidad }} comprobante{{ cobrar.cantidad|pluralize }}.{% if cobrar.vencido %} <span class="rojo">Vencido: <span class="plata">{{ cobrar.vencido.corto }}</span>, el {{ cobrar.parte }}%.</span>{% endif %}</small></article>
+  <article class="tarjeta"><h2 class="nombre">A pagar</h2>{% include 'datos/importe.html' with i=pagar clase='valor' %}<small>{{ pagar.cantidad }} comprobante{{ pagar.cantidad|pluralize }}.{% if pagar.vencido %} <span class="rojo">Vencido: <span class="plata">{{ pagar.vencido.corto }}</span>, el {{ pagar.parte }}%.</span>{% endif %}</small></article>
+  <article class="tarjeta"><h2 class="nombre">Cheques en cartera</h2>{% include 'datos/importe.html' with i=terceros clase='valor' %}<small>{{ terceros.cantidad }} de clientes, sin depositar.{% if terceros.proximo %} El primero es del {{ terceros.proximo|date:'d/m' }}.{% endif %}</small></article>
+  <article class="tarjeta"><h2 class="nombre">Cheques emitidos</h2>{% include 'datos/importe.html' with i=propios clase='valor' %}<small>{{ propios.cantidad }} propio{{ propios.cantidad|pluralize }}, sin debitar.{% if propios.proximo %} En los próximos 7 días: <span class="plata">{{ propios.semana.corto }}</span>.{% endif %}</small></article>
+</div>
+<section class="caja"><h2>Cuándo vence</h2><div class="recuadro" tabindex="0" aria-label="Cuándo vence"><table class="renglones cuentas-tramos" role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Cuándo</th>{% for t, v in suma.columnas %}<th class="num" role="columnheader">{{ t }}</th>{% endfor %}{% if comparable %}<th class="num" role="columnheader">Diferencia</th>{% endif %}</tr></thead>
+  <tbody role="rowgroup">{% for f in tramos %}<tr role="row"><th role="rowheader" scope="row"{% if f.vencido %} class="rojo"{% endif %}>{{ f.nombre }}</th>{% for t, v in f.columnas %}<td role="cell" class="num{% if v == '—' %} sin-nada{% endif %}" data-t="{{ t }}">{{ v }}</td>{% endfor %}{% if comparable %}<td role="cell" class="num neto{% if f.negativo %} rojo{% endif %}" data-t="Diferencia">{{ f.neto }}</td>{% endif %}</tr>{% endfor %}
+  <tr role="row" class="total"><th role="rowheader" scope="row">Total</th>{% for t, v in suma.columnas %}<td role="cell" class="num" data-t="{{ t }}">{{ v }}</td>{% endfor %}{% if comparable %}<td role="cell" class="num neto{% if suma.negativo %} rojo{% endif %}" data-t="Diferencia">{{ suma.neto }}</td>{% endif %}</tr></tbody></table></div>
+  <p class="suave">{% if comparable %}La diferencia es lo que entraría menos lo que saldría si todo se cobrara y se pagara.{% else %}No se muestra la diferencia: falta una lista de comprobantes o no son todas del mismo día, y algo podría contarse dos veces.{% endif %}</p></section>
+<div class="de-a-dos">{% for titulo, quien, n in nombres %}
+  <section class="caja"><h2>{{ titulo }}</h2>{% if n.lista %}<table class="renglones" role="table">
+    <thead role="rowgroup"><tr role="row"><th role="columnheader">{{ quien }}</th><th class="num" role="columnheader">Pendiente</th><th class="num" role="columnheader">Vencido</th></tr></thead>
+    <tbody role="rowgroup">{% for p in n.lista %}<tr role="row"><th role="rowheader" scope="row">{{ p.quien }}</th><td role="cell" class="num" data-t="Pendiente">{{ p.texto }}<small>{{ p.parte }}% del total</small></td><td role="cell" class="num" data-t="Vencido">{% if p.vencido %}<span class="rojo">{{ p.vencido }}</span><small>El más viejo, hace {{ p.atraso }} día{{ p.atraso|pluralize }}</small>{% else %}Nada{% endif %}</td></tr>{% endfor %}</tbody></table>
+    {% if n.otros %}<p class="suave">Y {{ n.otros }} más, por <span class="plata">{{ n.otros_texto }}</span>.</p>{% endif %}{% else %}<p class="suave">Nada pendiente.</p>{% endif %}</section>{% endfor %}</div>
+{% if revisar or faltan %}<section class="caja"><h2>Para revisar: no está sumado arriba</h2><ul class="supone">
+  {% for r in revisar %}<li><strong>{{ r.que }}: {{ r.cantidad }} por <span class="plata">{{ r.texto }}</span>.</strong> {{ r.porque }}</li>{% endfor %}
+  {% if faltan %}<li>Nunca llegaron estas listas: {{ faltan|join:', ' }}. Puede que esa empresa no las use; si las usa, falta sumar lo que tengan.</li>{% endif %}</ul></section>{% endif %}
+<section class="caja"><h2>Qué supone</h2><ul class="supone">
+  <li>Que Tango está al día: lo que se cobró o se pagó y no se cargó sigue apareciendo.</li>
+  <li>{% if corte.fija %}Lo que venció antes del {{ corte.desde|date:'d/m/Y' }} no se cuenta. Esa fecha no se corre sola: se cambia cuando alguien revisa lo viejo.{% else %}Lo vencido hace más de {{ corte.dias }} días no se cuenta.{% endif %}{% if revisados %} La excepción es la deuda con proveedores que revisó la administración.{% endif %}</li>
+  {% if revisados %}<li>En lo que se debe{% if empresas %} de {{ revisados.empresa }}{% endif %}, manda la lista que revisó la administración, para las facturas emitidas hasta el {{ revisados.hasta|date:'d/m/Y' }}: suma lo que marcó como deuda real, aunque sea viejo, con sus ajustes.</li>{% endif %}
+  <li>Una factura que se pagó con cheque ya no está en «A pagar»: queda el cheque, en «Cheques emitidos». Con los clientes pasa lo mismo.</li>
+  <li>No están los sueldos, los impuestos ni los préstamos, salvo que se carguen en Tango como un comprobante.</li>
+</ul></section>
+{% endif %}
+{% endblock %}

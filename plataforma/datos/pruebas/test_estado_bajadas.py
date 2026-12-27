@@ -145,7 +145,8 @@ class PanelPrueba(TestCase):
         self.client.force_login(self.usuario)
         respuesta = self.client.get(url)
         self.assertContains(respuesta, self.a.nombre)
-        self.assertContains(respuesta, "2 nuevas")
+        self.assertContains(respuesta, "Ventas de Mercado Libre")
+        self.assertNotContains(respuesta, "2 nuevas")  # El detalle de la importación es para finauto.
         self.assertEqual(respuesta.headers["X-Frame-Options"], "DENY")
         for direccion in (url, f"{url}?cliente=b", f"{url}?cliente={self.b.pk}"):
             respuesta = self.client.get(direccion)

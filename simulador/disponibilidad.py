@@ -271,7 +271,7 @@ def puente(contrato, dias=45, unidad=None, minima=0.0, hoy=None,
            con_droguerias=VENCIDO, con_intercompany=False):
     hoy = hoy or hoy_de(contrato)
     hasta = (datetime.date(*map(int, hoy.split("-")))
-             + datetime.timedelta(days=dias)).isoformat()
+             + datetime.timedelta(days=dias - 1)).isoformat()   # hoy es el día 1, como en la proyección
 
     caja = float(contrato.get("caja_hoy") or 0)
     sin_efectivo = 0.0

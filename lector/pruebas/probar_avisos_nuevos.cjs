@@ -60,7 +60,7 @@ const estadoDe = (e, clave) => e.fuentes.find(x => x.clave === clave);
   assert.equal(m.asunto, 'NAVAR 07/10 · falta el extracto de Prueba');
   assert.match(m.texto, /Llegó todo menos 1/);
   assert.match(m.texto, /desde el 06\/10 y subirlo a la carpeta Bancos › prueba/);
-  assert.match(m.texto, /Último extracto: 05\/10 \(1 día hábil sin datos\)\. Responsable: a definir$/m);
+  assert.match(m.texto, /Último extracto: 05\/10 \(1 día hábil sin datos\)\.$/m);
   assert.match(ctx._armarDiarioNuevo_(ahora, e, 'Fulana', []).html, /Responsable: Fulana/);
 
   // Un extracto subido vale hasta la fecha de su nombre, no hasta el día en que se subió.
@@ -68,6 +68,15 @@ const estadoDe = (e, clave) => e.fuentes.find(x => x.clave === clave);
   subido.entradas.push({nombre: 'Prueba 02.10.1.xlsx', ruta: 'Bancos/prueba/Prueba 02.10.1.xlsx', tipo: 'bancos', fecha: f(hoy)});
   assert.equal(estadoDe(ctx._estadoDiario_(ahora, subido), 'prueba').desde, '2026-10-02');
   assert.equal(ctx._fechaExtractoNuevo_('Prueba 28.12.xlsx', '2027-01-04'), '2026-12-28');
+  assert.equal(ctx._fechaExtractoNuevo_('Prueba 28.12.25.xlsx', '2027-01-04'), '2025-12-28');
+  assert.equal(ctx._fechaExtractoNuevo_('Prueba 02-10-2026.pdf', '2026-10-07'), '2026-10-02');
+  assert.equal(ctx._fechaExtractoNuevo_('Prueba 28.12.26.xlsx', '2026-10-07'), '');
+  // Sin fecha en el nombre no se da por vigente: se pide la fecha, sin pedir que lo bajen otra vez.
+  const mudo = conPrueba(datos(hoy), '2026-09-20');
+  mudo.entradas.push({nombre: 'Resumen.pdf', ruta: 'Bancos/prueba/Resumen.pdf', tipo: 'bancos', fecha: f(hoy)});
+  const em = ctx._estadoDiario_(ahora, mudo), xm = estadoDe(em, 'prueba');
+  eq([xm.estado, xm.desde, xm.problema], ['falta', '2026-09-20', 'sin fecha']);
+  assert.match(ctx._armarDiarioNuevo_(ahora, em, '', []).texto, /Qué hacer hoy: poner en el nombre del archivo «Resumen.pdf» hasta qué día llega/);
   assert.equal(ctx._fechaExtractoNuevo_('Prueba 31.02.xlsx', '2026-10-07'), '');
   assert.equal(ctx._fechaExtractoNuevo_('Resumen.pdf', '2026-10-07'), '');
 
@@ -87,7 +96,8 @@ const estadoDe = (e, clave) => e.fuentes.find(x => x.clave === clave);
   e = ctx._estadoDiario_(ahora, apagada);
   const n = ctx._armarDiarioNuevo_(ahora, e, '', []);
   assert.equal(n.asunto, 'NAVAR 07/10 · faltan Tango y el extracto de Galicia');
-  assert.equal(n.texto.match(/Responsable/g).length, 1);
+  assert.equal(n.texto.match(/^- /gm).length, 1);
+  assert.doesNotMatch(n.texto + n.html, /Responsable/);      // sin la propiedad no se nombra a nadie
 }
 
 // ---- diario: el ritmo (3 días hábiles y después los lunes)
@@ -110,6 +120,17 @@ const estadoDe = (e, clave) => e.fuentes.find(x => x.clave === clave);
   const tango = [{clave: 'tango', nombre: 'Tango', desde: '2026-10-14'}];
   eq([dia('2026-10-15', tango), dia('2026-10-16', tango), dia('2026-10-19', tango), dia('2026-10-20', tango)],
     [[true, 0], [true, 0], [true, 1], [false, 0]]);
+  // Si cambia el problema (era la notebook y ahora es el servidor), se avisa de nuevo desde el principio.
+  const con = problema => [{...tango[0], problema}];
+  memoria = null;
+  eq([dia('2026-10-19', con('notebook')), dia('2026-10-20', con('notebook')), dia('2026-10-21', con('notebook')), dia('2026-10-22', con('notebook')),
+    dia('2026-10-23', con('servidor'))], [[true, 0], [true, 0], [true, 1], [false, 0], [true, 0]]);
+  // Y si lo que cambió es un extracto que falta hace mucho, sigue contando desde el cambio los días siguientes.
+  const ext = problema => [{...extracto('2026-10-02')[0], problema}];
+  memoria = {prueba: {desde: '2026-10-02', problema: '', primero: '2026-10-06', avisado: true}};
+  eq([dia('2026-10-20', ext('sin fecha')), dia('2026-10-21', ext('sin fecha')), dia('2026-10-22', ext('sin fecha')), dia('2026-10-23', ext('sin fecha'))],
+    [[true, 0], [true, 0], [true, 1], [false, 0]]);
+  eq(ctx._fechaExtractoNuevo_('Del 2026-10-01 al 2026-10-16.xlsx', '2026-10-20'), '2026-10-16');
 }
 
 // ---- los feriados no son hábiles

@@ -1,0 +1,53 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Ventas{% endblock %}
+{% block contenido %}
+<header><h1>Ventas</h1>
+  <p class="resumen">{{ cliente.nombre }}{% if not error %} · {{ periodo }}{% if en_curso %} · <strong>{% if hasta_empresa %}{% for e, dia in hasta_empresa %}{{ e }} hasta el {{ dia|date:'j \d\e F' }}{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}Hasta el {{ en_curso|date:'j \d\e F' }}{% endif %}: el mes no está completo</strong>{% endif %}{% endif %}</p></header>
+{% if error %}<p role="alert">{{ error }}</p>{% else %}
+{% if origenes %}<nav class="elegir" aria-label="De dónde">{% for t, e, si in origenes %}<a href="{{ e }}"{% if si %} aria-current="true"{% endif %}>{{ t }}</a>{% endfor %}</nav>{% endif %}
+<form method="get" class="filtros caja que-ventas">
+  {% if pedido.de %}<input type="hidden" name="de" value="{{ pedido.de }}">{% endif %}
+  <input type="hidden" name="por" value="{{ pedido.por }}">{% if pedido.y %}<input type="hidden" name="y" value="{{ pedido.y }}">{% endif %}{% if medida != 'plata' %}<input type="hidden" name="medida" value="{{ medida }}">{% endif %}
+  <label>Desde <select name="desde">{% for c, t in meses %}<option value="{{ c }}"{% if c == pedido.desde %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+  <label>Hasta <select name="hasta">{% for c, t in meses %}<option value="{{ c }}"{% if c == pedido.hasta %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+  {% for c, t, todos, opciones, elegido in filtros %}<label>{{ t }} <select name="{{ c }}"><option value="">{{ todos }}</option>{% for v, n in opciones %}<option value="{{ v }}"{% if v == elegido %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>{% endfor %}
+  <button>Ver</button>
+</form>
+{% if fijos %}<p class="fijos">Solo {% for t, n, e in fijos %}<a href="{{ e }}" title="Sacar este filtro"><strong>{{ n }}</strong> <span aria-hidden="true">×</span><span class="saltar">, sacar</span></a>{% endfor %}</p>{% endif %}
+{% if not hay %}<section class="caja"><p>No hubo ventas{% if fijos %} con esos filtros{% endif %} en este período.</p></section>{% else %}
+<div class="tarjetas de-a-cuatro de-a-pares">
+  <article class="tarjeta"><h2 class="nombre">Vendido</h2>{% include 'datos/importe.html' with i=total clase='valor' %}<small>{% if tango %}Facturado sin IVA ni percepciones, menos bonificaciones y notas de crédito.{% else %}Sin canceladas ni devueltas. {% if fijos %}Con el mismo criterio que «El mes».{% else %}Coincide con «El mes».{% endif %}{% endif %}</small></article>
+  <article class="tarjeta"><h2 class="nombre">{% if tango %}Facturas{% else %}Ventas{% endif %}</h2><p class="valor">{{ cuantas }}</p></article>
+  {% if hay_unidades %}<article class="tarjeta"><h2 class="nombre">Unidades</h2><p class="valor">{{ unidades }}</p>{% if sin_detalle %}<small>Sin las de mostrador: se cargan por importe.</small>{% endif %}</article>
+  <article class="tarjeta"><h2 class="nombre">Precio promedio</h2><p class="valor plata">{{ promedio }}</p><small>Por unidad.</small></article>{% endif %}
+</div>
+<section class="caja"><div class="cabeza-ventas">
+  <div><span id="ver-por">Ver por</span><nav class="elegir" aria-labelledby="ver-por">{% for t, e, si in ver_por %}<a href="{{ e }}"{% if si %} aria-current="true"{% endif %}>{{ t }}</a>{% endfor %}</nav></div>
+  <div><span id="ver-y">Cruzar con</span><nav class="elegir" aria-labelledby="ver-y">{% for t, e, si in ver_y %}<a href="{{ e }}"{% if si %} aria-current="true"{% endif %}>{{ t }}</a>{% endfor %}</nav></div>
+  {% if cruce and medidas %}<div><span id="ver-en">En</span><nav class="elegir" aria-labelledby="ver-en">{% for t, e, si in medidas %}<a href="{{ e }}"{% if si %} aria-current="true"{% endif %}>{{ t }}</a>{% endfor %}</nav></div>{% endif %}
+</div>
+{% if cruce %}<div class="recuadro" tabindex="0" aria-label="{{ por }} y {{ cruce|lower }}"><table class="cruzada">
+  <thead><tr><th>{{ por }}</th>{% for c in columnas %}<th class="num">{{ c }}</th>{% endfor %}<th class="num">Total</th></tr></thead>
+  <tbody>{% for f in tabla %}<tr><th scope="row">{% if f.enlace %}<a href="{{ f.enlace }}">{{ f.nombre }}</a>{% else %}{{ f.nombre }}{% endif %}{% if f.codigo and f.codigo != f.nombre %}<small>{{ f.codigo }}</small>{% endif %}</th>{% for c in f.celdas %}<td class="num">{{ c }}</td>{% endfor %}<td class="num"><strong>{{ f.total }}</strong></td></tr>{% endfor %}</tbody>
+  <tfoot><tr><th scope="row">Total</th>{% for c in pie %}<td class="num">{{ c }}</td>{% endfor %}<td class="num">{{ pie_total }}</td></tr></tfoot>
+</table></div>{% else %}<div class="recuadro" tabindex="0" aria-label="Ventas por {{ por|lower }}"><table class="renglones vendido" role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">{{ por }}</th><th class="num" role="columnheader">Vendido</th><th class="num" role="columnheader">Del total</th>{% if hay_unidades %}<th class="num" role="columnheader">Unidades</th>{% endif %}<th class="num" role="columnheader">{% if tango %}Facturas{% else %}Ventas{% endif %}</th>{% if hay_unidades %}<th class="num" role="columnheader">Precio promedio</th>{% endif %}</tr></thead>
+  <tbody role="rowgroup">{% for f in tabla %}<tr role="row"><th role="rowheader" scope="row">{% if f.enlace %}<a href="{{ f.enlace }}">{{ f.nombre }}</a>{% else %}{{ f.nombre }}{% endif %}{% if f.codigo and f.codigo != f.nombre %}<small>{{ f.codigo }}</small>{% endif %}<span class="cubre" aria-hidden="true"><i style="width:{{ f.ancho }}%"></i></span></th>
+    <td role="cell" class="num" data-t="Vendido"><strong>{{ f.plata }}</strong></td><td role="cell" class="num" data-t="Del total">{{ f.parte }}</td>{% if hay_unidades %}<td role="cell" class="num" data-t="Unidades">{{ f.unidades }}</td>{% endif %}<td role="cell" class="num" data-t="{% if tango %}Facturas{% else %}Ventas{% endif %}">{{ f.ventas }}</td>{% if hay_unidades %}<td role="cell" class="num" data-t="Precio promedio">{{ f.promedio }}</td>{% endif %}</tr>{% endfor %}</tbody>
+</table></div>{% endif %}
+<small>Tocá un nombre para ver cómo se reparte.{% if cruce and medida == 'plata' %} Importes sin centavos: la suma de lo que se ve puede diferir en algún peso.{% endif %}{% if varios %} Una {% if tango %}factura{% else %}venta{% endif %} con varios productos cuenta en cada uno.{% endif %}</small></section>
+{% endif %}
+{% if sin_provincia or sin_detalle or atrasadas or primera or otras or faltan or debitos or raros or viejas or sin_vendedor or sin_unidades %}<section class="caja"><h2>Para tener en cuenta</h2><ul class="supone">
+  {% for canal, dia in atrasadas %}<li>Las ventas de {{ canal }} llegan hasta el {{ dia|date:'d/m/Y' }}: puede faltar lo vendido después.</li>{% endfor %}
+  {% if faltan %}<li>Faltan las ventas de {{ faltan|join:' y ' }}: esto no es todo lo facturado.</li>{% endif %}
+  {% for e, dia in viejas %}<li>Las ventas de {{ e }} llegan hasta el {{ dia|date:'d/m/Y' }}.</li>{% endfor %}
+  {% if debitos %}<li>Hay notas de débito por <span class="plata">{{ debitos }}</span> en el período, de todos los clientes. No están sumadas: suelen ser cheques rechazados o recargos, no ventas.</li>{% endif %}
+  {% if raros %}<li>Hay comprobantes por <span class="plata">{{ raros }}</span> que no se reconocen como factura ni nota de crédito. No están sumados: hay que mirarlos.</li>{% endif %}
+  {% if sin_unidades %}<li><span class="plata">{{ sin_unidades }}</span> no dicen qué cantidad fue: no entran en Unidades ni en el precio promedio.</li>{% endif %}
+  {% if sin_vendedor %}<li><span class="plata">{{ sin_vendedor }}</span> no tienen vendedor en Tango.</li>{% endif %}
+  {% if primera %}<li>Hay ventas cargadas desde el {{ primera|date:'d/m/Y' }}: ese mes no está completo.</li>{% endif %}
+  {% if sin_provincia %}<li><span class="plata">{{ sin_provincia }}</span> no tienen provincia{% if tango %} en Tango{% else %}: Tiendanube y el mostrador no la traen, y Mercado Libre tampoco cuando la entrega se acuerda con el comprador{% endif %}.</li>{% endif %}
+  {% if sin_detalle %}<li><span class="plata">{{ sin_detalle }}</span> son de mostrador y no dicen qué producto fue.</li>{% endif %}
+  {% if otras %}<li>Hay {{ otras }} venta{{ otras|pluralize }} en otra moneda que no está{{ otras|pluralize:',n' }} en esta pantalla.</li>{% endif %}</ul></section>{% endif %}
+{% endif %}
+{% endblock %}

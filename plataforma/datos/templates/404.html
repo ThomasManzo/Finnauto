@@ -1,0 +1,5 @@
+{% extends "datos/base.html" %}
+{% block titulo %}No encontrado{% endblock %}
+{% block ingreso %}<section class="caja entrar"><h1>No encontramos esa página</h1>
+<p>Puede que el enlace sea viejo o que tu usuario no tenga acceso.</p>
+<p><a href="{% url 'portada' %}">Ir al inicio</a></p></section>{% endblock %}

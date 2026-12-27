@@ -1,0 +1,69 @@
+"""Lo que el servidor corre cada pocos minutos: bajadas, respaldo del día, avisos y señal de vida."""
+import logging
+
+from django.db import close_old_connections
+from django.utils import timezone
+
+from . import afuera, models as m, noticias
+from .avisos import avisar, dar_senal, problemas_de_bajadas, problemas_de_envios
+from .bajadas import candado_de, correr
+from .conectores import ARCHIVOS
+from .cruce import preparar
+
+registro = logging.getLogger(__name__)
+# El orden de ARCHIVOS importa: una fuente puede necesitar lo que recién bajó otra.
+ORDEN = list(ARCHIVOS)
+
+
+def correr_bajadas(escribir):
+    bien = True
+    pendientes = m.Bajada.objects.filter(activa=True, cliente__activo=True).select_related('cliente')
+    for bajada in sorted(pendientes, key=lambda b: (b.cliente.codigo, ORDEN.index(b.fuente))):
+        try:
+            ok, mensaje = correr(bajada)
+        except Exception as error:
+            # Por ejemplo, se cortó la base al anotar el resultado. Las demás fuentes tienen que seguir.
+            registro.error('La tanda no pudo completar una fuente (%s).', type(error).__name__)
+            close_old_connections()
+            ok, mensaje, bien = False, 'No se pudo completar ni anotar.', False
+        if ok is not None:
+            escribir(f'{bajada.cliente.codigo} · {bajada.fuente}: {mensaje}')
+    return bien
+
+
+def correr_tanda(escribir):
+    """Devuelve si la tanda pudo hacer su trabajo. Una fuente que falla no la frena: eso va en los avisos."""
+    with candado_de('finauto:tanda') as tomado:
+        if not tomado:
+            escribir('Ya hay otra tanda trabajando.')
+            return True
+        try:
+            bien = correr_bajadas(escribir)
+            for cliente in m.Cliente.objects.filter(activo=True):
+                try:
+                    preparar(cliente)  # Lo que falta cargar cambia con los días, aunque no entre nada nuevo.
+                except Exception as error:  # Es un aviso de Inicio: no puede frenar el respaldo ni los mails.
+                    registro.error('La tanda no pudo preparar el cruce (%s).', type(error).__name__)
+                    close_old_connections()
+            try:
+                noticias.actualizar(timezone.now())
+            except Exception as error:  # Un título de diario no puede frenar el respaldo ni los mails.
+                registro.error('La tanda no pudo guardar las noticias (%s).', type(error).__name__)
+                close_old_connections()
+            if mensaje := afuera.diario(timezone.now()):
+                escribir(mensaje)
+            problemas = problemas_de_bajadas(timezone.now()) | problemas_de_envios(timezone.now())
+            if problema := afuera.problema(timezone.now()):
+                problemas[None, 'respaldo'] = problema
+            mensaje, avisado = avisar(problemas, timezone.now())
+            escribir(mensaje)
+            bien = bien and avisado
+        except Exception as error:
+            registro.error('La tanda se cortó (%s).', type(error).__name__)
+            escribir('La tanda se cortó antes de terminar.')
+            bien = False
+        # Una fuente en falla ya se avisó por mail. Si además marcara falla acá, el servicio de afuera quedaría
+        # en rojo y no se enteraría si después se cae el servidor.
+        mensaje, senal = dar_senal(bien)
+        escribir(mensaje)
+        return bien and senal

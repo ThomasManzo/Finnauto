@@ -243,6 +243,7 @@ class BajadasPrueba(TestCase):
         self.assertEqual(m.Cotizacion.objects.get().venta, 12)
 
     def test_acciones_y_fuente_aislada(self):
+        antes = m.RegistroAcceso.objects.count()
         call_command('bajada', cliente='ejemplo', fuente='dolar_tipos', activar=True, stdout=io.StringIO())
         otra = m.Bajada.objects.get(fuente='dolar_tipos')
         self.assertTrue(otra.activa)
@@ -251,7 +252,7 @@ class BajadasPrueba(TestCase):
         call_command('bajada', cliente='ejemplo', fuente='dolar_tipos', reintentar=True, stdout=io.StringIO())
         otra.refresh_from_db()
         self.assertIsNone(otra.proximo_intento)
-        self.assertEqual(m.RegistroAcceso.objects.count(), 2)
+        self.assertEqual(m.RegistroAcceso.objects.count(), antes + 2)
         self.bajada.refresh_from_db()
         self.assertIsNone(self.bajada.ultimo_intento)
 
