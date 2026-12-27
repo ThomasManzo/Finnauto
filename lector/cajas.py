@@ -23,6 +23,12 @@ LO QUE NO PUEDE PASAR: CONTAR DOS VECES
     cobro ya se contó cuando la plata entró a la caja. Por eso en la caja va como Cobranza Facturas
     EN NEGATIVO: los dos se cancelan y el cobro queda una sola vez. Los saldos no cambian por esto.
 
+LO QUE TANGO YA NO ENTREGA (tarea 175)
+    Tango entrega solo los últimos 180 días. La planilla reemplaza TODAS las filas de caja con las de
+    este lector, así que cada día se perdía el más viejo y el Cash histórico se iba vaciando desde
+    atrás. Por eso lo anterior al primer día del archivo nuevo se completa con los archivos ya
+    guardados en la misma carpeta, hasta la fecha de perfil → cajas.desde (sin esa fecha, no se completa).
+
 CATEGORÍAS (mirando hacia dónde va la plata: las cuentas del lado contrario a la caja;
             las retenciones y lo que se descuenta en el mismo pago no deciden nada)
     pagos entre las dos empresas (NAVAR S.A.)      → Transferencia Interna
@@ -59,7 +65,9 @@ USO
 
 import os
 import sys
+import re
 import json
+import zipfile
 import argparse
 import datetime
 import unicodedata
@@ -185,6 +193,58 @@ def leer_detalle(ruta):
         return salida
     finally:
         wb.close()
+
+
+DIAS_TANGO = 180        # lo que abarca cada archivo de Tango
+MARGEN_VIEJO = 60       # un archivo viejo vale para días con al menos esta antigüedad: ya estaban todos cargados
+
+
+def _guardados(ruta):
+    """Los otros archivos de la misma carpeta y el mismo nombre: [(fecha del nombre, ruta)]."""
+    patron = re.compile(r"^(.*?)(\d{4}-\d{2}-\d{2})\.xlsx$", re.I)
+    m = patron.match(os.path.basename(ruta))
+    if not m:
+        return []
+    carpeta, salida = os.path.dirname(os.path.abspath(ruta)), []
+    for nombre in os.listdir(carpeta):
+        n = patron.match(nombre)
+        if n and n.group(1).lower() == m.group(1).lower() and n.group(2) < m.group(2):
+            salida.append((datetime.date.fromisoformat(n.group(2)), os.path.join(carpeta, nombre)))
+    return sorted(salida)
+
+
+def completar(ruta, renglones, desde):
+    """Lo anterior al primer día de `renglones`, sacado de los archivos guardados.
+
+    Devuelve [(ruta, renglones)], de más nuevo a más viejo, sin pisar ningún día ni comprobante que ya
+    esté. Un archivo que no se puede leer se saltea: se prueba con otro.
+    """
+    clave = lambda r: (r["tipo"], r["interno"] or r["comprobante"])
+    fechas = [r["fecha"] for r in renglones if r["fecha"]]
+    if not fechas:
+        return []
+    corte, vistos, salida = min(fechas), {clave(r) for r in renglones}, []
+    libres = _guardados(ruta)
+    while corte > desde:
+        sirven = [x for x in libres if (x[0] - corte).days >= MARGEN_VIEJO]
+        if not sirven:
+            break
+        # El más nuevo que ya llega hasta `desde`; si ninguno llega, el más viejo.
+        llegan = [x for x in sirven if (x[0] - desde).days <= DIAS_TANGO - 1]
+        elegido = llegan[-1] if llegan else sirven[0]
+        libres.remove(elegido)
+        try:
+            leidos = leer_detalle(elegido[1])
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+            continue
+        nuevos = [r for r in leidos if r["fecha"] and desde <= r["fecha"] < corte and clave(r) not in vistos]
+        if nuevos:
+            vistos |= {clave(r) for r in nuevos}
+            salida.append((elegido[1], nuevos))
+            corte = min(r["fecha"] for r in nuevos)
+        if llegan:
+            break                       # abarca hasta `desde`: si no trae nada más viejo, es que no hubo
+    return salida
 
 
 def _es_banco(r):
@@ -415,15 +475,22 @@ def main(argv=None):
     # La lista de vendedores está en Drive, dos carpetas arriba del detalle (lector/comisiones.py).
     cfg["vendedores"] = comisiones.cargar_vendedores(os.path.dirname(os.path.dirname(os.path.abspath(a.a))))
     filas = []
+    usados = []
     for empresa, ruta in (("A", a.a), ("AA", a.aa)):
-        filas += movimientos(leer_detalle(ruta), empresa, cfg, os.path.basename(ruta))
+        renglones = leer_detalle(ruta)
+        partes = [(ruta, renglones)]
+        if cfg.get("desde"):
+            partes += completar(ruta, renglones, datetime.date.fromisoformat(cfg["desde"]))
+        for origen, suyos in partes:
+            filas += movimientos(suyos, empresa, cfg, os.path.basename(origen))
+            usados.append(os.path.basename(origen))
     filas.sort(key=lambda x: (x["Fecha"], x["Empresa"], x["Referencia"]))
     for i, x in enumerate(filas, 1):
         x["ID"] = i
     carpeta = a.salidas or os.path.dirname(os.path.abspath(a.a))
     os.makedirs(carpeta, exist_ok=True)
     ruta = escribir_para_pegar(filas, carpeta, hoy)
-    md = resumen(filas, hoy, [os.path.basename(a.a), os.path.basename(a.aa)])
+    md = resumen(filas, hoy, usados)
     with open(os.path.join(carpeta, "resumen_cajas_%s.md" % hoy.isoformat()), "w", encoding="utf-8") as f:
         f.write(md + "\n")
     print(md)

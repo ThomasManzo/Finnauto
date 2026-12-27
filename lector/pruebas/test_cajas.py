@@ -219,5 +219,53 @@ class CajasTest(unittest.TestCase):
         self.assertNotIn("tesoreria_aa", f)
 
 
+class CompletarTest(unittest.TestCase):
+    """Lo que Tango ya no entrega sale de los archivos guardados (datos inventados)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def guardar(self, dia, movs):
+        ruta = os.path.join(self.dir, "A detalle %s.xlsx" % dia)
+        filas = []
+        for interno, fecha, importe in movs:
+            filas += [renglon(interno, "OPF", "GASTOS VARIOS", debe=importe, fecha=fecha),
+                      renglon(interno, "OPF", "CAJA CHICA", haber=importe, fecha=fecha)]
+        escribir(ruta, filas)
+        return ruta
+
+    def completar(self, ruta, desde="2026-01-05"):
+        partes = cajas.completar(ruta, cajas.leer_detalle(ruta), datetime.date.fromisoformat(desde))
+        return [(os.path.basename(r)[10:20], sorted({x["interno"] for x in f})) for r, f in partes]
+
+    def test_completa_sin_repetir_dias_ni_comprobantes(self):
+        self.guardar("2026-05-01", [(1, "2026-01-02", 10), (2, "2026-01-05", 20), (3, "2026-02-10", 30), (4, "2026-04-20", 40)])
+        self.guardar("2026-06-20", [(2, "2026-01-05", 20), (3, "2026-02-10", 30), (4, "2026-04-20", 41), (5, "2026-06-01", 50)])
+        # el 3 cambió de fecha en Tango y viene en el archivo nuevo: no se cuenta dos veces
+        nuevo = self.guardar("2026-10-10", [(4, "2026-04-20", 42), (3, "2026-05-02", 30), (6, "2026-09-01", 60)])
+        self.assertEqual([("2026-06-20", ["2"])], self.completar(nuevo))
+
+    def test_encadena_archivos_cuando_uno_solo_no_llega(self):
+        self.guardar("2026-04-20", [(1, "2026-01-05", 10), (2, "2026-03-01", 20)])
+        self.guardar("2026-09-10", [(3, "2026-03-20", 30), (4, "2026-06-20", 40)])
+        nuevo = self.guardar("2026-12-28", [(5, "2026-07-02", 50)])
+        # el de abril está a menos de 60 días del 20/03: podía estar incompleto y no se usa
+        self.assertEqual([("2026-09-10", ["3", "4"])], self.completar(nuevo))
+        self.guardar("2026-06-10", [(1, "2026-01-05", 10), (2, "2026-03-01", 20), (3, "2026-03-20", 30)])
+        self.assertEqual([("2026-06-10", ["1", "2", "3"])], self.completar(nuevo)[-1:])
+
+    def test_archivo_roto_se_saltea_y_uno_muy_reciente_no_alcanza(self):
+        with open(os.path.join(self.dir, "A detalle 2026-06-25.xlsx"), "w") as f:
+            f.write("no es un excel")
+        self.guardar("2026-06-20", [(1, "2026-01-05", 10)])
+        nuevo = self.guardar("2026-10-10", [(2, "2026-04-13", 20)])
+        self.assertEqual([("2026-06-20", ["1"])], self.completar(nuevo))
+        self.assertEqual([], self.completar(nuevo, desde="2026-04-13"))
+
+
 if __name__ == "__main__":
     unittest.main()
