@@ -13,7 +13,7 @@ con Thomas. La hizo Claude (Codex sin cupo hasta el 26/12), arriba de la rama de
   `Tablero/fuente/proyecciones`. La comparación en Hallazgos se ve solo en la versión de prueba hasta el sí de Thomas: compara lo que decía para el cierre de ayer (1, 7, 14 y 30 días antes) con la
   caja con la que arranca hoy. Si no hay foto para un plazo, no se muestra.
 
-## Solo en el tablero de prueba, hasta que Thomas lo vea
+## Módulos (cobranza y cierre del mes, prendidos el 27/12; el resto, en prueba)
 - **A cobrar**: columna y filtro por vendedor, y "En cuántos días se cobra" (`lector/plazos_cobranza.py`): pactado, hasta
   el recibo y hasta que entra la plata, por quincena. El mail de cada 15 días sale de lo mismo.
 - **Cierre de caja** (`lector/cierre_caja.py`): lo único con solapa propia. Lo informado contra Tango, sobrante y semáforo.
@@ -30,7 +30,7 @@ con Thomas. La hizo Claude (Codex sin cupo hasta el 26/12), arriba de la rama de
 - El vendedor sale de dos exports hechos a mano: los clientes nuevos quedan "Sin vendedor asignado".
 - El saldo de caja se encadena foto a foto, porque la bajada trae 180 días y la gente carga con fecha vieja.
 - `armar_tablero.py` arma solo los módulos que figuran en `perfil.json`, en `tablero.modulos` (27/12): `comparacion`, `cobranza`, `cierre`,
-  `caja`. Hoy está vacío: el tablero sale igual que siempre. Se prende con el sí de Thomas. `cierre` y `caja` leen además
+  `caja`. Prendidos con el sí de Thomas del 27/12: `cobranza` y `cierre`. `cierre` y `caja` leen además
   `Tablero/fuente/cierres/<mes>/numeros.json` y `Tablero/fuente/cierre_caja/`, que hay que copiar a Drive antes de prenderlos.
 - En el celular el tablero se corría de ancho (también el de siempre): corregido en el CSS.
 
