@@ -21,6 +21,7 @@
  *     a DESTINATARIOS_FALLA. Sin seguimiento de la tarde. Lo que falta hace 3 días hábiles se avisa una
  *     vez y después solo los lunes (si el lunes es feriado, el primer día hábil de la semana).
  *   Lunes: un cuadro de cuatro filas con barras y hasta tres nombres. Las altas y bajas van en un PDF.
+ *     Si los datos de Tango no son de ese día, arriba dice de qué fecha son.
  *   Miércoles: qué cargar, un semáforo por banco y la comparación con la semana anterior. La lista de
  *     movimientos va en el Excel.
  *
@@ -54,7 +55,7 @@ function probarMailsNuevos() {
   var mails = [_armarDiarioNuevo_(ahora, estado, _propiedadNueva_("AVISO_RESPONSABLE"), [])];
   var ss = SpreadsheetApp.getActiveSpreadsheet(), dia = _diaSemanal_(ahora);
   var actual = _calcularFotoSemanal_(_leerListasSemanal_(ss), dia), anterior = _fotoAnteriorSemanal_(ss, dia);
-  var lunes = _armarLunesNuevo_(dia, actual, anterior);
+  var lunes = _armarLunesNuevo_(dia, actual, anterior, _avisoTangoLunes_(ss, dia));
   lunes.adjuntos = _adjuntosLunes_(ss, dia, actual, anterior);
   mails.push(lunes);
   var cruce = _leerCruceSemanal_(null);
@@ -361,7 +362,52 @@ function _mandarTecnico_(ahora, estado, alertas, props) {
 
 var NUEVO_NOMBRE_BLOQUE = {Cliente: "Clientes ", Proveedor: "Proveedores "};
 
-function _armarLunesNuevo_(dia, actual, anterior) {
+// De qué día son los datos de Tango de cada fila del cuadro: {"Clientes A": "2026-10-02", ...}.
+// Se parte del último archivo de Tango que la Sheet cargó bien (solapa Registro): uno que ya llegó a Drive pero
+// todavía no se importó no cuenta. Ese archivo lleva la fecha del día en que se armó aunque ese día haya bajado
+// solo una parte, así que además se busca, para cada fila, el listado más nuevo hasta esa fecha.
+function _fechasTangoLunes_(ss) {
+  var h = ss.getSheetByName("Registro"), cuando = null, cargado = "";
+  if (!h) throw new Error("falta la solapa Registro");
+  h.getDataRange().getValues().forEach(function (r) {
+    var m = String(r[2]).match(/^para_pegar_en_la_sheet_(\d{4}-\d{2}-\d{2})\.xlsx$/);
+    if (m && r[0] instanceof Date && r[1] === "tango" && r[3] === "ok" && (!cuando || r[0] > cuando)) { cuando = r[0]; cargado = m[1]; }
+  });
+  if (!cargado) throw new Error("Registro no tiene ninguna carga de Tango");
+  var raices = DriveApp.getFoldersByName(CARPETA_RAIZ), fechas = {};
+  if (!raices.hasNext()) throw new Error("no encontré " + CARPETA_RAIZ);
+  var raiz = raices.next();
+  SEMANAL_BLOQUES.forEach(function (b) {
+    var nombre = b.tipo === "Cliente" ? "Cuentas a cobrar" : "Cuentas a pagar", carpetas = raiz.getFoldersByName(nombre);
+    if (!carpetas.hasNext()) throw new Error("falta la carpeta " + nombre);
+    var carpeta = carpetas.next(), dia = cargado, listado = b.empresa + (b.tipo === "Cliente" ? " cobranzas " : " pagos ");
+    for (var i = 0; i < 60 && !carpeta.getFilesByName(listado + dia + ".xlsx").hasNext(); i++) dia = _sumarDias_(dia, -1);
+    if (i === 60) throw new Error("no encontré ningún listado «" + listado.trim() + "» de los últimos 60 días");
+    fechas[NUEVO_NOMBRE_BLOQUE[b.tipo] + b.empresa] = dia;
+  });
+  return fechas;
+}
+
+// La línea del mail. Vacía si todo es de hoy.
+function _textoTangoLunes_(dia, fechas) {
+  var filas = Object.keys(fechas), viejas = filas.filter(function (f) { return fechas[f] < dia; });
+  if (!viejas.length) return "";
+  var iguales = viejas.length === filas.length && viejas.every(function (f) { return fechas[f] === fechas[viejas[0]]; });
+  return (iguales ? "Los datos de Tango son del " + _ddmmSemanal_(fechas[viejas[0]]) + ", los últimos que se pudieron bajar." :
+    "Hay datos de Tango que no son de hoy: " + _listar_(viejas.map(function (f) { return f + " (del " + _ddmmSemanal_(fechas[f]) + ")"; })) + ".") +
+    " Lo que se cobró, pagó o facturó después todavía no figura.";
+}
+
+// Si no se puede saber la fecha, el mail sale igual, lo dice y queda anotado en Registro.
+function _avisoTangoLunes_(ss, dia) {
+  try { return _textoTangoLunes_(dia, _fechasTangoLunes_(ss)); }
+  catch (e) {
+    _registrar_("resumen_semanal", "", "ERROR", "sin la fecha de Tango: " + _textoSemanal_(e && e.message || e, 200));
+    return "No se pudo confirmar de qué día son los datos de Tango.";
+  }
+}
+
+function _armarLunesNuevo_(dia, actual, anterior, avisoTango) {
   var filas = SEMANAL_BLOQUES.map(function (b) {
     var ahora = _delBloqueSemanal_(actual, b), antes = anterior ? _delBloqueSemanal_(anterior, b) : [];
     var x = {nombre: NUEVO_NOMBRE_BLOQUE[b.tipo] + b.empresa, tipo: b.tipo, total: _sumaSemanal_(ahora, "saldo"),
@@ -395,11 +441,12 @@ function _armarLunesNuevo_(dia, actual, anterior) {
         (f.cambio === null ? "—" : Math.abs(f.cambio) < NUEVO_MINIMO_SUBA ? "igual" : _difSemanal_(f.cambio)) + "</td></tr>" +
         '<tr><td colspan="4" style="padding-bottom:8px">' + _barra_([[f.vencido / maximo, NUEVO_COLOR.rojo], [(f.total - f.vencido) / maximo, NUEVO_COLOR.barra]]) + "</td></tr>";
     }).join("") + "</table>" + _nota_("Barra: el total; en rojo, lo vencido. " + comparado);
-  var html = _hoja_("Principales clientes y proveedores · " + _ddmmSemanal_(dia), hacer, cuadro +
+  var html = _hoja_("Principales clientes y proveedores · " + _ddmmSemanal_(dia), hacer,
+    (avisoTango ? '<div style="font-size:14px;line-height:1.5;margin-bottom:14px;color:' + NUEVO_COLOR.rojo + '">' + _html_(avisoTango) + "</div>" : "") + cuadro +
     (mirar.length ? _subtituloMail_("Para mirar") + mirar.map(function (m) {
       return '<div style="padding:6px 0"><b>' + _html_(m.nombre) + "</b> · " + _html_(m.bloque) + "<br>" + _html_(m.motivo) + "</div>"; }).join("") : "") +
     _nota_("Datos según Tango. En los PDF adjuntos: los 20 de cada grupo, y las altas, bajas y cambios de la semana."));
-  var texto = [hacer, ""].concat(filas.map(function (f) {
+  var texto = [hacer, ""].concat(avisoTango ? [avisoTango, ""] : [], filas.map(function (f) {
     return f.nombre + ": total " + _plataSemanal_(f.total) + ", vencido " + _plataSemanal_(f.vencido) + (f.cambio === null ? "" : " (" + _difSemanal_(f.cambio) + ")");
   }), ["", comparado, ""], mirar.map(function (m) { return "- " + m.nombre + " (" + m.bloque + "): " + m.motivo; })).join("\n");
   return {asunto: asunto, html: html, texto: texto, filas: filas, mirar: mirar};

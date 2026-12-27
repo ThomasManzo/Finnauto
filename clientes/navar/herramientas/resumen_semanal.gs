@@ -71,7 +71,7 @@ function _mandarResumenSemanal_(ss, ahora) {
     var anterior = _fotoAnteriorSemanal_(ss, dia);
     var r, pdf = null, notaPdf = "";
     if (typeof _usaMailNuevo_ === "function" && _usaMailNuevo_("lunes")) {          // avisos_nuevos.gs (tarea 160)
-      r = _armarLunesNuevo_(dia, actual, anterior);
+      r = _armarLunesNuevo_(dia, actual, anterior, _avisoTangoLunes_(ss, dia));
       var adjuntos = _adjuntosLunes_(ss, dia, actual, anterior);
       pdf = adjuntos.length === 2;
       _mandarHtml_(DESTINATARIOS, r.asunto, r, adjuntos);

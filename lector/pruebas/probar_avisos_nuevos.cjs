@@ -200,13 +200,43 @@ const estadoDe = (e, clave) => e.fuentes.find(x => x.clave === clave);
   assert.match(primera.asunto, /vencido: clientes \$4,5 M, proveedores \$1,2 M/);
 }
 
+// ---- lunes: de qué día son los datos de Tango
+{
+  const m = mundo(), {ctx} = m, dia = '2026-10-05';
+  const parejas = d => ({'Clientes A': d, 'Clientes AA': d, 'Proveedores A': d, 'Proveedores AA': d});
+  assert.equal(ctx._textoTangoLunes_(dia, parejas(dia)), '', 'al día no se dice nada');
+  assert.match(ctx._textoTangoLunes_(dia, parejas('2026-10-02')), /^Los datos de Tango son del 02\/10, los últimos/);
+  assert.match(ctx._textoTangoLunes_(dia, Object.assign(parejas(dia), {'Proveedores AA': '2026-10-01'})), /no son de hoy: Proveedores AA \(del 01\/10\)\. Lo que/);
+
+  // Registro: vale la última carga que salió bien. Drive: el listado más nuevo hasta esa fecha.
+  const uno = x => { let queda = x ? [x] : []; return {hasNext: () => queda.length > 0, next: () => queda.shift()}; };
+  const armar = (registro, archivos) => {
+    ctx.DriveApp = {getFoldersByName: () => uno({getFoldersByName: () => uno({getFilesByName: n => uno(archivos.includes(n) && n)})})};
+    return {getSheetByName: () => ({getDataRange: () => ({getValues: () => [['Cuándo', 'Qué', 'Archivo', 'Estado', 'Detalle']].concat(registro)})})};
+  };
+  const carga = (d, estado = 'ok') => [f(d), 'tango', `para_pegar_en_la_sheet_${d}.xlsx`, estado, ''];
+  const listados = d => ['A cobranzas', 'AA cobranzas', 'A pagos', 'AA pagos'].map(n => `${n} ${d}.xlsx`);
+  // El de hoy está en Drive, pero la Sheet no lo pudo cargar: los números siguen siendo del 02/10.
+  let ss = armar([carga(dia, 'ERROR'), carga('2026-10-02'), carga('2026-10-01')], [...listados(dia), ...listados('2026-10-02')]);
+  eq(ctx._fechasTangoLunes_(ss), parejas('2026-10-02'));
+  // Hoy se cargó, pero un listado no bajó y quedó el anterior.
+  ss = armar([carga(dia)], [...listados(dia).slice(0, 3), ...listados('2026-10-01')]);
+  eq(ctx._fechasTangoLunes_(ss), Object.assign(parejas(dia), {'Proveedores AA': '2026-10-01'}));
+  // Sin datos para saberlo: no se inventa una fecha y queda anotado.
+  assert.equal(ctx._avisoTangoLunes_(armar([], []), dia), 'No se pudo confirmar de qué día son los datos de Tango.');
+  assert.match(m.registro[0][3], /sin la fecha de Tango/);
+  const foto = {dia, filas: []}, con = ctx._armarLunesNuevo_(dia, foto, null, 'Los datos de Tango son del 02/10'), sin = ctx._armarLunesNuevo_(dia, foto, null, '');
+  assert.ok(con.html.includes('son del 02/10') && con.texto.includes('son del 02/10'));
+  assert.doesNotMatch(sin.html + sin.texto, /son del|undefined/);
+}
+
 // ---- lunes: los dos PDF, también en la prueba, y si uno falla el mail sale con el otro
 {
   const m = mundo({DESTINATARIOS_FALLA: 'finauto@prueba', DESTINATARIOS: 'cliente@prueba'}), {ctx} = m;
   const foto = {dia: '2026-10-05', filas: []};
   Object.assign(ctx, {SpreadsheetApp: {getActiveSpreadsheet: () => ({})}, _leerDatosAviso_: () => datos('2026-10-07'), _leerListasSemanal_: () => ({}),
     _calcularFotoSemanal_: () => foto, _fotoAnteriorSemanal_: () => null, _leerCruceSemanal_: () => null,
-    _pdfPrincipalesSemanal_: () => 'los 20', _pdfCambiosLunes_: () => 'cambios'});
+    _avisoTangoLunes_: () => '', _pdfPrincipalesSemanal_: () => 'los 20', _pdfCambiosLunes_: () => 'cambios'});
   ctx.probarMailsNuevos();
   assert.ok(m.mails.every(x => x.para === 'finauto@prueba' && x.asunto.startsWith('[PRUEBA]')));
   eq(m.mails.map(x => x.op.attachments || []), [[], ['los 20', 'cambios']]);
