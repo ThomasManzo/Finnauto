@@ -12,6 +12,7 @@ from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import BoundedSemaphore
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -25,6 +26,7 @@ MEGAS, SEGUNDOS = 10, 60
 TIPOS = ((b'%PDF-', '.pdf', 'application/pdf'), (b'PK\x03\x04', '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), (b'\xd0\xcf\x11\xe0', '.xls', 'application/vnd.ms-excel'))
 CERCA = timedelta(days=3)  # Un pase entre cuentas propias puede entrar unos días después.
 CENTAVOS = Decimal('0.02')
+TURNO = BoundedSemaphore(2)  # Cuántos archivos se leen a la vez.
 
 
 # --- Sumarlos a las listas --------------------------------------------------------------------
@@ -86,28 +88,32 @@ def sumar_movimientos(filas, cargados):
 
 
 def sumar_saldos(cliente, filas, cargados):
-    escrita, por_dia = {}, {}
+    escrita, por_dia, vio = {}, {}, {}
     for d in filas:
         cuenta = clave_cuenta(f"{d['banco']} {d['cuenta']}")
         escrita[cuenta] = d
         por_dia[cuenta, d['fecha']] = d
-    cuantos = None
+    en_lista = None
     for x in cargados:
         cuenta, propios = clave_cuenta(f'{x.banco} {x.cuenta}'), Counter(d['fecha'] for d in x.movimientos)
         como = escrita.setdefault(cuenta, dict(banco=x.banco, cuenta=x.cuenta, empresa=None))
         for dia, saldo in x.saldos.items():
             esta = por_dia.get((cuenta, dia))
-            if esta is not None and Decimal(esta['saldo']) != Decimal(saldo):
-                if cuantos is None:
-                    lista = de_lista(cliente, MOVIMIENTOS, fecha__gte=min(e.desde for e in cargados), fecha__lte=max(e.hasta for e in cargados))
-                    cuantos = Counter((clave_cuenta(d['cuenta']), d['fecha']) for d in lista)
-                # Uno de los dos es de antes de que terminara el día: vale el que vio más movimientos.
-                if propios[dia] <= cuantos[cuenta, dia]:
+            if esta is not None:
+                if Decimal(esta['saldo']) == Decimal(saldo):
+                    if (cuenta, dia) in vio:
+                        vio[cuenta, dia] = max(vio[cuenta, dia], propios[dia])
                     continue
-            if esta is None or Decimal(esta['saldo']) != Decimal(saldo):
-                por_dia[cuenta, dia] = dict(fecha=dia, banco=como['banco'], cuenta=como['cuenta'], empresa=como.get('empresa'), saldo=saldo, notas='Extracto cargado')
-            if cuantos is not None:
-                cuantos[cuenta, dia] = max(cuantos[cuenta, dia], propios[dia])
+                if (cuenta, dia) not in vio:
+                    if en_lista is None:
+                        lista = de_lista(cliente, MOVIMIENTOS, fecha__gte=min(e.desde for e in cargados), fecha__lte=max(e.hasta for e in cargados))
+                        en_lista = Counter((clave_cuenta(d['cuenta']), d['fecha']) for d in lista)
+                    vio[cuenta, dia] = en_lista[cuenta, dia]
+                # Uno de los dos es de antes de que terminara el día: vale el que vio más movimientos.
+                if propios[dia] <= vio[cuenta, dia]:
+                    continue
+            vio[cuenta, dia] = propios[dia]
+            por_dia[cuenta, dia] = dict(fecha=dia, banco=como['banco'], cuenta=como['cuenta'], empresa=como.get('empresa'), saldo=saldo, notas='Extracto cargado')
     return list(por_dia.values())
 
 
@@ -131,7 +137,9 @@ def marcar_pases(filas, nuevas):
     numeros = {d['cuenta']: clave_cuenta(d['cuenta'])[1] for d in (*filas, *nuevas)}
     for d, f in zip(nuevas, fichas[-len(nuevas):]):  # Lo nuevo quedó al final; lo que ya vino clasificado no se toca.
         cifras = re.sub(r'\D', '', d.get('concepto') or '')
-        if f['Categoria'] in pases().CORREGIBLES and any(len(n) >= 7 and n in cifras for cuenta, n in numeros.items() if cuenta != d['cuenta']):
+        nombradas = {cuenta for cuenta, n in numeros.items() if len(n) >= 7 and n in cifras and cuenta != d['cuenta']}
+        # El número solo no alcanza (podría ser el de una factura): del otro lado tiene que estar el mismo importe.
+        if f['Categoria'] in pases().CORREGIBLES and any(o['cuenta'] in nombradas and Decimal(o['importe']) == -Decimal(d['importe']) for o in cerca):
             f.update({'Categoria': pases().INTERNA, 'Medio de Pago': 'Transferencia', 'Observaciones': ' · '.join(p for p in ('INTERNO (no es ingreso ni gasto)', f['Observaciones']) if p)})
     pases().marcar(fichas)
     for d, f in zip(cerca, fichas):
@@ -159,8 +167,9 @@ def leer(contenido, nombre, cuit=None):
         (trabajo / f'archivo{extension}').write_bytes(contenido)
         (trabajo / 'pedido.json').write_text(json.dumps(dict(numero=numero and numero[0], cuit=cuit)))
         try:
-            subprocess.run([sys.executable, '-W', 'ignore', str(Path(__file__).parent / 'conectores' / 'extracto.py'), str(trabajo)], env={k: v for k, v in os.environ.items() if k in ENTORNO},
-                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=SEGUNDOS, check=True)
+            with TURNO:
+                subprocess.run([sys.executable, '-W', 'ignore', str(Path(__file__).parent / 'conectores' / 'extracto.py'), str(trabajo)], env={k: v for k, v in os.environ.items() if k in ENTORNO},
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=SEGUNDOS, check=True)
             leido = json.loads((trabajo / 'resultado.json').read_text())
         except (subprocess.SubprocessError, OSError, ValueError):
             raise ValidationError('No se pudo leer el archivo. Bajalo de nuevo del banco y probá otra vez.') from None
@@ -186,20 +195,37 @@ def saldos_de(cliente, banco, cuenta):
     return {date.fromisoformat(d['fecha']): Decimal(d['saldo']) for d in sumar(cliente, SALDOS, de_lista(cliente, SALDOS)) if clave_cuenta(f"{d['banco']} {d['cuenta']}") == clave}
 
 
-def coincide(extracto, saldos):
-    """¿Los saldos de los días que comparten son los mismos? None si no hay con qué comparar. El último día puede estar a medias."""
-    comunes = [saldos[d] == Decimal(v) for d, v in ((date.fromisoformat(d), v) for d, v in extracto.saldos.items()) if d in saldos and d < extracto.hasta]
-    return any(comunes) if comunes else None
+def movimientos_de(cliente, extracto, cuenta):
+    """Los que ya hay de esa cuenta entre las fechas del extracto."""
+    clave = clave_cuenta(f'{extracto.banco} {cuenta}')
+    lista = de_lista(cliente, MOVIMIENTOS, fecha__gte=extracto.desde, fecha__lte=extracto.hasta)
+    otros = [x for x in vigentes(cliente).defer('contenido') if x.pk != extracto.pk]
+    return [d for d in sumar_movimientos(list(lista), otros) if clave_cuenta(d['cuenta']) == clave]
+
+
+def coincide(extracto, saldos, estan):
+    """¿Es la misma cuenta? Mira los días que comparten: cada uno tiene que terminar o empezar con el mismo saldo. None si no comparten ninguno.
+
+    Empezar igual y terminar distinto es el mismo día visto a dos horas. Alcanza con la mayoría, porque el banco a veces corre un movimiento de día;
+    cuando corre varios, lo que muestra que es la misma son los movimientos."""
+    dias = [(dia, Decimal(v)) for dia, v in extracto.saldos.items() if date.fromisoformat(dia) in saldos]
+    if not dias:
+        return None
+    suma = lambda filas, dia: sum((Decimal(d['importe']) for d in filas if d['fecha'] == dia), Decimal(0))
+    iguales = 0
+    for dia, saldo in dias:
+        otro = saldos[date.fromisoformat(dia)]
+        iguales += otro == saldo or abs(otro - suma(estan, dia) - (saldo - suma(extracto.movimientos, dia))) <= CENTAVOS
+    compartidos = {dia for dia, _ in dias}
+    propios, otros = (Counter((d['fecha'], Decimal(d['importe'])) for d in filas if d['fecha'] in compartidos) for filas in (extracto.movimientos, estan))
+    repetidos = (propios & otros).total()
+    return iguales * 2 > len(dias) or repetidos >= 3 and repetidos * 2 > propios.total()
 
 
 def comparar(cliente, extracto, cuenta):
     """Qué agrega este extracto a lo que ya está."""
-    clave, estan = clave_cuenta(f'{extracto.banco} {cuenta}'), Counter()
-    lista = de_lista(cliente, MOVIMIENTOS, fecha__gte=extracto.desde, fecha__lte=extracto.hasta)
-    otros = [x for x in vigentes(cliente).defer('contenido') if x.pk != extracto.pk]
-    for d in sumar_movimientos(list(lista), otros):
-        estan[clave_mov(clave_cuenta(d['cuenta']), d)] += 1
-    nuevos, propios = [], Counter()
+    clave, lista = clave_cuenta(f'{extracto.banco} {cuenta}'), movimientos_de(cliente, extracto, cuenta)
+    estan, nuevos, propios = Counter(clave_mov(clave, d) for d in lista), [], Counter()
     for d in extracto.movimientos:
         k = clave_mov(clave, d)
         propios[k] += 1
@@ -212,7 +238,7 @@ def comparar(cliente, extracto, cuenta):
         empieza = Decimal(extracto.saldos[primero]) - sum(Decimal(d['importe']) for d in extracto.movimientos if d['fecha'] == primero)
         if abs(empieza - saldos[antes]) > CENTAVOS:
             hueco = dict(desde=antes, hasta=extracto.desde, importe=empieza - saldos[antes])
-    return dict(nuevos=nuevos, estaban=len(extracto.movimientos) - len(nuevos), hueco=hueco, ajena=coincide(extracto, saldos) is False,
+    return dict(nuevos=nuevos, estaban=len(extracto.movimientos) - len(nuevos), hueco=hueco, ajena=bool(nuevos) and coincide(extracto, saldos, lista) is False,
                 dias_nuevos=[d for d in extracto.saldos if date.fromisoformat(d) not in saldos])
 
 
@@ -226,6 +252,10 @@ class Cargador:
 
     def _trabar(self):
         m.Cliente.objects.select_for_update().get(pk=self.cliente.pk)
+
+    def _sin_conectar(self, banco):
+        if m.Cuenta.objects.filter(cliente=self.cliente, entidad__iexact=nombre_banco(banco)).exists():
+            raise ValidationError(f'{nombre_banco(banco)} ya está conectado: no hace falta cargarlo.')
 
     def subir(self, archivo):
         """Lo deja leído, sin sumarlo a nada. Si ya estaba cargado, devuelve ese."""
@@ -244,8 +274,7 @@ class Cargador:
         desde, hasta = date.fromisoformat(dias[0]), date.fromisoformat(dias[-1])
         if hasta > timezone.localdate():
             raise ValidationError('El extracto tiene movimientos con fecha futura.')
-        if m.Cuenta.objects.filter(cliente=self.cliente, entidad__iexact=nombre_banco(leido['banco'])).exists():
-            raise ValidationError(f"{nombre_banco(leido['banco'])} ya está conectado: no hace falta cargarlo.")
+        self._sin_conectar(leido['banco'])
         nuevo = m.Extracto(cliente=self.cliente, creado_por=self.acceso.usuario, nombre=limpiar_nombre(archivo.name, 'extracto'), sha256=huella, contenido=contenido, banco=leido['banco'], cuenta='', desde=desde, hasta=hasta,
                            saldo=Decimal(leido['saldos'][dias[-1]]), movimientos=leido['movimientos'], saldos=leido['saldos'], con_numero=bool(leido['cuenta']))
         conocidas = cuentas_de(self.cliente, leido['banco'])
@@ -253,7 +282,7 @@ class Cargador:
             nuevo.cuenta = conocidas.get(clave_cuenta(leido['cuenta']), leido['cuenta'])
         else:
             # No dice de qué cuenta es. Si los saldos son los de una sola, es esa.
-            iguales = [c for c in conocidas.values() if coincide(nuevo, saldos_de(self.cliente, nuevo.banco, c))]
+            iguales = [c for c in conocidas.values() if coincide(nuevo, saldos_de(self.cliente, nuevo.banco, c), movimientos_de(self.cliente, nuevo, c))]
             nuevo.cuenta, nuevo.con_numero = (iguales[0], True) if len(iguales) == 1 else ('', False)
         with transaction.atomic():
             self._trabar()
@@ -279,6 +308,7 @@ class Cargador:
             raise ValidationError('Ese extracto ya no está. Subilo de nuevo.')
         if extracto.cargado_en:
             return extracto  # Dos toques seguidos en el botón.
+        self._sin_conectar(extracto.banco)  # Pudo conectarse mientras se miraba la vista previa.
         extracto.cuenta = self.elegir(extracto, puesta)
         hay = comparar(self.cliente, extracto, extracto.cuenta)
         if hay['ajena']:

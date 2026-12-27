@@ -30,6 +30,9 @@ Pedido de Thomas (27/12): «que se pueda gestionar desde la propia plataforma» 
 - Diciembre rearmado solo con extractos: los 573 movimientos y sus categorías dan igual que la lista ya validada.
 - Sin extractos cargados, las 14 pantallas principales dan los mismos importes.
 
+## Revisión de Astra
+Marcó 8 cosas y se corrigieron todas, con prueba: que una coincidencia suelta no alcance para aceptar un extracto (0 de 949 cruces con cuentas ajenas pasan), qué saldo gana entre dos extractos, PDF con dos cuentas, no adivinar signos salvo centavos, banco que se conecta mientras se mira la vista previa, pases solo con el mismo importe del otro lado, tope de memoria y de lecturas a la vez, y poder elegir otra cuenta aunque todo parezca repetido.
+
 ## Límites conocidos
 - El saldo queda al día del último movimiento, no al día en que se bajó el archivo.
 - Solo cuentas en pesos. No se cargan bancos que ya entran conectados.

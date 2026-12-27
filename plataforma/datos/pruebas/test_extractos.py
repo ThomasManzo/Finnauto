@@ -180,9 +180,35 @@ class ExtractosPrueba(TestCase):
         self.assertEqual([d['categoria'] == 'Transferencia Interna' for d in datos(self.a, BANCO) if d['importe'] == '45.00'], [False])
 
     def test_el_numero_de_la_otra_cuenta_en_el_concepto_es_un_pase(self):
-        self.bancos([fila(SALDOS, -2, banco='GALICIA', cuenta='0007777-1 070-1')], [fila(BANCO, -9, cuenta='GALICIA 0007777-1 070-1')])
-        self.cargar(galicia([(-2, 'TRANSFERENCI 77771070 1', 300), (-2, 'TRANSFERENCI 88881070 1', 45)]), otra=GALICIA)
-        self.assertEqual({d['importe']: d['categoria'] == 'Transferencia Interna' for d in datos(self.a, BANCO) if d['importe'] in ('300.00', '45.00')}, {'300.00': True, '45.00': False})
+        self.bancos([fila(SALDOS, -2, banco='GALICIA', cuenta='0007777-1 070-1')], [fila(BANCO, -2, cuenta='GALICIA 0007777-1 070-1', importe=-300, categoria='Proveedores MP y Logist.')])
+        self.cargar(galicia([(-2, 'TRANSFERENCI 77771070 1', 300), (-2, 'Cobro factura 77771070 1', 45)]), otra=GALICIA)
+        # Con el mismo número pero sin el pago del otro lado, es una cobranza.
+        self.assertEqual({d['importe']: d['categoria'] == 'Transferencia Interna' for d in datos(self.a, BANCO)}, {'-300': True, '300.00': True, '45.00': False})
+
+    def test_un_saldo_que_coincide_de_casualidad_no_alcanza(self):
+        x = self.subir(macro([(-3, 'a', 500), (-2, 'b', 8000), (-1, 'c', -1000)], 500))
+        self.bancos([fila(SALDOS, n, banco='MACRO', cuenta='3-033-0000012345-1', saldo=s) for n, s in ((-3, 1000), (-2, 2000), (-1, 3000))], [fila(BANCO, -9)])
+        self.assertIn('no coinciden', self.cargar(x, bien=False))
+        # Un solo día en común, y no es el mismo saldo.
+        self.assertIn('no coinciden', self.cargar(self.subir(macro([(-1, 'c', -1000)], 9000)), bien=False))
+
+    def test_entre_dos_extractos_gana_el_que_vio_mas(self):
+        self.cargar(galicia([(-2, 'a', 100), (-2, 'b', 100), (-2, 'c', 100), (-2, 'd', 100), (-2, 'e', 100)]), GALICIA)
+        self.cargar(galicia([(-3, 'antes', 50), (-2, 'a', 100), (-2, 'b', 100)], 950))
+        self.assertEqual((self.saldos()['Galicia'], self.cantidad()), ((dia(-2).date(), 1500), 6))
+
+    def test_el_banco_se_conecta_mientras_se_mira(self):
+        x = self.subir(galicia(MOVS))
+        m.Cuenta.objects.create(cliente=self.a, entidad='Galicia', identificador='principal', moneda='ARS')
+        self.assertIn('ya está conectado', self.cargar(x, GALICIA, bien=False))
+
+    def test_con_todo_repetido_igual_se_puede_decir_que_es_de_otra(self):
+        self.lista([(-2, 500, 'Cobranza')], [(-2, 1500)])
+        x = self.subir(galicia([(-2, 'Transferencia', 500)]))
+        m.Extracto.objects.filter(pk=x.pk).update(con_numero=False, cuenta='')
+        self.assertContains(self.ver(x), 'Otra cuenta')
+        x.refresh_from_db()
+        self.assertEqual(self.cargar(x, otra='0009999-1 070-2').agrego, 1)
 
     def test_macro_dice_su_cuenta_aunque_este_escrita_distinto(self):
         self.bancos([fila(SALDOS, -5, banco='MACRO', cuenta='3-033-0000012345-1', saldo=1000)], [fila(BANCO, -5, cuenta='MACRO 3-033-0000012345-1')])
@@ -257,6 +283,11 @@ class LectorPrueba(SimpleTestCase):
         self.assertEqual((leido['cuenta'], [(x['fecha'], x['concepto'], x['importe'], x['saldo']) for x in leido['movimientos']]),
                          ('0001234-5 070-1', [(date(2026, 12, 1), 'COMPRA COMERCIO INVENTADO', -500, -1500), (date(2026, 12, 2), 'DEPOSITO', 2000, 500)]))
 
+    def test_un_pdf_con_dos_cuentas_no_entra(self):
+        texto = 'Office Banking\nMovimientos de CC $ 0001234-5 070-1\n01/12/2026 A $ 1.100,00+ $ 100,00\nMovimientos de CC $ 0009999-5 070-1\n01/12/2026 B $ 1.300,00+ $ 200,00\n'
+        with mock.patch.object(self.x.lector, '_texto_pdf', return_value=texto), mock.patch('pypdf.PdfReader', return_value=mock.Mock(pages=[1])), self.assertRaisesMessage(self.x.Problema, 'más de una cuenta'):
+            self.x.leer_pdf(Path('a.pdf'))
+
     def test_el_ano_de_bbva_sale_de_adentro(self):
         def ano(texto):
             ruta = mock.Mock()
@@ -274,9 +305,10 @@ class LectorPrueba(SimpleTestCase):
         # Todo del mismo día y del más nuevo al más viejo: los signos están bien y no se tocan.
         movs, saldos = self.cerrar((9, -7, 79), (9, -7, 86), (9, -7, 93))
         self.assertEqual(([x['importe'] for x in movs], movs[-1]['saldo'], saldos), ([-7, -7, -7], 79, {date(2026, 12, 9): 79}))
-        movs, _ = self.cerrar((8, 10, 110), (9, 3, 107), (9, 5, 112))
-        self.assertEqual([x['importe'] for x in movs], [10, -3, 5])
-        for mal in (((8, 10, 110), (9, 3, 108)), ((8, 10, 110), (8, 4, 120), (9, 1, 121)), ((8, 10, None), (9, 3, None))):
+        movs, _ = self.cerrar((8, 10, 110), (9, 5, 112), (9, -3, 107))
+        self.assertEqual([x['importe'] for x in movs], [10, 5, -3])
+        self.assertEqual([x['importe'] for x in self.cerrar((8, 10, 110), (9, -.03, 110.03))[0]], [10, .03])
+        for mal in (((8, 10, 110), (9, 3, 107)), ((8, 10, 110), (9, 3, 108)), ((8, 10, 110), (8, 4, 120), (9, 1, 121)), ((8, 10, None), (9, 3, None))):
             with self.assertRaises(self.x.Problema):
                 self.cerrar(*mal)
         self.assertEqual(self.cerrar((8, 10, None), (9, 3, None), informados={date(2026, 12, 8): 110, date(2026, 12, 9): 113})[1][date(2026, 12, 9)], 113)

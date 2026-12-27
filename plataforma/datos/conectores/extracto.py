@@ -11,7 +11,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from lector import extractos as lector  # noqa: E402
 
-PAGINAS = 300
+PAGINAS, MOVIMIENTOS, MEMORIA = 300, 20000, 1024 ** 3
+VARIAS = 'El archivo trae más de una cuenta. Bajá una por vez.'
 SIN_CUENTA = '0' * 14  # Nación exige un número en el nombre del archivo. Con este se sabe que no lo traía.
 NO_SE_RECONOCE = 'No reconozco este archivo. Subí el extracto tal como lo bajás del banco: BBVA, Galicia, Macro, Nación o Corrientes.'
 OTRA_MONEDA = 'Por ahora solo se cargan cuentas en pesos.'
@@ -23,8 +24,7 @@ class Problema(Exception):
 
 def movimientos_galicia(texto):
     """El PDF «Movimientos de CC» de Office Banking: fecha, descripción, saldo, signo e importe; el detalle viene en los renglones de abajo."""
-    cuenta = re.search(r'Movimientos de C[CA] \$ (\d{7}-\d \d{3}-\d)', texto)[1]
-    movs = []
+    cuenta, movs = re.search(r'Movimientos de C[CA] \$ (\d{7}-\d \d{3}-\d)', texto)[1], []
     for linea in texto.split('\n'):
         x = re.match(r'(\d\d)/(\d\d)/(\d{4}) (.+?) \$ (' + lector.NUM_AR + r')([+-]) \$ (' + lector.NUM_AR + r')\s*$', linea)
         if x:
@@ -53,6 +53,9 @@ def leer_pdf(ruta):
     texto = lector._texto_pdf(str(ruta))
     if len(texto.strip()) < 50:
         raise Problema('Este PDF es una imagen y no se puede leer. Bajá los movimientos en Excel desde el banco.')
+    for encabezado in (r'Movimientos de C[CA] (\S+ \d{7}-\d \d{3}-\d)', r'CUENTA CORRIENTE BANCARIA NRO\.:?\s*(\S+)', r'N° (\d{7}-\d \d{3}-\d)'):
+        if len(set(re.findall(encabezado, texto))) > 1:
+            raise Problema(VARIAS)
     if re.search(r'Movimientos de C[CA] ', texto) and 'Office Banking' in texto:
         if not re.search(r'Movimientos de C[CA] \$ \d{7}-\d \d{3}-\d', texto):
             raise Problema(OTRA_MONEDA)
@@ -106,11 +109,11 @@ def en_orden(movs):
     for lista in (movs, movs[::-1]):  # Con un solo día, las fechas no dicen en qué orden vienen.
         if encadena(lista):
             return lista
-    # El saldo es el dato del banco. Si dando vuelta el signo de alguno cierra todo, lo que se leyó mal es ese signo.
+    # Macro escribe algún ajuste de centavos sin el signo. Con importes más grandes no se adivina: puede faltar un movimiento.
     corregidos = [movs[0]]
     for x in movs[1:]:
         antes = corregidos[-1]['saldo']
-        al_reves = abs(antes + x['importe'] - x['saldo']) > .011 and abs(antes - x['importe'] - x['saldo']) <= .006
+        al_reves = abs(x['importe']) < 1 and abs(antes + x['importe'] - x['saldo']) > .011 and abs(antes - x['importe'] - x['saldo']) <= .006
         corregidos.append(dict(x, importe=-x['importe']) if al_reves else x)
     return corregidos if encadena(corregidos) else None
 
@@ -155,9 +158,11 @@ def leer(carpeta):
     movs = [x for x in lectura['movimientos'] if x['importe']]
     if not movs:
         raise Problema('El extracto no tiene movimientos.')
+    if len(movs) > MOVIMIENTOS:
+        raise Problema('El extracto trae demasiados movimientos. Bajá un período más corto.')
     nombre, cuit = lector.BANCOS[banco]['nombre'], pedido.get('cuit') or lectura.get('cuit')
     if len({x['cuenta'] for x in movs}) > 1:
-        raise Problema('El archivo trae más de una cuenta. Bajá una por vez.')
+        raise Problema(VARIAS)
     movs, saldos = cerrar(movs, lectura.get('saldos_por_dia') or {})
     filas = []
     for x in movs:
@@ -171,6 +176,11 @@ def leer(carpeta):
 
 def main():
     carpeta = Path(sys.argv[1])
+    try:  # Un archivo chico puede ocupar muchísimo al abrirlo. En la Mac este tope no existe.
+        import resource
+        resource.setrlimit(resource.RLIMIT_AS, (MEMORIA, MEMORIA))
+    except (ImportError, ValueError, OSError):
+        pass
     try:
         resultado = leer(carpeta)
     except Problema as error:

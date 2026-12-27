@@ -11,8 +11,7 @@
 {% if hueco %}<p class="alerta">Faltan movimientos entre el {{ hueco.desde|date:'d/m/Y' }} y el {{ hueco.hasta|date:'d/m/Y' }}, por <span class="plata">{{ hueco.texto }}</span>.</p>{% endif %}
 {% if puede %}<form method="post" class="datos seguir">{% csrf_token %}
   {% if x.cargado_en %}<button class="bt" name="accion" value="quitar">Quitar</button>
-  {% elif nada %}<p><span class="chip verde">Ya estaba todo cargado</span></p>
-  {% else %}{% if not x.con_numero %}{% if conocidas %}<label>De qué cuenta es<select name="cuenta" class="campo">{% if not cuenta %}<option value="">Elegir</option>{% endif %}{% for n in conocidas %}<option value="{{ n }}"{% if n == cuenta %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label><label>Otra cuenta<input name="otra" class="campo dato" maxlength="40" autocomplete="off"{% if puesta and puesta not in conocidas %} value="{{ puesta }}"{% endif %}></label>
+  {% else %}{% if nada %}<p><span class="chip verde">Ya estaba todo cargado</span></p>{% endif %}{% if not x.con_numero %}{% if conocidas %}<label>De qué cuenta es<select name="cuenta" class="campo">{% if not cuenta %}<option value="">Elegir</option>{% endif %}{% for n in conocidas %}<option value="{{ n }}"{% if n == cuenta %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label><label>Otra cuenta<input name="otra" class="campo dato" maxlength="40" autocomplete="off"{% if puesta and puesta not in conocidas %} value="{{ puesta }}"{% endif %}></label>
     {% else %}<label>Número de cuenta<input name="cuenta" class="campo dato" maxlength="40" required autocomplete="off" value="{{ puesta|default_if_none:'' }}"></label>{% endif %}{% endif %}
   {% if not frena %}<button class="bt p" name="accion" value="cargar">Cargar</button>{% endif %}{% endif %}
   <a class="lk" href="{% url 'extracto_archivo' cliente.codigo x.pk %}">Bajar el archivo</a></form>{% endif %}
