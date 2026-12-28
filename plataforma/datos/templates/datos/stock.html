@@ -1,6 +1,6 @@
 {% extends 'datos/base.html' %}
 {% block titulo %}Stock{% endblock %}
-{% block cabecera %}<h1>Stock</h1>{% if not error %}<span class="al">estimado al {{ hoy|date:'j M'|lower }}</span>{% endif %}{% endblock %}
+{% block cabecera %}<h1>Stock</h1>{% if not error %}<span class="al">estimado al {{ hoy|date:'j M'|lower }}</span>{% endif %}<a class="lk" href="{% url 'compras' cliente.codigo %}">Compras</a>{% endblock %}
 {% block contenido %}
 {% if error %}<p role="alert">{{ error }}</p>{% else %}
 <div class="kpis">

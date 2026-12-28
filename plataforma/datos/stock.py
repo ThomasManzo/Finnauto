@@ -41,7 +41,9 @@ def parametro(cliente, nombre):
 
 
 def cargas(cliente, solapa):
-    return list(m.Carga.objects.filter(cliente=cliente, solapa=solapa).order_by('pk').values_list('datos', flat=True))
+    from .compras import renglones  # Usa funciones de acá.
+    filas = list(m.Carga.objects.filter(cliente=cliente, solapa=solapa).order_by('pk').values_list('datos', flat=True))
+    return filas + renglones(cliente, solapa) if solapa in ('Contenedores', 'Contenedor_productos') else filas
 
 
 def catalogo(cliente):
@@ -244,7 +246,7 @@ def plata_en(productos):
 
 
 def hay_productos(cliente):
-    return m.Carga.objects.filter(cliente=cliente, solapa__in=('Productos', 'Stock_conteo', 'Contenedor_productos')).exists()
+    return m.Carga.objects.filter(cliente=cliente, solapa__in=('Productos', 'Stock_conteo', 'Contenedor_productos')).exists() or m.Compra.objects.filter(cliente=cliente, borrado_en=None).exists()
 
 
 def pantalla_stock(cliente, ver='', probar=''):

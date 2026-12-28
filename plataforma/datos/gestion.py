@@ -280,9 +280,11 @@ def deudas_repetidas(cliente, ocupados=()):
 
 def por_su_cuenta(cliente, hoy):
     """Los comprobantes que hay que sumar aparte: los que no están en otra lista, o están en una que hoy no se suma."""
+    from .compras import pagos_reemplazados
     from .compromisos import vencimientos
     from .cuentas import armar
-    suyos, unidos = list(comprobantes(cliente)), vinculos(cliente)
+    ajenos = pagos_reemplazados(cliente)
+    suyos, unidos = [c for c in comprobantes(cliente) if c.pk not in ajenos], vinculos(cliente)
     cuales = {f['pago'][0] for f in unidos.values() if not f['baja']}
     # Una factura que quedó para revisar y una cuota vencida no se restan en la caja: ahí el comprobante es lo único que la cuenta.
     aparte = {(f['solapa'], f['clave']) for f in armar(cliente, hoy)[0] if f['solapa'] == PAGAR and f['motivo']} if PAGAR in cuales else set()
@@ -297,8 +299,10 @@ def por_su_cuenta(cliente, hoy):
 
 def deudas_cargadas(cliente, hoy, estimar=False):
     """Las deudas de la planilla y los comprobantes cargados acá, con la misma forma."""
+    from .compras import pagos_reemplazados
     marcas = Marcas(cliente, hoy, estimar)
-    suyos = list(comprobantes(cliente))
+    ajenos = pagos_reemplazados(cliente)
+    suyos = [c for c in comprobantes(cliente) if c.pk not in ajenos]
     if suyos:  # El cheque que paga una factura no es otro gasto: ya cuenta la factura, que es la que dice de qué mes es.
         usados = cheques_usados(cliente)
         suyos = [c for c in suyos if (COMPROBANTE, str(c.pk)) not in usados]
@@ -639,7 +643,7 @@ class Gestion:
         repetido = None
         if archivo:
             misma = misma_factura(archivo.leido)
-            repetido = adjuntos(self.cliente).filter(Q(sha256=archivo.sha256) | Q(**misma) if misma else Q(sha256=archivo.sha256)).exclude(origen=menos[0], clave=menos[1]).first()
+            repetido = adjuntos(self.cliente).exclude(origen='Compra').filter(Q(sha256=archivo.sha256) | Q(**misma) if misma else Q(sha256=archivo.sha256)).exclude(origen=menos[0], clave=menos[1]).first()
         return iguales, repetido
 
     def cargado(self, envio):

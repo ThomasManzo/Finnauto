@@ -1,0 +1,23 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Cargar proforma{% endblock %}
+{% block cabecera %}<h1>Cargar proforma</h1><a class="lk" href="{% url 'compras' cliente.codigo %}">Cancelar</a>{% endblock %}
+{% block contenido %}
+{% if error or aviso %}<p role="alert" class="arriba">{{ error|default:aviso }}</p>{% endif %}
+<form method="post" enctype="multipart/form-data" class="datos carga" data-lee>{% csrf_token %}<input type="hidden" name="envio" value="{{ puesto.envio }}">{% if borrador %}<input type="hidden" name="borrador" value="{{ borrador.pk }}">{% endif %}
+  <label class="soltar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5M7.5 9.5 12 5l4.5 4.5M5 16v3h14v-3"/></svg><b data-nombre>{% if borrador %}{{ borrador.nombre }}{% else %}Elegí la proforma o arrastrala{% endif %}</b><small>{% if borrador.leido %}Revisá los datos y cargala{% else %}Excel, PDF o foto{% endif %}</small><input type="file" name="archivo" accept=".xls,.xlsx,.pdf,.jpg,.jpeg,.png"></label>
+  <div class="campos">
+    <label class="ancho">Proveedor<input name="proveedor" class="campo" list="proveedores" maxlength="100" required autocomplete="off" value="{{ puesto.proveedor }}"><datalist id="proveedores">{% for p in proveedores %}<option value="{{ p }}">{% endfor %}</datalist></label>
+    <label class="ancho">Nombre de la compra<input name="nombre" class="campo" maxlength="80" required autocomplete="off" value="{{ puesto.nombre }}"></label>
+    <label>Fecha<input type="date" name="fecha" class="campo" required value="{{ puesto.fecha }}"></label>
+    <label>Llega<input type="date" name="llega" class="campo" required value="{{ puesto.llega }}"></label>
+    <fieldset class="ancho renglones"><legend>Productos</legend><datalist id="productos">{% for sku, nombre in productos %}<option value="{{ sku }}">{{ nombre }}</option>{% endfor %}</datalist>
+      <div class="titulos" aria-hidden="true"><span>Producto</span><span>Unidades</span><span>US$ cada uno</span></div>
+      {% for f in filas %}<div><input name="sku" class="campo" list="productos" maxlength="100" autocomplete="off" aria-label="Producto" value="{{ f.sku }}"><input name="unidades" class="campo dato" inputmode="numeric" autocomplete="off" aria-label="Unidades" value="{{ f.unidades }}"><input name="fob" class="campo dato" inputmode="decimal" autocomplete="off" aria-label="US$ cada uno" value="{{ f.fob }}"></div>{% endfor %}
+      <button class="bt c" name="mas" value="1" formnovalidate>Agregar producto</button></fieldset>
+    {% for p in pagos %}<label>{{ p.nombre }} (US$)<input name="{{ p.campo }}" class="campo dato" inputmode="decimal" autocomplete="off" value="{{ p.importe }}"></label>
+    <label>Se paga el<input type="date" name="dia_{{ p.campo }}" class="campo" value="{{ p.dia }}"></label>
+    <label class="ancho tilde"><input type="checkbox" name="{{ p.campo }}_pagado" value="1"{% if p.pagado %} checked{% endif %}>Ya se pagó</label>{% endfor %}
+    {% if igual %}<div class="ancho aviso" role="alert"><h2>Parece que ya está cargada</h2><p>{{ igual }}</p><button class="bt p" name="igual" value="si">Es otra, cargar igual</button></div>
+    {% else %}<div class="ancho"><button class="bt p">Cargar compra</button></div>{% endif %}
+  </div></form>
+{% endblock %}

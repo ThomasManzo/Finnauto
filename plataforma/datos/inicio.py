@@ -224,8 +224,9 @@ def pagos(cliente, hoy):
 
 
 def contenedores_en_camino(cliente):
-    return [f.datos for f in m.Carga.objects.filter(cliente=cliente, solapa='Contenedores')
-            if not f.datos.get('llegada_real') and str(f.datos.get('estado') or '').strip().casefold() not in YA_LLEGO]
+    from .compras import renglones
+    filas = [f.datos for f in m.Carga.objects.filter(cliente=cliente, solapa='Contenedores')] + renglones(cliente, 'Contenedores')
+    return [d for d in filas if not d.get('llegada_real') and str(d.get('estado') or '').strip().casefold() not in YA_LLEGO]
 
 
 def en_palabras(dias):
@@ -269,7 +270,7 @@ def por_resolver(cliente, fuentes, lista_pagos, contenedores, hoy, otros=(), int
             avisos.append(dict(orden=(1, fecha), titulo=f"Contenedor {c['contenedor']}: pasó la fecha de llegada",
                 detalle='S' + detalle, resumen='Pasó la fecha de llegada: s' + detalle, contenedor=c['contenedor'],
                 chip='Llegada atrasada', cabeza=f"Contenedor {c['contenedor']}", bajada=f'Se esperaba el {dia_corto(fecha)}', junto=f'se esperaba el {dia_corto(fecha)}',
-                enlace=reverse('tabla', args=[cliente.codigo, 'contenedores']), accion='Ver los contenedores'))
+                enlace=reverse('compra', args=[cliente.codigo, c['compra']]) if c.get('compra') else reverse('tabla', args=[cliente.codigo, 'contenedores']), accion='Ver la compra' if c.get('compra') else 'Ver los contenedores'))
     for aviso in avisos:
         aviso['grave'] = aviso['orden'][0] == 0
     return sorted(juntar(avisos), key=lambda a: a['orden'])

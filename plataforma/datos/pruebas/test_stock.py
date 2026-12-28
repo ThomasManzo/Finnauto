@@ -265,7 +265,7 @@ class StockPrueba(Base):
             self.producto(f'P-{n}')
             self.conteo(5, sku=f'P-{n}')
             self.vende(1, sku=f'P-{n}')
-        with self.assertNumQueries(7):
+        with self.assertNumQueries(9):
             calcular(self.a, HOY, 100, None)
 
 

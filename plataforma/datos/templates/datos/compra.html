@@ -1,0 +1,19 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}{{ x.c.nombre }}{% endblock %}
+{% block cabecera %}<a class="lk" href="{% url 'compras' cliente.codigo %}">← Compras</a><span class="aire"></span>{% endblock %}
+{% block contenido %}
+{% include 'datos/hecho.html' %}
+<article id="ficha" class="ficha">
+  <h1 tabindex="-1">{{ x.c.nombre }}</h1>
+  <p class="suave">{{ x.c.proveedor }} · {{ x.c.fecha|date:'d/m/Y' }}</p>
+  {% if puede %}<p class="gr plata">{{ x.total }}</p>{% endif %}<span class="chip {{ x.chip.1|default:'gris' }}">{{ x.chip.0 }}</span>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% if puede and not x.c.llego %}
+  <details class="paso" name="paso"><summary>Marcar que llegó</summary><form method="post" class="datos">{% csrf_token %}<label>Qué día<input type="date" name="dia" class="campo" required max="{{ hoy|date:'Y-m-d' }}" value="{{ hoy|date:'Y-m-d' }}"></label><button class="bt p" name="accion" value="llego">Guardar llegada</button></form></details>
+  <details class="paso" name="paso"><summary>Cambiar cuándo llega</summary><form method="post" class="datos">{% csrf_token %}<label>Llega el<input type="date" name="dia" class="campo" required value="{{ x.c.llega|date:'Y-m-d' }}"></label><button class="bt p" name="accion" value="pasar">Guardar fecha</button></form></details>{% endif %}
+  <section class="partes"><h2>Productos</h2><ul>{% for p in productos %}<li><span>{{ p.nombre|default:p.sku }}<small>{% if p.nombre %}{{ p.sku }}{% endif %}{% if puede %}{% if p.nombre %} · {% endif %}{{ p.fob }} cada uno{% endif %}</small></span><span class="num">{{ p.unidades }}</span></li>{% endfor %}</ul></section>
+  {% if x.pagos %}<section class="partes"><h2>Falta pagar</h2><ul>{% for f in x.pagos %}<li><a href="{% url 'pago' cliente.codigo f.origen f.clave %}">{{ f.concepto }}</a><span><span class="plata">{{ f.texto }}</span><small>{{ f.cuando|date:'d/m/Y' }}</small></span></li>{% endfor %}</ul></section>{% endif %}
+  {% if archivos %}<section class="partes"><h2>Archivos</h2><ul>{% for a in archivos %}<li><a href="{% url 'adjunto' cliente.codigo a.pk %}" target="_blank" rel="noopener">{{ a.nombre }}</a></li>{% endfor %}</ul></section>{% endif %}
+  {% if puede %}{% if x.c.llego %}<form method="post" class="enlinea">{% csrf_token %}<button name="accion" value="no_llego">Todavía no llegó</button></form>{% endif %}<form method="post" class="enlinea">{% csrf_token %}<button name="accion" value="quitar">Quitar compra</button></form>{% endif %}
+</article>
+{% endblock %}
