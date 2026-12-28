@@ -1,7 +1,7 @@
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from datos.auditoria import registrar
-from datos.bajadas import OCUPADA, Fallo, cambiar, candado, confirmar_bajas
+from datos.bajadas import OCUPADA, Fallo, cambiar, candado, confirmar_bajas, turno
 from datos.conectores import ARCHIVOS
 from datos.models import Bajada, Cliente
 
@@ -38,7 +38,8 @@ class Command(BaseCommand):
         accion = next((a for a in ('activar', 'pausar', 'reintentar') if opciones[a]), None)
         try:
             if accion:
-                cambiar(destino, [fuente], accion)
+                with turno(destino):
+                    cambiar(destino, [fuente], accion)
             elif opciones['confirmar_bajas'] is not None:
                 self.confirmar(destino, fuente, opciones['confirmar_bajas'])
             else:

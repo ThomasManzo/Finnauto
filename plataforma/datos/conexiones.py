@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 from . import models as m, permisos
-from .bajadas import OCUPADA, Fallo, cambiar, candado_de, trabajando
+from .bajadas import Fallo, cambiar, trabajando, turno
 from .bancos import hasta_donde
 from .conectores import ARCHIVOS, PERMISOS
 from .estado_bajadas import DIAS_HABILES_AMARILLO, FUENTES, ORDEN, dias_habiles, panel_bajadas
@@ -52,13 +52,10 @@ def activas(cliente):
 
 
 def de_a_uno(hacer):
-    """Dos personas tocando las conexiones del mismo cliente se esperan: qué se prende depende de lo que ya está prendido."""
     @wraps(hacer)
     @sensitive_variables()
     def con_turno(self, *datos):
-        with candado_de(f'conexiones:{self.cliente.pk}', 10) as tomado:
-            if not tomado:
-                raise Fallo(OCUPADA)
+        with turno(self.cliente):
             return hacer(self, *datos)
     return con_turno
 

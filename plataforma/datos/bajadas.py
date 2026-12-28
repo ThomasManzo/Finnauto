@@ -323,6 +323,15 @@ def trabajando(cliente):
 OCUPADA = 'Hay una corrida trabajando; intentá de nuevo cuando termine.'
 
 
+@contextmanager
+def turno(cliente):
+    """Un cambio por vez en las conexiones de un cliente, desde la pantalla o la consola: qué se prende depende de lo que ya está prendido."""
+    with candado_de(f'conexiones:{cliente.pk}', 10) as tomado:
+        if not tomado:
+            raise Fallo(OCUPADA)
+        yield
+
+
 def cambiar(cliente, fuentes, accion, usuario=None, request=None):
     """Activar, pausar o reintentar: todas o ninguna. Con los candados: al terminar, una corrida guarda su bajada entera y pisaría el cambio."""
     with ExitStack() as tomados:

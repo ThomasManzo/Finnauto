@@ -1,12 +1,13 @@
 """Conectar sistemas desde la pantalla. Todo inventado: internet, el proceso aparte y las cuentas son de mentira."""
 import io
+import itertools
 import urllib.error
 from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.test import TransactionTestCase, override_settings
 from django.utils import timezone
 
@@ -149,10 +150,12 @@ class Conexiones(TransactionTestCase):
         self.assertEqual(len(self.activas()), 4)
 
     def test_dos_personas_a_la_vez_se_esperan(self):
-        with conexion_independiente() as otra, patch.object(conexiones, 'candado_de', side_effect=lambda clave, _: b.candado_de(clave, 0)):
+        with conexion_independiente() as otra, patch.object(b.reloj, 'monotonic', side_effect=itertools.count(0, 20)):
             otra.execute('SELECT pg_advisory_lock(hashtextextended(%s, 0))', [f'conexiones:{self.cliente.pk}'])
             for accion in ('prender', 'actualizar', 'pausar'):
                 self.assertContains(self.hacer('dolar', accion), 'intentá de nuevo', status_code=400)
+            with self.assertRaises(CommandError):
+                call_command('bajada', '--cliente', 'ejemplo', '--fuente', 'dolar', '--activar', stdout=io.StringIO())
         self.assertFalse(m.Bajada.objects.exists())
 
     def test_reconectar_en_medio_de_una_bajada(self):
