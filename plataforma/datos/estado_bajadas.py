@@ -162,6 +162,10 @@ def fuentes_bancos(id_cliente, corridas, ahora):
             color, motivo = 'amarillo' if color == 'verde' else color, ' · '.join([motivo] * bool(motivo) + viejos)
         fuentes.append(Fuente('Bancos', None, min((dia for _, dia in bancos), default=None),
                               [Archivo(f'Saldos de {nombre}', saldos, dia) for nombre, dia in bancos] + listas[1:] if bancos else listas, color, motivo, tuple(bancos) if len(bancos) > 1 else ()))
+    elif bancos := hasta_donde(id_cliente):
+        # Solo extractos subidos a mano: no hay una importación que mirar, alcanza con hasta qué día llegan.
+        viejos = [f'{nombre} llega al {dia:%d/%m/%Y}' for nombre, dia in bancos if dias_habiles(dia, ahora.date()) > DIAS_HABILES_AMARILLO]
+        fuentes.append(Fuente('Bancos', None, min(dia for _, dia in bancos), [Archivo(f'Extractos de {nombre}', None, dia) for nombre, dia in bancos], 'amarillo' if viejos else 'verde', ' · '.join(viejos), tuple(bancos) if len(bancos) > 1 else ()))
     if cajas:
         hasta = Carga.objects.filter(cliente_id=id_cliente, solapa='Caja_movimientos').aggregate(f=Max('fecha'))['f']
         listas = [Archivo('Movimientos de las cajas', cajas, hasta)]

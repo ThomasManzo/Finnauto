@@ -18,7 +18,8 @@ from .tablas import CATALOGO, TABLAS, Tabla, filtrar, valor, mostrar
 from .resumen import limites_mes, meses_disponibles, nombre_mes, pantalla_mes
 from .buscador import MAXIMO, buscar, mirar, se_puede_buscar
 from .caja_mensual import caja_mes_a_mes
-from .mes_categorias import meses_con_movimientos, movimientos, pantalla_categorias
+from .extractos import vigentes
+from .mes_categorias import FUENTES, meses_con_movimientos, movimientos, pantalla_categorias
 from .caja_futura import pantalla_caja
 from .cruce import pantalla_cruce, tiene_cruce
 from .cuentas import pantalla_cuentas, tiene_tango
@@ -220,6 +221,8 @@ def mes(request, cliente, acceso):
     movs = movimientos(cliente, hoy)
     con_movs = meses_con_movimientos(movs)
     online = not con_movs or m.Venta.objects.filter(cliente=cliente).exists()
+    if online and con_movs and not m.Carga.objects.filter(cliente=cliente, solapa__in=FUENTES).exists():
+        con_movs = []  # Un extracto suelto no es todo el mes: sus otras cuentas entran por otro lado.
     meses, ultimo = meses_disponibles(cliente) if online else (con_movs, con_movs[0])
     meses = sorted({*meses, *con_movs}, reverse=True)
     elegido = request.GET.get('mes') or ultimo
@@ -318,7 +321,7 @@ def tabla(request, cliente, acceso, tabla, excel=False):
     de_la_direccion = request.GET.copy()
     de_la_direccion.pop('pagina', None)
     anotar(acceso, cliente, t.modelo, len(filas), tabla=tabla, filtros=filtros_usados(request))
-    return render(request, 'datos/tabla.html', dict(menu(request, cliente, 'tablas'), tabla=t,
+    return render(request, 'datos/tabla.html', dict(menu(request, cliente, 'tablas'), tabla=t, con_extractos=t.propio.get('solapa') in ('Banco_saldos', 'Banco_movimientos') and vigentes(cliente).exists(),
         filas=filas, pagina=pagina, total=mostrar(pagina.paginator.count, 'n'), parametros=de_la_direccion.urlencode(), texto=parametros(request).get('texto', ''), con_busqueda=se_puede_buscar(t), error=error, opciones=opciones, etiqueta_lista={'cuenta__identificador': 'cuenta', 'canal': 'canal', 'tipo': 'tipo'}.get(t.lista, 'opción')))
 
 

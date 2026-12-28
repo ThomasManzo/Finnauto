@@ -3,6 +3,7 @@ from django.urls import path
 
 from datos.recepcion import recibir
 from datos.seguridad import ElegirClave
+from datos.vistas_extractos import archivo, extracto, extractos
 from datos.vistas_pagos import adjunto, cargar, cargar_cobro, cobros, pago, pagos
 from datos.vistas import estado, portada, inicio, caja, cuentas, cruce, stock, ventas, mes, buscador, nueva_busqueda, tablas, tabla, historial
 
@@ -18,6 +19,9 @@ urlpatterns = [
     path("c/<slug:codigo>/cobros/", cobros, name="cobros"),
     path("c/<slug:codigo>/cobros/cargar/", cargar_cobro, name="cargar_cobro"),
     path("c/<slug:codigo>/cobros/corregir/<slug:clave>/", cargar_cobro, name="corregir_cobro"),
+    path("c/<slug:codigo>/extractos/", extractos, name="extractos"),
+    path("c/<slug:codigo>/extractos/<int:pk>/", extracto, name="extracto"),
+    path("c/<slug:codigo>/extractos/<int:pk>/archivo/", archivo, name="extracto_archivo"),
     path("c/<slug:codigo>/cuentas/", cuentas, name="cuentas"),
     path("c/<slug:codigo>/cruce/", cruce, name="cruce"),
     path("c/<slug:codigo>/stock/", stock, name="stock"),

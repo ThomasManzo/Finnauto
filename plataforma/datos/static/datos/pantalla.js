@@ -212,7 +212,9 @@
     var carga = document.querySelector('.carga');
     if (carga) {
       var zona = carga.querySelector('.soltar'), archivo = zona.querySelector('input'), si = carga.querySelector('[data-si]');
-      archivo.addEventListener('change', function () { if (archivo.files.length) zona.querySelector('[data-nombre]').textContent = archivo.files[0].name; });
+      var directo = carga.hasAttribute('data-directo'); // Un extracto se lee apenas se elige: no hay otra cosa que completar.
+      archivo.addEventListener('change', function () { if (!archivo.files.length) return; zona.querySelector('[data-nombre]').textContent = directo ? 'Leyendo ' + archivo.files[0].name + '…' : archivo.files[0].name; if (directo) carga.submit(); });
+      if (directo) carga.querySelector('[data-sin-js]').hidden = true;
       ['dragover', 'dragleave', 'drop'].forEach(function (t) { zona.addEventListener(t, function () { zona.classList.toggle('encima', t === 'dragover'); }); });
       if (si) {
         var ver = function () { var dolares = carga.elements.moneda.value === 'USD'; si.hidden = !carga.elements.pagado.checked; si.querySelector('[data-si-moneda]').hidden = !dolares; carga.elements.cuenta.required = carga.elements.dia.required = !si.hidden; };
