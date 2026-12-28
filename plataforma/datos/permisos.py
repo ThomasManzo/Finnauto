@@ -18,9 +18,10 @@ from django.views.decorators.debug import sensitive_variables
 
 from .auditoria import registrar
 from .bajadas import Fallo, candado_de
+from . import memoria
 from .conectores import PERMISOS, usar_ingestas
 from .models import Cliente, Secreto
-from .secretos import ErrorSecreto, bloquear_secretos, claves, descifrar_texto, guardar_secreto, leer_secreto
+from .secretos import ErrorSecreto, bloquear_secretos, borrar_secreto, claves, descifrar_texto, guardar_secreto, leer_secreto
 
 usar_ingestas()
 from ingestas import meli_oauth as oauth, tiendanube as tn  # noqa: E402
@@ -153,6 +154,16 @@ def canjear(fuente, **parametros):
 
 
 @sensitive_variables()
+def nombre_de_la_cuenta(fuente, llave):
+    """Cómo se llama en Mercado Libre, para que la persona vea con cuál entró. Si no contesta, se sigue con el número."""
+    pedido = urllib.request.Request(oauth.FUENTES[fuente]['usuario'], headers={'Authorization': 'Bearer ' + llave, 'Accept': 'application/json'})
+    try:
+        return str(oauth._pedir(pedido, [llave]).get('nickname') or '')[:80]
+    except (oauth.ErrorAutorizacion, AttributeError):
+        return ''
+
+
+@sensitive_variables()
 def guardar_insistiendo(cliente, fuente, dato, *, anterior=None, comprobar=None):
     """La llave anterior ya se gastó: vale la pena esperar a que la base vuelva."""
     a_salvo = False
@@ -197,6 +208,7 @@ def vigente(cliente, fuente):
         except (DatabaseError, ErrorSecreto):
             raise Fallo('No se puede guardar en la base; el permiso no se renovó para no perderlo.') from None
         nuevo = canjear(fuente, grant_type='refresh_token', refresh_token=dato['refresh_token'])
+        nuevo['nombre'] = dato.get('nombre', '')
         try:
             return guardar_insistiendo(cliente, fuente, nuevo, anterior=huella(dato))
         except Superado:
@@ -240,15 +252,21 @@ def cuenta(dato):
     return dato.get('user_id') or dato.get('store_id')
 
 
+def cuentas_bajadas(cliente, fuente):
+    """Lo ya bajado también dice de qué cuenta es, aunque el permiso se haya borrado."""
+    return {memoria.leer_propio(cliente, f, memoria.CUENTA).get(fuente) for f, usa in PERMISOS.items() if fuente in usa} - {None}
+
+
 @sensitive_variables()
 def comprobar_cuenta(cliente, fuente, dato, cambiar):
     """Entrar con la cuenta equivocada mezclaría los números de dos empresas."""
     for otro in Cliente.objects.exclude(pk=cliente.pk):
         ajeno = leer(otro, fuente)
-        if ajeno and cuenta(ajeno) == cuenta(dato):
+        if cuenta(dato) in cuentas_bajadas(otro, fuente) or ajeno and cuenta(ajeno) == cuenta(dato):
             raise Fallo(f'Esa cuenta de {NOMBRES[fuente]} ya es de otro cliente. No se guardó.')
     anterior = leer(cliente, fuente)
-    if anterior and cuenta(anterior) != cuenta(dato) and not cambiar:
+    de_antes = cuentas_bajadas(cliente, fuente) | ({cuenta(anterior)} if anterior else set())
+    if not cambiar and de_antes - {cuenta(dato)}:
         raise Fallo(f'Autorizaron con otra cuenta de {NOMBRES[fuente]} que la de antes. No se guardó.')
 
 
@@ -261,6 +279,7 @@ def autorizar(cliente, fuente, codigo, cambiar=False):
 
     def hacer():
         dato = canjear(fuente, grant_type='authorization_code', code=codigo, redirect_uri=oauth.REDIRECT_POR_DEFECTO)
+        dato['nombre'] = nombre_de_la_cuenta(fuente, dato['access_token'])
         guardar_insistiendo(cliente, fuente, dato, comprobar=lambda: comprobar_cuenta(cliente, fuente, dato, cambiar))
         registrar('permiso_autorizado', cliente_id=cliente.pk, modelo='secreto', detalle={'fuente': fuente})
         return dato
@@ -281,9 +300,17 @@ def copiar_tiendanube(cliente, origen, cambiar=False):
     return resumen(dato)
 
 
+def borrar(cliente, fuente):
+    """Con su turno: así no se borra justo mientras otro lo renueva, que lo volvería a guardar."""
+    def hacer():
+        lugar_de_rescate(cliente, fuente).unlink(missing_ok=True)
+        borrar_secreto(cliente, nombre_secreto(fuente))
+    con_turno(cliente, fuente, hacer)
+
+
 def resumen(dato):
     """Sin ninguna llave: solo lo que se puede mostrar."""
     if dato is None:
         return dict(hay=False)
-    return dict(hay=True, cuenta=cuenta(dato), vence=dato.get('vence'),
+    return dict(hay=True, cuenta=cuenta(dato), nombre=dato.get('nombre', ''), vence=dato.get('vence'),
                 se_renueva='vence' not in dato or 'offline_access' in dato['scope'].split())

@@ -1,6 +1,6 @@
 {% extends 'datos/base.html' %}
 {% block titulo %}Inicio{% endblock %}
-{% block cabecera %}<h1>Inicio</h1><a class="al {{ datos_color }}" href="{% url 'estado' %}" title="Ver las conexiones">{{ hoy|date:'j M'|lower }}</a>{% endblock %}
+{% block cabecera %}<h1>Inicio</h1><a class="al {{ datos_color }}" href="{% url 'conexiones' cliente.codigo %}" title="Ver las conexiones">{{ hoy|date:'j M'|lower }}</a>{% endblock %}
 {% block contenido %}
 <div class="kpis{% if numeros|length == 5 %} cinco{% elif numeros|length == 3 %} tres{% endif %}">{% for n in numeros %}{% include 'datos/numero.html' %}{% endfor %}</div>
 <section aria-labelledby="resolver"><div class="sh"><h2 id="resolver">Para resolver{% if avisos_total %} <span class="cuantos">{{ avisos_total }}</span>{% endif %}</h2></div>

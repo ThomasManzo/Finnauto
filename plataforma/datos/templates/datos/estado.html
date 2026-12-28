@@ -1,6 +1,6 @@
 {% extends "datos/base.html" %}
-{% block titulo %}Conexiones{% endblock %}
-{% block cabecera %}<h1>Conexiones</h1><span class="al {% if rojos %}rojo{% elif amarillos %}amarillo{% else %}verde{% endif %}">{{ verdes }} de {{ total_fuentes }} al día</span>{% endblock %}
+{% block titulo %}Detalle de las conexiones{% endblock %}
+{% block cabecera %}{% if cliente %}<a class="lk" href="{% url 'conexiones' cliente.codigo %}">← Conexiones</a>{% endif %}<h1>Todos los clientes</h1><span class="al {% if rojos %}rojo{% elif amarillos %}amarillo{% else %}verde{% endif %}">{{ verdes }} de {{ total_fuentes }} al día</span>{% endblock %}
 {% block contenido %}
 {% for bloque in panel %}
 <section aria-labelledby="cliente-{{ bloque.cliente.id }}">

@@ -219,7 +219,7 @@ tbody tr:hover > * { background: #F1EEE5; }
 .errorlist { color: var(--rojo); font-weight: 600; padding-left: 1.2em; }
 
 /* Por pagar: la lista, la ficha de cada pago y la carga de un comprobante */
-.chip.gris { background: var(--panel); color: var(--suave); } .chip.ambar { background: var(--ambar-papel); color: var(--ambar); }
+:is(.chip, .punto).gris { background: var(--panel); color: var(--suave); } .chip.ambar { background: var(--ambar-papel); color: var(--ambar); }
 .hecho { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin: -10px 0 28px; padding: 12px 18px; border-left: 3px solid var(--verde); background: var(--verde-papel); font-weight: 500; }
 .hecho button { color: var(--tinta); text-decoration: underline; text-underline-offset: 4px; min-height: 26px; }
 .campo { height: 40px; padding: 0 12px; border: 1px solid #CFCABC; border-radius: 6px; background: #FFFEFB; color: var(--tinta); font-size: 15px; max-width: 100%; }
@@ -254,6 +254,13 @@ tbody tr:hover > * { background: #F1EEE5; }
 .aviso { border-left: 3px solid #C28A1C; padding: 4px 0 4px 18px; color: var(--tinta); font-weight: 400; } .aviso p { padding: 12px 0; } .aviso p .bt { margin-top: 8px; }
 dialog { border: 0; padding: 0; background: var(--fondo); color: var(--tinta); width: min(600px, 100vw); max-width: none; height: 100dvh; max-height: none; margin: 0 0 0 auto; box-shadow: -20px 0 60px rgba(27, 26, 23, .18); }
 dialog::backdrop { background: rgba(27, 26, 23, .35); } dialog .ficha { padding: 34px 36px 50px; } dialog .cerrar { position: sticky; top: 14px; float: right; margin: 14px 16px 0 0; width: 38px; height: 38px; text-align: center; font-size: 24px; line-height: 1; border-radius: 6px; z-index: 2; background: var(--fondo); } dialog .cerrar:hover { background: var(--panel); }
+/* Conexiones */
+.sistemas { max-width: 760px; } .sistemas th a { font-weight: 600; text-decoration: none; } .sistemas th a:hover { text-decoration: underline; } .sistemas .bco > :last-child { overflow-wrap: anywhere; } .sistemas thead th { font-weight: 500; }
+.sumar { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(256px, 1fr)); gap: 12px; } .sumar a { display: flex; align-items: center; gap: 13px; min-height: 62px; padding: 0 16px; border: 1px solid var(--linea); border-radius: 8px; text-decoration: none; }
+.sumar a:hover { border-color: var(--tinta); color: var(--tinta); } .sumar b { font-weight: 600; } .sumar .lk { margin-left: auto; white-space: nowrap; }
+@media (max-width: 700px) { .sistemas thead { display: none; } .sistemas tr { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--linea); } .sistemas tbody :is(th, td) { padding: 0; border: 0; } .sistemas tbody th { grid-row: span 2; } .sistemas tbody td { text-align: right; } }
+.ficha h1.bco { font-size: 29px; } .partes-sistema { margin-top: 18px; } .partes-sistema td { text-align: right; } .acciones { display: flex; flex-wrap: wrap; gap: 10px; margin: 22px 0; }
+.pasos { padding-left: 22px; } .pasos li { padding: 0 0 18px 8px; } .pasos li::marker { font: 500 14px var(--mono); color: var(--suave); } .pasos .datos { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; } .pasos label { flex: 1 1 240px; } .pasos .datos .bt { min-height: 40px; }
 @media (max-width: 1000px) { .pagos .hacer { width: 130px; } .pagos .hacer .bt { display: flex; margin: 0 0 6px; } }
 @media (max-width: 700px) {
   .pagos, .pagos tbody { display: block; } .pagos tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; padding: 14px 0; border-bottom: 1px solid var(--linea); } .pagos td, .pagos th { border: 0; padding: 0; width: auto !important; text-align: left; }

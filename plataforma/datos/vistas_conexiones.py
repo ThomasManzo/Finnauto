@@ -1,0 +1,80 @@
+"""«Conexiones»: qué sistemas entran, cómo están y lo que se puede hacer con cada uno."""
+from django.core.exceptions import PermissionDenied
+from django.http import Http404
+from django.shortcuts import redirect, render
+from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
+
+from . import models as m, permisos
+from .bajadas import Fallo, trabajando
+from .conexiones import SISTEMAS, Conector, activas, aplicaciones, con_permiso, panel_de, propia, situacion, usa
+from .conexiones import conexiones as todas
+from .inicio import reconocer
+from .vistas import anotar, menu, pantalla
+from .vistas_pagos import avisar, pantalla_que_guarda
+
+VENCIO = 'link de nuevo'  # Así terminan los motivos cuando el permiso no sirve más.
+CORTADO = (VENCIO, 'Falta autorizar')
+HECHO = {'prender': 'Se están trayendo los datos de {}.', 'actualizar': 'Se está actualizando {}.', 'pausar': '{} quedó en pausa.', 'desconectar': 'Se desconectó {}.'}
+
+
+def base(request, cliente, acceso):
+    return dict(menu(request, cliente), hecho=request.session.pop('hecho', None), puede=acceso.puede_guardar(m.Bajada, cliente))
+
+
+@pantalla('conexiones')
+def conexiones(request, cliente, acceso):
+    filas, sumar = todas(cliente)
+    for f in filas + sumar:
+        f['c'] = dict(reconocer(f['nombre']), caja=f['nombre'] == 'Cajas')
+    anotar(acceso, cliente, m.Bajada, len(filas))
+    contexto = base(request, cliente, acceso)
+    return render(request, 'datos/conexiones.html', dict(contexto, filas=filas, sumar=sumar if contexto['puede'] else [], al_dia=sum(f['color'] == 'verde' for f in filas),
+                  peor=next((c for c in ('rojo', 'amarillo') if any(f['color'] == c for f in filas)), 'verde'), actualizando=any(f['estado'] in ('Actualizando', 'En cola') for f in filas)))
+
+
+@sensitive_post_parameters('codigo')
+@sensitive_variables()
+@pantalla_que_guarda('conexiones')
+def conexion(request, cliente, acceso, sistema):
+    if sistema not in SISTEMAS:
+        raise Http404
+    nombre, error = SISTEMAS[sistema][0], ''
+    if request.method == 'POST':
+        conector, accion = Conector(acceso, cliente), request.POST.get('accion')
+        try:
+            if accion == 'autorizar':
+                conector.autorizar(sistema, request.POST.get('codigo', ''))
+                return redirect('conexion', codigo=cliente.codigo, sistema=sistema)
+            if accion not in HECHO:
+                raise Fallo('No se entendió qué hacer.')
+            getattr(conector, accion)(sistema)
+            avisar(request, HECHO[accion].format(nombre))
+            return redirect('conexiones', codigo=cliente.codigo)
+        except Fallo as fallo:
+            error = str(fallo)
+            if accion == 'autorizar' and VENCIO in error:
+                error = 'Ese código venció o ya se usó. Entrá de nuevo y copiá el que te da.'
+            elif 'HTTP' in error and not acceso.es_interno():
+                error = f'{nombre} no aceptó la conexión. Avisale a finauto.'
+    permitidos, apps, prendidas = con_permiso(cliente), aplicaciones(), activas(cliente)
+    bajadas = {b.fuente: b for b in m.Bajada.objects.filter(cliente=cliente)}
+    s = situacion(sistema, panel_de(cliente), permitidos, bajadas, trabajando(cliente))
+    if s is None and sistema in permisos.FUENTES and sistema not in apps:
+        raise Http404  # Todavía no se puede conectar desde acá.
+    quien = {}
+    if sistema in permitidos:
+        try:
+            quien = permisos.resumen(permisos.leer(cliente, sistema))
+        except Fallo as fallo:
+            error = error or str(fallo)
+    # Lo que no baja porque le falta otro sistema se dice con el enlace para conectarlo.
+    faltan = [(texto, otro, f'{SISTEMAS[otro][0]} está en pausa' if otro in permitidos else f'Falta conectar {SISTEMAS[otro][0]}')
+              for f, texto in SISTEMAS[sistema][1].items() if f not in prendidas for otro in sorted(usa(f) - {sistema}) if propia(otro) not in prendidas
+              if s and (s['prendido'] or sistema in permitidos) and otro in apps]
+    cortado = any(b.activa and b.fallos_seguidos and nombre in b.motivo and any(c in b.motivo for c in CORTADO) for b in bajadas.values())
+    listo = s is not None and not s['prendido'] and (sistema in permitidos or sistema not in permisos.FUENTES)
+    anotar(acceso, cliente, m.Bajada, 1)
+    contexto = base(request, cliente, acceso)
+    return render(request, 'datos/conexion.html', dict(contexto, s=s, sistema=sistema, nombre=nombre, c=reconocer(nombre), error=error, quien=quien.get('nombre') or quien.get('cuenta') or '',
+        faltan=faltan, cortado=cortado, listo=listo or s is None and sistema not in permisos.FUENTES, pausada=bool(s and s['estado'] == 'En pausa'), entrar=permisos.link(sistema) if contexto['puede'] and sistema in apps else '',
+        abrir=cortado or sistema not in permitidos and not (s and s['partes']), conectado=sistema in permitidos), status=400 if request.method == 'POST' else 200)

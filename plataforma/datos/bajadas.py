@@ -5,21 +5,21 @@ import subprocess
 import sys
 import time as reloj
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, time, timedelta, timezone as zona
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import Prefetch
 from django.utils import timezone
 
 from . import models as m
 from .adaptadores.csv_ecommerce import importar_archivo, importar_filas
 from . import memoria
-from .auditoria import abrir_conexion
+from .auditoria import abrir_conexion, registrar
 from .conectores import ARCHIVOS, DESDE, FRECUENTES, LIMITE_RAPIDA, LIMITES, PERMISOS
 from .integridad import ArchivoMemoria, fecha, pendientes, serializar, original
 from .verificacion import CSV_MODELOS, bytes_original
@@ -309,6 +309,49 @@ def correr(bajada, *, ahora=None, forzar=False):
             with transaction.atomic():
                 registrar_resultado(bajada, ahora, False, motivo)
             return False, motivo
+
+
+def trabajando(cliente):
+    """Las fuentes que se están bajando ahora. Solo mira: tomar el candado para averiguarlo podría frenar a la que está por empezar."""
+    with connection.cursor() as cursor:
+        cursor.execute("""SELECT f FROM unnest(%s::text[]) f WHERE EXISTS (SELECT 1 FROM pg_locks
+            WHERE locktype = 'advisory' AND granted AND objsubid = 1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+              AND (classid::bigint << 32 | objid::bigint) = hashtextextended('bajada:' || %s || ':' || f, 0))""", [list(ARCHIVOS), str(cliente.pk)])
+        return {f for f, in cursor.fetchall()}
+
+
+OCUPADA = 'Hay una corrida trabajando; intentá de nuevo cuando termine.'
+
+
+@contextmanager
+def turno(cliente):
+    """Un cambio por vez en las conexiones de un cliente, desde la pantalla o la consola: qué se prende depende de lo que ya está prendido."""
+    with candado_de(f'conexiones:{cliente.pk}', 10) as tomado:
+        if not tomado:
+            raise Fallo(OCUPADA)
+        yield
+
+
+def cambiar(cliente, fuentes, accion, usuario=None, request=None):
+    """Activar, pausar o reintentar: todas o ninguna. Con los candados: al terminar, una corrida guarda su bajada entera y pisaría el cambio."""
+    with ExitStack() as tomados:
+        for fuente in sorted(fuentes):
+            if not tomados.enter_context(candado(cliente, fuente)):
+                raise Fallo(OCUPADA)
+        with transaction.atomic():
+            m.Cliente.objects.select_for_update().get(pk=cliente.pk)
+            for fuente in sorted(fuentes):
+                b, _ = m.Bajada.objects.get_or_create(cliente=cliente, fuente=fuente)
+                # Prender lo que ya anda no borra cómo le fue la última vez.
+                if accion == 'pausar' or accion == 'activar' and not b.activa:
+                    b.activa = accion == 'activar'
+                    ahora = timezone.now()
+                    m.Corrida.objects.update_or_create(cliente=cliente, fuente=fuente, es_control=True,
+                        defaults=dict(inicio=ahora, fin=ahora, estado='ok', original=None, mensaje='',
+                                      detalle_control={'origen': 'plataforma', 'esperando' if b.activa else 'pausada': True}))
+                b.proximo_intento = None
+                b.save()
+                registrar('bajada_' + accion, cliente_id=cliente.pk, modelo='bajada', detalle={'fuente': fuente}, usuario=usuario, request=request)
 
 
 def confirmar_bajas(bajada, numero):

@@ -67,6 +67,7 @@ class SeguridadPrueba(TransactionTestCase):
         m.FlexMensual.objects.create(cliente=cliente, clave='ejemplo', periodo='2026-11-01', proveedor='Ejemplo', importe=1)
         m.PublicidadMensual.objects.create(cliente=cliente, clave='ejemplo', periodo='2026-11-01', plataforma='Ejemplo', importe=1)
         m.Extracto.objects.create(cliente=cliente, nombre='a.pdf', sha256='0', contenido=b'%PDF-', banco='GALICIA', cuenta='1', desde='2026-11-01', hasta='2026-11-01', saldo=1, movimientos=[], saldos={})
+        m.Bajada.objects.create(cliente=cliente, fuente='dolar')
         m.Comprobante.objects.create(cliente=cliente, quien='Ejemplo', importe=1, moneda='ARS', fecha='2026-11-01', vence='2026-11-01')
         m.Adjunto.objects.create(cliente=cliente, nombre='ejemplo.pdf', tipo='application/pdf', sha256='0', contenido=b'%PDF-')
         m.Marca.objects.create(cliente=cliente, origen='Deudas', clave='0', tipo='fecha', dia='2026-11-01', figuraba=1, quedaba=1, quien='Ejemplo', moneda='ARS')
@@ -178,8 +179,8 @@ class SeguridadPrueba(TransactionTestCase):
         self.assertNotEqual(self.client.session.session_key, anterior)
         self.assertEqual(respuesta.cookies['sessionid']['max-age'], '')
         limite = self.client.session['vence_ingreso']
-        respuesta = self.client.get('/estado/')
-        self.assertEqual([p['cliente']['id'] for p in respuesta.context['panel']], [self.a.pk])
+        respuesta = self.client.get('/estado/', follow=True)
+        self.assertEqual(respuesta.context['cliente'], self.a)
         self.assertTrue(m.RegistroAcceso.objects.filter(accion='consulta', cliente=self.a).exists())
         self.assertFalse(m.RegistroAcceso.objects.filter(accion='consulta', cliente=self.b).exists())
         self.assertEqual(self.client.session['vence_ingreso'], limite)
