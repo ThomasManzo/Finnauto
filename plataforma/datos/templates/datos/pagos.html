@@ -19,7 +19,7 @@
   {% if con_tango %}<li>No está lo que Pagos y cobros manda a revisar, salvo los cheques con fecha pasada, que van al final sin sumarse.</li>{% endif %}
   {% else %}<li>Junta lo que llega de Tango, de las listas de cuotas e impuestos, de la planilla y lo que se carga acá. Lo que está en dos lados aparece una sola vez.</li>
   <li>Marcar algo no lo cambia en Tango, en el banco ni en la planilla: solo se anota acá, y se puede deshacer.</li>
-  <li>Un pago marcado se sigue restando en Cash flow hasta que el saldo de esa cuenta lo muestre. Después no se resta más.</li>
+  <li>Un pago marcado se sigue restando en Cash flow hasta que el saldo de esa cuenta lo muestre. Uno con cheque, recién en la fecha del cheque.</li>
   <li>No están los sueldos ni los gastos que Cash flow estima.{% if con_tango %} Lo que Pagos y cobros manda a revisar tampoco.{% endif %}</li>{% endif %}
 </ul></details>
 {% endblock %}

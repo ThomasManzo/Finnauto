@@ -16,7 +16,7 @@ from . import models as m
 from .cargas import normalizar
 from .compromisos import DIA_GASTOS, buscar_repetida, nombre_simple, para_la_caja, vigente
 from .cuentas import COBRAR, DIAS_FOTO, NOMBRES, PAGAR, PROPIOS, TERCEROS, fotos, pendientes, tiene_tango
-from .gestion import COMPROBANTE, a_mano, deudas_cargadas, falta_en_el_saldo
+from .gestion import COMPROBANTE, a_mano, cheques_usados, deudas_cargadas, falta_en_el_saldo
 from .inicio import cajas, dia_corto, dia_y_mes, dolares, pagos, plata
 from .tablas import importe, mostrar
 
@@ -88,7 +88,7 @@ def gastos_fijos(cliente, hoy, hasta):
 
 def salidas(cliente, hoy):
     """Deudas y pagos de contenedores: la misma lista que «Falta pagar», más quién paga cada contenedor."""
-    return [dict(fecha=p['fecha'], tipo='deudas' if p['deuda'] else 'contenedores', quien=p['quien'], concepto=p['concepto'],
+    return [dict(fecha=p['fecha'], tipo=PROPIOS if p['cheque'] else 'deudas' if p['deuda'] else 'contenedores', quien=p['quien'], concepto=p['concepto'],
                  importe=-p['importe'], moneda=p['moneda'], socios=p['socios'], aca=p['origen'] == COMPROBANTE)
             for p in pagos(cliente, hoy)]
 
@@ -125,10 +125,12 @@ def lo_que_queda(cliente, filas):
     """Si las listas de Tango de una empresa son de días distintos, una factura puede seguir pendiente en la vieja y su cheque estar ya en la nueva.
     Lo que suman los cheques nuevos de cada uno se descuenta de sus facturas, empezando por la que vence primero. Devuelve cada renglón con lo que le queda."""
     dias, pagado = fotos(cliente), defaultdict(Decimal)
+    # La factura de un cheque que se marcó acá ya está descontada.
+    marcados = cheques_usados(cliente) | cheques_usados(cliente, cobros=True)
     for f in filas:
         facturas = {PROPIOS: PAGAR, TERCEROS: COBRAR}.get(f['solapa'])
         vieja = dias.get((facturas, f['empresa'])) if facturas else None
-        if not f['codigo'] or f['motivo'] or vieja is None or dias.get((f['solapa'], f['empresa']), vieja) <= vieja:
+        if not f['codigo'] or f['motivo'] or (f['solapa'], f['clave']) in marcados or vieja is None or dias.get((f['solapa'], f['empresa']), vieja) <= vieja:
             continue
         # Del cheque propio se sabe cuándo se hizo; del recibido, en qué lista apareció.
         cuando = f['emision'] if f['solapa'] == PROPIOS else f['llego']

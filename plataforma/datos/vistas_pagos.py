@@ -214,7 +214,7 @@ def hacer(request, cliente, gestion, ficha, origen, clave, clase):
     if accion == 'pagar':
         marca = gestion.pagar(origen, clave, request.POST)
         parcial = marca.importe < marca.quedaba
-        avisar(request, f"{t['uno'].capitalize() + ' parcial de' if parcial else t['hecho'] + ':'} {quien}, {texto(marca.importe, marca.moneda)}." + ' Ahora falta cobrar el cheque.' * getattr(marca, 'falta_cheque', False), marca)
+        avisar(request, f"{t['uno'].capitalize() + ' parcial de' if parcial else t['hecho'] + ':'} {quien}, {texto(marca.importe, marca.moneda)}." + f" {t['cheque']}" * getattr(marca, 'falta_cheque', False), marca)
     elif accion == 'pasar':
         marca = gestion.pasar(origen, clave, request.POST)
         avisar(request, f'{quien} pasó al {dia_corto(marca.dia)}.', marca)
@@ -259,7 +259,7 @@ def formulario(request, cliente, acceso, clave, t):
         raise Http404
     hoy, error, aviso, cruzada, iguales, repetido, borrador, antes = gestion.hoy, '', None, False, [], None, None, None
     puesto = request.POST.dict() if request.method == 'POST' else dict(quien=propio.quien, concepto=propio.concepto, importe=mostrar(propio.importe, 'n'), moneda=propio.moneda, fecha=propio.fecha.isoformat(),
-        vence=propio.vence.isoformat(), cheque=propio.tipo == propio.Tipo.CHEQUE) if propio else dict(moneda='ARS', fecha=hoy.isoformat(), vence='', dia=hoy.isoformat())
+        vence=propio.vence.isoformat(), cheque=propio.tipo in (propio.Tipo.CHEQUE, propio.Tipo.PROPIO)) if propio else dict(moneda='ARS', fecha=hoy.isoformat(), vence='', dia=hoy.isoformat())
     if request.method == 'POST':
         try:
             borrador = gestion.borrador(puesto.get('borrador'))

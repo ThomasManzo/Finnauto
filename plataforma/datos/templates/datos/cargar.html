@@ -13,7 +13,7 @@
     <label>Moneda<select name="moneda" class="campo"><option value="ARS">Pesos</option><option value="USD"{% if puesto.moneda == 'USD' %} selected{% endif %}>Dólares</option></select></label>
     <label>Fecha<input type="date" name="fecha" class="campo" required value="{{ puesto.fecha }}"></label>
     <label>Vence<input type="date" name="vence" class="campo" required value="{{ puesto.vence }}"{% if leyo and falta == 'vence' %} autofocus{% endif %}></label>
-    {% if t.cobro %}<label class="ancho tilde"><input type="checkbox" name="cheque" value="1"{% if puesto.cheque %} checked{% endif %}>Es un cheque</label>{% endif %}
+    <label class="ancho tilde"><input type="checkbox" name="cheque" value="1"{% if puesto.cheque %} checked{% endif %}>Es un cheque{% if not t.cobro %} propio{% endif %}</label>
     {% if not corrige %}<label class="ancho tilde"><input type="checkbox" name="pagado" value="1"{% if puesto.pagado %} checked{% endif %}>{{ t.ya }}</label>
     <div class="ancho campos" data-si="pagado"><label>Qué día<input type="date" name="dia" class="campo" value="{{ puesto.dia }}"></label>
       <label>{{ t.que_cuenta }}<select name="cuenta" class="campo"><option value="">Elegir</option>{% for k, nombre, moneda in cuentas %}<option value="{{ k }}"{% if puesto.cuenta == k %} selected{% endif %}>{{ nombre }}</option>{% endfor %}<option value="otra"{% if puesto.cuenta == 'otra' %} selected{% endif %}>{{ t.otra }}</option></select></label>
