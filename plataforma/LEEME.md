@@ -626,7 +626,8 @@ La otra mitad (tarea 178), con el mismo motor. Junta las facturas y los cheques 
 - **Con un cheque:** la factura queda cobrada y aparece el cheque con su fecha. Si después llega por Tango, es uno solo. Para deshacer la factura, primero se deshace lo marcado en el cheque.
 - **El resto es retención o descuento:** salda la factura y a la caja va lo que entró. También está en los pagos.
 - Lo vencido no se cuenta como ingreso hasta ponerle otra fecha. Los cheques con fecha pasada van en «Cheques para revisar», sin sumar.
-- Falta: pagar con un cheque propio.
+- **Pagar con un cheque propio** (tarea 182): igual que al cobrar. El cheque queda en «Cheques propios» y se resta el día de su fecha; cuando se debita, se marca pagado. Con fecha pasada y sin marcar, se sigue restando.
+  Una factura y su cheque tienen el mismo nombre y el mismo importe: `pagado_con_cheque` evita que lo marcado en una haga desaparecer al otro.
 
 ### Conexiones
 - `/c/<cliente>/conexiones/`: qué sistemas entran, hasta qué día llega cada uno y cómo está. Tocando uno se abre su ficha.

@@ -15,8 +15,8 @@ from django.utils.html import format_html
 from . import models as m
 from .cargas import normalizar
 from .compromisos import DIA_GASTOS, buscar_repetida, nombre_simple, para_la_caja, vigente
-from .cuentas import COBRAR, DIAS_FOTO, NOMBRES, PAGAR, PROPIOS, TERCEROS, fotos, pendientes, tiene_tango
-from .gestion import COMPROBANTE, a_mano, deudas_cargadas, falta_en_el_saldo
+from .cuentas import COBRAR, DIAS_FOTO, NOMBRES, PAGAR, PROPIOS, TERCEROS, es_posterior, fotos, pendientes, tiene_tango
+from .gestion import COMPROBANTE, a_mano, cheques_usados, deudas_cargadas, falta_en_el_saldo
 from .inicio import cajas, dia_corto, dia_y_mes, dolares, pagos, plata
 from .tablas import importe, mostrar
 
@@ -88,7 +88,7 @@ def gastos_fijos(cliente, hoy, hasta):
 
 def salidas(cliente, hoy):
     """Deudas y pagos de contenedores: la misma lista que «Falta pagar», más quién paga cada contenedor."""
-    return [dict(fecha=p['fecha'], tipo='deudas' if p['deuda'] else 'contenedores', quien=p['quien'], concepto=p['concepto'],
+    return [dict(fecha=p['fecha'], tipo=PROPIOS if p['cheque'] else 'deudas' if p['deuda'] else 'contenedores', quien=p['quien'], concepto=p['concepto'],
                  importe=-p['importe'], moneda=p['moneda'], socios=p['socios'], aca=p['origen'] == COMPROBANTE)
             for p in pagos(cliente, hoy)]
 
@@ -104,9 +104,10 @@ def entradas(cliente, hoy):
 
 def sin_repetir(eventos, cliente, hoy, hasta):
     """Una deuda cargada a mano que también está en Tango o en las listas de vencimientos (mismo nombre, importe y fecha) se resta una sola vez."""
-    otras = defaultdict(list)
+    otras, usados = defaultdict(list), cheques_usados(cliente)
     for f, queda in lo_que_queda(cliente, pendientes(cliente, hoy)):
-        if f['solapa'] in (PAGAR, PROPIOS) and not f['motivo']:
+        # Un cheque que ya pagó algo no es además otra deuda, aunque lo que falte sea del mismo importe.
+        if f['solapa'] in (PAGAR, PROPIOS) and not f['motivo'] and (f['solapa'], f['clave']) not in usados:
             # A mano pueden haber cargado la factura entera o lo que falta después del cheque.
             for importe in {f['importe'], queda} - {0}:
                 otras[nombre_simple(f['quien']), importe].append(f['previsto'] or f['fecha'])
@@ -125,14 +126,14 @@ def lo_que_queda(cliente, filas):
     """Si las listas de Tango de una empresa son de días distintos, una factura puede seguir pendiente en la vieja y su cheque estar ya en la nueva.
     Lo que suman los cheques nuevos de cada uno se descuenta de sus facturas, empezando por la que vence primero. Devuelve cada renglón con lo que le queda."""
     dias, pagado = fotos(cliente), defaultdict(Decimal)
+    # La factura de un cheque que se marcó acá ya está descontada.
+    marcados = cheques_usados(cliente) | cheques_usados(cliente, cobros=True)
     for f in filas:
         facturas = {PROPIOS: PAGAR, TERCEROS: COBRAR}.get(f['solapa'])
         vieja = dias.get((facturas, f['empresa'])) if facturas else None
-        if not f['codigo'] or f['motivo'] or vieja is None or dias.get((f['solapa'], f['empresa']), vieja) <= vieja:
+        if not f['codigo'] or f['motivo'] or (f['solapa'], f['clave']) in marcados or vieja is None or dias.get((f['solapa'], f['empresa']), vieja) <= vieja:
             continue
-        # Del cheque propio se sabe cuándo se hizo; del recibido, en qué lista apareció.
-        cuando = f['emision'] if f['solapa'] == PROPIOS else f['llego']
-        if cuando and (cuando > str(vieja) or f['solapa'] == PROPIOS and cuando == str(vieja) and (f['llego'] or '') > cuando):  # Si ya estaba ese día, Tango lo había descontado.
+        if es_posterior(f, vieja):
             pagado[facturas, f['empresa'], f['codigo']] += f['importe']
     quedan = []
     for f in sorted(filas, key=lambda f: f['fecha']):

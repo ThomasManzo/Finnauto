@@ -273,7 +273,7 @@ class TiendanubeTests(unittest.TestCase):
                 llamadas.append(nombre)
                 return resultado
             return ejecutar
-        with tempfile.TemporaryDirectory() as tmp, patch.object(CLI.dolar, 'bajar', side_effect=bajar('dolar', [])), patch.object(CLI.dolar, 'bajar_tipos', side_effect=bajar('dolar_tipos', [])), patch.object(M, 'bajar', side_effect=bajar('ml', ([],0))), patch.object(CLI.mp, 'bajar', side_effect=bajar('mp', ([],''))), patch.object(CLI.mp_saldo, 'bajar', side_effect=bajar('saldo', ([],''))), patch.object(CLI.ads, 'bajar', side_effect=bajar('ads', [])), patch.object(T, 'bajar', side_effect=bajar('tn', ([],0))) as tn:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(CLI.dolar, 'bajar', side_effect=bajar('dolar', [])), patch.object(CLI.dolar, 'bajar_tipos', side_effect=bajar('dolar_tipos', [])), patch.object(M, 'bajar', side_effect=bajar('ml', ([],0))), patch.object(CLI.mp, 'bajar', side_effect=bajar('mp', ([],''))), patch.object(CLI.mp_saldo, 'bajar', side_effect=bajar('saldo', ([],''))), patch.object(CLI.mp_saldo, 'armar_liberaciones'), patch.object(CLI.ads, 'bajar', side_effect=bajar('ads', [])), patch.object(T, 'bajar', side_effect=bajar('tn', ([],0))) as tn:
             self.assertEqual(self.correr(tmp, solo=False), 0)
             self.assertEqual(llamadas, ['ml','mp','saldo','ads','tn','dolar','dolar_tipos'])
             self.assertIsNone(tn.call_args.args[-1])

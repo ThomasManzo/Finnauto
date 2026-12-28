@@ -203,7 +203,7 @@ def pagos(cliente, hoy):
     Una deuda con fecha de pago y sin marcar como pagada se contradice: se suma igual, y se avisa al lado del total."""
     lista, marcas = [], Marcas(cliente, hoy)
     filas = list(m.Carga.objects.filter(cliente=cliente, solapa__in=('Deudas', 'Contenedor_pagos')).values_list('solapa', 'clave', 'datos'))
-    filas += [(COMPROBANTE, str(c.pk), dict(acreedor=c.quien, concepto=c.concepto, importe=c.importe, moneda=c.moneda, vencimiento=c.vence.isoformat(), pagada=False)) for c in por_su_cuenta(cliente, hoy)]
+    filas += [(COMPROBANTE, str(c.pk), dict(acreedor=c.quien, concepto=c.concepto, importe=c.importe, moneda=c.moneda, vencimiento=c.vence.isoformat(), pagada=False, propio=c.tipo == c.Tipo.PROPIO)) for c in por_su_cuenta(cliente, hoy)]
     for origen, clave, d in filas:
         deuda = origen != 'Contenedor_pagos'
         if (d.get('pagada') is not False) if deuda else str(d.get('estado') or '').strip().casefold() != 'previsto':
@@ -215,7 +215,7 @@ def pagos(cliente, hoy):
         fecha = d.get('vencimiento' if deuda else 'fecha')
         vencia, previsto = datetime.fromisoformat(fecha).date() if fecha else None, marcas.dia(origen, clave)
         lista.append(dict(fecha=previsto or vencia, vencia=vencia, previsto=previsto, origen=origen, clave=clave, figura=figura, moneda=str(d['moneda']).strip().upper(),
-            contradice=deuda and bool(d.get('fecha_pago')),
+            contradice=deuda and bool(d.get('fecha_pago')), cheque=origen == COMPROBANTE and d['propio'],
             importe=queda, deuda=deuda, socios=not deuda and normalizar(d.get('pagado_por')) in ('SOCIOS', 'SOCIO'),
             quien=d['acreedor'] if deuda else f"Contenedor {d['contenedor']}", concepto=d.get('concepto') or 'sin concepto',
             contenedor=None if deuda else d['contenedor']))

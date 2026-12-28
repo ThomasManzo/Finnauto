@@ -154,12 +154,13 @@ class CajaFuturaPrueba(Base):
 
     def test_no_mezcla_clientes_y_escapa(self):
         otra = self.cuenta('Mercado Pago', cliente=self.b)
-        self.saldo(otra, HOY, 777)
+        self.saldo(otra, HOY, 45678)
         self.saldo(self.cuenta(), HOY, 1)
         self.gasto('<b>malo</b>')
-        self.carga('Deudas', cliente=self.b, fecha='2026-12-01', acreedor='DEL-OTRO', concepto='x', moneda='ARS', importe='666', vencimiento='2026-12-24', pagada=False)
+        self.carga('Deudas', cliente=self.b, fecha='2026-12-01', acreedor='DEL-OTRO', concepto='x', moneda='ARS', importe='98765', vencimiento='2026-12-24', pagada=False)
         r = self.caja()
-        for ajeno in ('777', 'DEL-OTRO', '666', '<b>malo'):
+        # Con punto: tres cifras sueltas pueden aparecer de casualidad en las claves de la página.
+        for ajeno in ('45.678', 'DEL-OTRO', '98.765', '<b>malo'):
             self.assertNotContains(r, ajeno)
         self.assertContains(r, '&lt;b&gt;malo')
 

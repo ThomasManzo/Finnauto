@@ -554,6 +554,7 @@ class Comprobante(HechoAca):
         PAGAR = "pagar", "A pagar"
         COBRAR = "cobrar", "A cobrar"
         CHEQUE = "cheque", "Cheque de un cliente"
+        PROPIO = "propio", "Cheque propio"
 
     tipo = models.CharField(max_length=6, choices=Tipo.choices, default=Tipo.PAGAR)
     quien = models.CharField(max_length=120)
@@ -565,7 +566,7 @@ class Comprobante(HechoAca):
     borrado_en = models.DateTimeField(null=True)
     # Cuándo se confirmó que no era nada de lo que ya estaba. Solo puede ser lo mismo que algo que llegue después.
     revisado = models.DateTimeField(default=timezone.now)
-    # El número de cada formulario: si llega dos veces, se carga una sola. En un cheque que nació al cobrar una factura, es el grupo de ese cobro.
+    # El número de cada formulario: si llega dos veces, se carga una sola. En un cheque que nació al cobrar o pagar una factura, es el grupo de esa marca.
     envio = models.UUIDField(null=True)
 
     class Meta:
@@ -629,7 +630,7 @@ class Marca(SobrePago):
     # Cuántos pesos se movieron, si no es lo mismo que `importe`: estaba en dólares, o una parte fue retención o descuento.
     pesos = dinero(null=True)
     cuenta = models.CharField(max_length=160, blank=True)
-    # Si se cobró con un cheque que ya estaba en la lista: «origen clave». Así el mismo cheque no paga dos facturas.
+    # Si se cobró o se pagó con un cheque que ya estaba en la lista: «origen clave». Así el mismo cheque no paga dos facturas.
     cheque = models.CharField(max_length=250, blank=True)
     # El mismo pago cargado por dos caminos: se marca en los dos y se resta de la caja una sola vez.
     repetida = models.BooleanField(default=False)
