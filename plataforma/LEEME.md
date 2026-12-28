@@ -478,8 +478,8 @@ Cada computadora tiene su llave. Se crea en ella, queda en su llavero, atada a e
 **huella**, que no es secreta. La llave sirve para un cliente y para los tipos que se le den (`csv`, `tango`, `bancos`, `planilla`, `cargas`).
 
 1. En la computadora, con la configuración en `clientes/<cliente>/privado/envio.json` (el ejemplo está al principio de `enviar.py`):
-   `python herramientas/enviar.py --config <envio.json> --mirar` muestra qué mandaría, y con `--crear-llave` da la huella.
-2. En la plataforma:
+   `python herramientas/enviar.py --config <envio.json> --mirar` muestra qué mandaría, y con `--crear-llave` da el código de esa computadora (su huella).
+2. En la plataforma: Conexiones → Computadoras → Sumar computadora. Lo ve solo el equipo de finauto. O por consola:
 
 ```sh
 .venv/bin/python manage.py llave_envio habilitar --cliente comercio-ejemplo --nombre "notebook" --huella <huella> --tipos tango bancos
@@ -492,6 +492,24 @@ Cada computadora tiene su llave. Se crea en ella, queda en su llavero, atada a e
 Límites: 30 MB por paquete, 120 MB abierto, 200 MB cada Excel al abrirlo, 100 archivos y 300 MB por día y por cliente. A los 20 rechazos en 15 minutos desde una misma dirección, se frena.
 Conviene correr `enviar.py` varias veces por día: aunque no haya nada nuevo, avisa que la computadora sigue ahí. Si pasa más de
 26 horas sin mandar alguno de sus tipos, o uno no entra bien, sale en el mail de avisos. Si una computadora se pierde, se apaga su llave. Para confirmar bajas no hay atajo: se hace en la plataforma, a mano.
+
+## Datos al día en la Mac
+
+En la Mac no hace falta mandar nada: la plataforma lee las carpetas donde ya quedan los archivos de cada cliente. Sin tocar nada de ahí.
+
+```sh
+FINAUTO_ARCHIVOS=/ruta/clientes.json .venv/bin/python manage.py traer             # una pasada
+FINAUTO_ARCHIVOS=/ruta/clientes.json .venv/bin/python manage.py traer --cada 10   # mira cada 10 minutos hasta que se cierre quien lo abrió
+```
+
+`clientes.json` es privado: `{"clientes": [{"codigo": "comercio-ejemplo", "pasos": [["importar_tango", "/ruta/Datos"]]}]}`. Importa solo si algo cambió
+y no más de una vez cada 3 horas. Con esa variable puesta, en «Conexiones» aparece el botón **Actualizar**, que lo hace en el momento.
+
+## Compras
+
+Stock → Compras → Cargar proforma. Lee el Excel del proveedor (`conectores/proforma.py`), suma los productos a «En camino» y deja el anticipo y el saldo
+en «Por pagar». Si las sumas de la proforma no cierran, no completa nada. Los datos bancarios no se leen. Si el contenedor aparece en la planilla con el
+mismo nombre, manda la planilla. Los plazos que propone están al principio de `compras.py`.
 
 ## Cargas a mano desde Excel
 

@@ -1,0 +1,19 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Computadoras{% endblock %}
+{% block cabecera %}<a class="lk" href="{% url 'conexiones' cliente.codigo %}">← Conexiones</a><h1>Computadoras</h1>{% endblock %}
+{% block contenido %}
+{% include 'datos/hecho.html' %}
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<div class="ficha">
+{% for f in filas %}<section><h2>{{ f.nombre }}</h2><table class="partes-sistema"><tbody>
+{% for texto, cuando, mal in f.partes %}<tr><th scope="row">{{ texto }}</th><td>{% if mal %}<span class="punto rojo">Lo último no entró</span>{% elif cuando %}<span class="punto verde">{{ cuando|date:'d/m/Y H:i' }}</span>{% else %}<span class="punto amarillo">Todavía no se comunicó</span>{% endif %}</td></tr>
+{% endfor %}</tbody></table>
+<details class="paso"><summary>Apagar</summary><form method="post" class="datos">{% csrf_token %}<input type="hidden" name="nombre" value="{{ f.nombre }}"><button class="bt" name="accion" value="apagar">Apagar {{ f.nombre }}</button></form></details></section>
+{% endfor %}
+<details class="paso"{% if error or not filas %} open{% endif %}><summary>Sumar computadora</summary><form method="post" class="datos">{% csrf_token %}
+<label>Nombre<input class="campo" name="nombre" required maxlength="60" value="{{ puesto.nombre }}"></label>
+<label>Código de la computadora<input class="campo" name="huella" required maxlength="80" autocomplete="off" autocapitalize="off" spellcheck="false" value="{{ puesto.huella }}"></label>
+<fieldset><legend>Qué manda</legend>{% for t, texto in tipos %}<label class="tilde"><input type="checkbox" name="tipos" value="{{ t }}"{% if t in puesto.tipos %} checked{% endif %}>{{ texto }}</label>{% endfor %}</fieldset>
+<button class="bt p" name="accion" value="habilitar">Sumar</button></form></details>
+</div>
+{% endblock %}
