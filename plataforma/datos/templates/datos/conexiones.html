@@ -1,13 +1,15 @@
 {% extends 'datos/base.html' %}
 {% block titulo %}Conexiones{% endblock %}
-{% block cabecera %}<h1>Conexiones</h1>{% if filas %}{% if interno %}<a class="al {{ peor }}" href="{% url 'estado' %}">{% else %}<span class="al {{ peor }}">{% endif %}{{ al_dia }} de {{ filas|length }} al día{% if interno %}</a>{% else %}</span>{% endif %}{% endif %}{% endblock %}
+{% block cabecera %}<h1>Conexiones</h1>{% if filas %}{% if interno %}<a class="al {{ peor }}" href="{% url 'estado' %}">{% else %}<span class="al {{ peor }}">{% endif %}{{ al_dia }} de {{ filas|length }} al día{% if interno %}</a>{% else %}</span>{% endif %}{% endif %}{% if carpetas and puede %}<form method="post">{% csrf_token %}<button class="bt p"{% if en_curso %} disabled{% endif %}>{% if en_curso %}Actualizando{% else %}Actualizar{% endif %}</button></form>{% endif %}{% endblock %}
 {% block contenido %}
 {% include 'datos/hecho.html' %}
+{% for de, texto in problemas %}<p role="alert">{{ de }}: {{ texto }}</p>{% endfor %}
 {% if filas %}<table class="sistemas"{% if actualizando %} data-refresca{% endif %}><thead><tr><th>Sistema</th><th>Hasta</th><th>Estado</th></tr></thead><tbody>
 {% for f in filas %}<tr><th scope="row"><span class="bco">{% include 'datos/logo.html' with c=f.c %}{% if f.sistema %}<a href="{% url 'conexion' cliente.codigo f.sistema %}" data-ficha>{{ f.nombre }}</a>{% elif f.banco and 'extractos' in pantallas %}<a href="{% url 'extractos' cliente.codigo %}">{{ f.nombre }}</a>{% else %}<span>{{ f.nombre }}{% for lista, dia in f.atras %}<small>{{ lista }}: hasta el {{ dia|date:'d/m/Y' }}</small>{% endfor %}</span>{% endif %}</span></th>
 <td class="fecha">{{ f.hasta|date:'d/m/Y'|default:'—' }}</td><td><span class="punto {{ f.color }}">{{ f.estado }}</span></td></tr>
 {% endfor %}</tbody></table>{% elif not sumar %}<p>Todavía no hay datos conectados.</p>{% endif %}
 {% if puede %}<section><h2>Sumar</h2><ul class="sumar">
 {% for f in sumar %}<li><a href="{% url 'conexion' cliente.codigo f.sistema %}" data-ficha>{% include 'datos/logo.html' with c=f.c %}<b>{{ f.nombre }}</b><span class="lk">Conectar</span></a></li>
-{% endfor %}<li><a href="{% url 'extractos' cliente.codigo %}"><i class="marca" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 9l8-5 8 5M5 9v9M10 9v9M14 9v9M19 9v9M3 20h18"/></svg></i><b>Banco</b><span class="lk">Cargar extracto</span></a></li></ul></section>{% endif %}
+{% endfor %}<li><a href="{% url 'extractos' cliente.codigo %}"><i class="marca" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 9l8-5 8 5M5 9v9M10 9v9M14 9v9M19 9v9M3 20h18"/></svg></i><b>Banco</b><span class="lk">Cargar extracto</span></a></li>{% if interno %}
+<li><a href="{% url 'computadoras' cliente.codigo %}"><i class="marca" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5h14v10H5zM2 19h20"/></svg></i><b>Computadoras</b><span class="lk">Ver</span></a></li>{% endif %}</ul></section>{% endif %}
 {% endblock %}

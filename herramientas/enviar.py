@@ -1,6 +1,6 @@
 """Manda a la plataforma los archivos que esta computadora ya junta. No los cambia, no los mueve y no borra nada.
 
-  enviar.py --config envio.json --crear-llave    una sola vez: crea la llave en el llavero y muestra su huella
+  enviar.py --config envio.json --crear-llave    una sola vez: crea la llave en el llavero y muestra el código para habilitarla
   enviar.py --config envio.json --mirar          dice qué mandaría, sin mandar nada
   enviar.py --config envio.json                  manda lo que cambió desde el último envío bueno
 
@@ -159,7 +159,7 @@ def main(args=None):
         else:
             llave = secrets.token_urlsafe(32)
             keyring.set_password(servicio, servidor, llave)
-        print('Huella (no es secreta):', hashlib.sha256(llave.encode()).hexdigest())
+        print('Código de esta computadora (no es secreto):', hashlib.sha256(llave.encode()).hexdigest())
         return 0
     if not llave:
         print('Falta la llave de esta computadora para esa dirección: usá --crear-llave.')

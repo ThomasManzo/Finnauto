@@ -224,8 +224,9 @@ def pagos(cliente, hoy):
 
 
 def contenedores_en_camino(cliente):
-    return [f.datos for f in m.Carga.objects.filter(cliente=cliente, solapa='Contenedores')
-            if not f.datos.get('llegada_real') and str(f.datos.get('estado') or '').strip().casefold() not in YA_LLEGO]
+    from .compras import renglones
+    filas = [f.datos for f in m.Carga.objects.filter(cliente=cliente, solapa='Contenedores')] + renglones(cliente, 'Contenedores')
+    return [d for d in filas if not d.get('llegada_real') and str(d.get('estado') or '').strip().casefold() not in YA_LLEGO]
 
 
 def en_palabras(dias):
@@ -269,7 +270,7 @@ def por_resolver(cliente, fuentes, lista_pagos, contenedores, hoy, otros=(), int
             avisos.append(dict(orden=(1, fecha), titulo=f"Contenedor {c['contenedor']}: pasó la fecha de llegada",
                 detalle='S' + detalle, resumen='Pasó la fecha de llegada: s' + detalle, contenedor=c['contenedor'],
                 chip='Llegada atrasada', cabeza=f"Contenedor {c['contenedor']}", bajada=f'Se esperaba el {dia_corto(fecha)}', junto=f'se esperaba el {dia_corto(fecha)}',
-                enlace=reverse('tabla', args=[cliente.codigo, 'contenedores']), accion='Ver los contenedores'))
+                enlace=reverse('compra', args=[cliente.codigo, c['compra']]) if c.get('compra') else reverse('tabla', args=[cliente.codigo, 'contenedores']), accion='Ver la compra' if c.get('compra') else 'Ver los contenedores'))
     for aviso in avisos:
         aviso['grave'] = aviso['orden'][0] == 0
     return sorted(juntar(avisos), key=lambda a: a['orden'])
@@ -335,6 +336,23 @@ def avisos_listas(cliente, hoy):
         detalle=', '.join(dict.fromkeys(f['quien'] for f in parecen)) + f". Revisar antes de marcarlo{'s' * varios} pagado{'s' * varios}.",
         chip='A confirmar', cabeza=f"{len(parecen)} vencimiento{'s' * varios}", bajada=', '.join(dict.fromkeys(f['quien'] for f in parecen)) + f". Parece{'n' * varios} pagado{'s' * varios}",
         enlace=reverse('pagos', args=[cliente.codigo]) + '?clase=parecen', accion='Revisar')]
+
+
+def avisos_cheques(cliente, hoy):
+    """Cheques propios que el banco ya debitó y siguen figurando pendientes."""
+    from .gestion import por_pagar
+    if not tiene_tango(cliente) and not m.Comprobante.objects.filter(cliente=cliente, tipo=m.Comprobante.Tipo.PROPIO, borrado_en=None).exists():
+        return []
+    vistos, avisos = [f for f in por_pagar(cliente, hoy) if f.get('cheque') and f.get('debito')], []
+    for seguro in (True, False):  # Con el número es ese cheque; por el importe solo, parece.
+        suyos = [f for f in vistos if bool(f['debito'].get('seguro')) == seguro]
+        if suyos:
+            s, n, quienes = 's' * (len(suyos) != 1), 'n' * (len(suyos) != 1), ', '.join(dict.fromkeys(f['quien'] for f in suyos))
+            cuantos = f'{len(suyos)} cheque{s} propio{s}'
+            avisos.append(dict(orden=(1, max(f['debito']['fecha'] for f in suyos)), titulo=f'El banco ya debitó {cuantos} que figura{n} pendiente{s}' if seguro else f'{cuantos} parece{n} debitado{s}',
+                detalle=f'{quienes}. Falta marcarlo{s} pagado{s}.' if seguro else f'{quienes}. Falta revisarlo{s}.', chip='Falta marcar' if seguro else 'Para revisar', cabeza=cuantos,
+                bajada=f"{quienes}. {'Ya debitado' if seguro else 'Parece' + n + ' debitado'}{s}", enlace=reverse('pagos', args=[cliente.codigo]) + '?clase=parecen', accion='Marcar' if seguro else 'Revisar'))
+    return avisos
 
 
 def avisos_cruce(cliente, hoy):
@@ -490,7 +508,7 @@ def pantalla_inicio(cliente, interno=True):
     fuentes = panel_bajadas([dict(id=cliente.pk, nombre=cliente.nombre)])[0]['fuentes']
     lista_pagos, contenedores = pagos(cliente, hoy), contenedores_en_camino(cliente)
     tango = resumen_inicio(cliente, hoy) if tiene_tango(cliente) else None
-    avisos = por_resolver(cliente, fuentes, lista_pagos, contenedores, hoy, avisos_caja(cliente, hoy, dias) + avisos_tango(cliente, tango, hoy) + avisos_cobros(cliente, hoy) + avisos_listas(cliente, hoy) + avisos_cruce(cliente, hoy), interno)
+    avisos = por_resolver(cliente, fuentes, lista_pagos, contenedores, hoy, avisos_caja(cliente, hoy, dias) + avisos_tango(cliente, tango, hoy) + avisos_cobros(cliente, hoy) + avisos_listas(cliente, hoy) + avisos_cheques(cliente, hoy) + avisos_cruce(cliente, hoy), interno)
 
     ultima = m.Venta.objects.filter(cliente=cliente, fecha__date__lte=hoy).aggregate(fecha=Max('fecha'))['fecha']
     mes, datos, cinta = None, None, cinta_publica(cliente, hoy)

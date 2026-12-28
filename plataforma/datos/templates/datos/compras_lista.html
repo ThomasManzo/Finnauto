@@ -1,0 +1,4 @@
+<table class="pagos"><thead class="saltar"><tr><th>Llega</th><th>Compra</th><th>{% if puede %}Total{% else %}Unidades{% endif %}</th></tr></thead><tbody>{% for x in filas %}<tr>
+  <td class="cuando">{{ x.c.llego|default:x.c.llega|date:'j M'|lower }}</td>
+  <th scope="row"><a href="{% url 'compra' cliente.codigo x.c.pk %}">{{ x.c.nombre }}</a><small>{{ x.c.proveedor }} · {{ x.unidades }} unidades</small><span class="chip {{ x.chip.1|default:'gris' }}">{{ x.chip.0 }}</span>{% for f in x.pagos %} <span class="chip {% if f.dias < 0 %}rojo{% else %}gris{% endif %}">Falta pagar {{ f.texto }}</span>{% endfor %}</th>
+  <td class="num">{% if puede %}{{ x.total }}{% else %}{{ x.unidades }}{% endif %}</td></tr>{% endfor %}</tbody></table>

@@ -280,9 +280,11 @@ def deudas_repetidas(cliente, ocupados=()):
 
 def por_su_cuenta(cliente, hoy):
     """Los comprobantes que hay que sumar aparte: los que no están en otra lista, o están en una que hoy no se suma."""
+    from .compras import pagos_reemplazados
     from .compromisos import vencimientos
     from .cuentas import armar
-    suyos, unidos = list(comprobantes(cliente)), vinculos(cliente)
+    ajenos = pagos_reemplazados(cliente)
+    suyos, unidos = [c for c in comprobantes(cliente) if c.pk not in ajenos], vinculos(cliente)
     cuales = {f['pago'][0] for f in unidos.values() if not f['baja']}
     # Una factura que quedó para revisar y una cuota vencida no se restan en la caja: ahí el comprobante es lo único que la cuenta.
     aparte = {(f['solapa'], f['clave']) for f in armar(cliente, hoy)[0] if f['solapa'] == PAGAR and f['motivo']} if PAGAR in cuales else set()
@@ -297,8 +299,10 @@ def por_su_cuenta(cliente, hoy):
 
 def deudas_cargadas(cliente, hoy, estimar=False):
     """Las deudas de la planilla y los comprobantes cargados acá, con la misma forma."""
+    from .compras import pagos_reemplazados
     marcas = Marcas(cliente, hoy, estimar)
-    suyos = list(comprobantes(cliente))
+    ajenos = pagos_reemplazados(cliente)
+    suyos = [c for c in comprobantes(cliente) if c.pk not in ajenos]
     if suyos:  # El cheque que paga una factura no es otro gasto: ya cuenta la factura, que es la que dice de qué mes es.
         usados = cheques_usados(cliente)
         suyos = [c for c in suyos if (COMPROBANTE, str(c.pk)) not in usados]
@@ -319,14 +323,15 @@ def deudas_cargadas(cliente, hoy, estimar=False):
 
 def por_pagar(cliente, hoy):
     """Un renglón por cosa a pagar, venga de donde venga. Lo que está por dos caminos es un renglón solo."""
-    from .compromisos import CERCA, CUOTAS, buscar_debitos, hay_listas, nombre_simple, vencimientos
-    from .cuentas import pendientes, tiene_tango
+    from .compromisos import CERCA, CUOTAS, buscar_cheques, buscar_debitos, hay_listas, nombre_simple, vencimientos
+    from .cuentas import CON_FECHA_PASADA, pendientes, tiene_tango
     from .inicio import pagos
     filas = []
     if tiene_tango(cliente):
         filas += [dict(origen=f['solapa'], clave=f['clave'], clase='Proveedores' if f['solapa'] == PAGAR else 'Cheques propios', quien=f['quien'], concepto=f['detalle'], empresa=f['empresa'],
-                       fecha=f['fecha'], previsto=f['previsto'], importe=f['importe'], figura=f['figura'], total=f['total'], moneda='ARS', cheque=f['solapa'] == PROPIOS)
-                  for f in pendientes(cliente, hoy) if f['solapa'] in (PAGAR, PROPIOS) and not f['motivo'] and f['importe'] > 0]
+                       fecha=f['fecha'], previsto=f['previsto'], importe=f['importe'], figura=f['figura'], total=f['total'], moneda='ARS', cheque=f['solapa'] == PROPIOS,
+                       numero=f['numero'], emision=f['emision'] and date.fromisoformat(f['emision']), aparte=bool(f['motivo']))
+                  for f in pendientes(cliente, hoy) if f['solapa'] in (PAGAR, PROPIOS) and (not f['motivo'] or f['solapa'] == PROPIOS and f['motivo'] in CON_FECHA_PASADA) and f['importe'] > 0]
     if hay_listas(cliente):
         lista = vencimientos(cliente, hoy)
         buscar_debitos(cliente, lista, hoy)
@@ -338,6 +343,8 @@ def por_pagar(cliente, hoy):
         f['gemelos'] = []
         if (f['origen'], f['clave']) in usados:
             continue  # Un cheque que ya pagó algo no es además otra deuda del mismo importe.
+        if f.get('aparte'):
+            continue  # No está sumado: juntarlo con lo cargado a mano lo haría desaparecer de la cuenta.
         # Lo vencido con bancos e impuestos no se resta en la caja: juntarlo con lo cargado a mano lo haría desaparecer de la cuenta.
         if f['clase'] in ('Proveedores', 'Cheques propios') or (f['previsto'] or f['fecha']) >= hoy:
             repetidas[nombre_simple(f['quien']), f['importe']].append(f)
@@ -352,13 +359,14 @@ def por_pagar(cliente, hoy):
         if p['origen'] == COMPROBANTE and p['clave'] in ya:
             continue
         fila = dict(origen=p['origen'], clave=p['clave'], clase='Contenedores' if not p['deuda'] else 'Cheques propios' if p['cheque'] else 'Cargado a mano', cheque=p['cheque'], quien=p['quien'], concepto=p['concepto'], empresa='', fecha=p['vencia'], previsto=p['previsto'],
-                    importe=p['importe'], figura=p['figura'], moneda=p['moneda'], gemelos=[], socios=p['socios'])
+                    importe=p['importe'], figura=p['figura'], moneda=p['moneda'], gemelos=[], socios=p['socios'], numero=None, emision=None)
         iguales = [f for n in {nombre_simple(p['quien']), nombre_simple(p['concepto'])} for f in repetidas.get((n, p['importe']), ())
                    if not f['gemelos'] and p['origen'] == 'Deudas' and p['moneda'] == 'ARS' and (p['vencia'] is None or abs((f['fecha'] - p['vencia']).days) <= CERCA)]
         if iguales:
             iguales[0]['gemelos'].append(fila)
         else:
             filas.append(fila)
+    buscar_cheques(cliente, [f for f in filas if f.get('cheque') and f['fecha'] and f['moneda'] == 'ARS' and f['importe'] == f['figura']], hoy)
     return completar(cliente, hoy, filas)
 
 
@@ -635,7 +643,7 @@ class Gestion:
         repetido = None
         if archivo:
             misma = misma_factura(archivo.leido)
-            repetido = adjuntos(self.cliente).filter(Q(sha256=archivo.sha256) | Q(**misma) if misma else Q(sha256=archivo.sha256)).exclude(origen=menos[0], clave=menos[1]).first()
+            repetido = adjuntos(self.cliente).exclude(origen='Compra').filter(Q(sha256=archivo.sha256) | Q(**misma) if misma else Q(sha256=archivo.sha256)).exclude(origen=menos[0], clave=menos[1]).first()
         return iguales, repetido
 
     def cargado(self, envio):

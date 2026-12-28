@@ -11,6 +11,8 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 from unittest.mock import patch
 
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import connection
@@ -124,6 +126,32 @@ class RecepcionPrueba(TransactionTestCase):  # Los rechazos se anotan aparte: as
         self.assertIn('APAGADA', comando('ver', '--cliente', 'b'))
         self.assertEqual(self.mandar(codigo='b', llave='dos').status_code, 401)
 
+
+    def test_desde_la_pantalla(self):
+        url, datos = '/c/b/conexiones/computadoras/', dict(accion='habilitar', nombre=' Notebook  de prueba ', huella=huella('tres').upper(), tipos=['csv'])
+        quien = get_user_model().objects.create_user(username='dueño')
+        m.Membresia.objects.create(cliente=self.b, usuario=quien, rol='dueno')
+        self.client.force_login(quien)
+        self.assertEqual((self.client.get(url).status_code, self.client.post(url, datos).status_code), (404, 404))
+        self.assertNotContains(self.client.get('/c/b/conexiones/'), 'computadoras')
+        permisos = {p.codename: p for p in Permission.objects.filter(codename__in=['ver_todos_los_clientes', 'administrar_todos_los_clientes'])}
+        equipo = get_user_model().objects.create_user(username='equipo')
+        equipo.user_permissions.add(permisos['ver_todos_los_clientes'])
+        self.client.force_login(equipo)
+        self.assertEqual(self.client.post(url, datos).status_code, 404)
+        equipo.user_permissions.add(permisos['administrar_todos_los_clientes'])
+        self.assertContains(self.client.get('/c/b/conexiones/'), url)
+        for mal in (dict(huella='x'), dict(nombre=' '), dict(tipos=[]), dict(tipos=['otro']), dict(huella=huella('llave-inventada'))):
+            self.assertEqual(self.client.post(url, dict(datos, **mal)).status_code, 400)
+        self.assertRedirects(self.client.post(url, datos), url)
+        self.assertEqual(self.client.post(url, dict(datos, huella=huella('cuatro'))).status_code, 400)  # No pisa una que anda.
+        self.assertEqual(self.mandar(codigo='b', llave='tres', contenido=paquete(ejemplos())).status_code, 200)
+        self.assertContains(self.client.get(url), 'punto verde')
+        hecho = m.RegistroAcceso.objects.get(accion='llave_habilitada')
+        self.assertEqual((hecho.usuario, hecho.cliente, hecho.detalle['nombre']), (equipo, self.b, 'Notebook de prueba'))
+        self.assertRedirects(self.client.post('/c/a/conexiones/computadoras/', dict(accion='apagar', nombre='notebook')), '/c/a/conexiones/computadoras/')
+        self.assertEqual((self.mandar().status_code, self.mandar(codigo='b', llave='tres', tipo='tango').status_code), (401, 401))
+        self.assertEqual(self.client.post(url, dict(accion='apagar', nombre='notebook')).status_code, 400)
 
     def test_avisa_si_la_computadora_se_calla_o_manda_mal(self):
         ahora = timezone.now()

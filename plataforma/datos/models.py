@@ -573,6 +573,24 @@ class Comprobante(HechoAca):
         constraints = [models.UniqueConstraint(fields=('cliente', 'envio'), name='comprobante_envio')]
 
 
+class Compra(HechoAca):
+    """Una compra de mercadería cargada a mano, casi siempre desde una proforma. Lo que falta pagar son comprobantes: acá quedan sus números.
+    Si después aparece el mismo contenedor en la planilla, manda la planilla."""
+    nombre = models.CharField(max_length=80)
+    proveedor = models.CharField(max_length=120)
+    fecha = models.DateField()
+    llega = models.DateField()
+    llego = models.DateField(null=True)
+    total = dinero()  # Siempre en dólares.
+    productos = models.JSONField()  # Uno por renglón: sku, unidades y fob, como texto.
+    pagos = models.JSONField(default=list)
+    borrado_en = models.DateTimeField(null=True)
+    envio = models.UUIDField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('cliente', 'envio'), name='compra_envio')]
+
+
 class SobrePago(HechoAca):
     """Dice de qué pago pendiente se trata: de dónde viene y su clave, que es la misma de una bajada a otra."""
     origen = models.CharField(max_length=100, blank=True)

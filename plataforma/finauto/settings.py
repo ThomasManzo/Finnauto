@@ -185,3 +185,5 @@ BAJAR_AL_MOMENTO = DEBUG
 FINAUTO_NOTICIAS = os.environ.get('FINAUTO_NOTICIAS') == '1'
 # Carpeta de esta máquina con el logo de cada cliente (<codigo>.png). Vacía: se ve la inicial.
 LOGOS_CLIENTES = os.environ.get('FINAUTO_LOGOS', '').strip()
+# Solo en la Mac: la lista privada de carpetas de donde se toman los archivos de cada cliente. Vacía, no se mira ninguna.
+ARCHIVOS_CLIENTES = os.environ.get('FINAUTO_ARCHIVOS', '').strip()

@@ -1,0 +1,9 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Compras{% endblock %}
+{% block cabecera %}<a class="lk" href="{% url 'stock' cliente.codigo %}">← Stock</a><h1>Compras</h1>{% if puede %}<span class="aire"></span><a class="bt p" href="{% url 'cargar_compra' cliente.codigo %}">Cargar proforma</a>{% endif %}{% endblock %}
+{% block contenido %}
+{% include 'datos/hecho.html' %}
+{% if not vienen and not llegaron %}<p class="suave">No hay compras cargadas.</p>{% endif %}
+{% if vienen %}<section><div class="sh"><h2>En camino</h2></div>{% include 'datos/compras_lista.html' with filas=vienen %}</section>{% endif %}
+{% if llegaron %}<section><div class="sh"><h2>Llegaron</h2></div>{% include 'datos/compras_lista.html' with filas=llegaron %}</section>{% endif %}
+{% endblock %}

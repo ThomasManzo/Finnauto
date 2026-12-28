@@ -2,14 +2,15 @@
 from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from django.shortcuts import redirect, render
+from django.utils.dateparse import parse_datetime
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 
-from . import models as m, permisos
+from . import computadoras as equipos, models as m, permisos, traer
 from .bajadas import Fallo, trabajando
 from .conexiones import SISTEMAS, Conector, activas, aplicaciones, con_permiso, panel_de, propia, situacion, usa
 from .conexiones import conexiones as todas
 from .inicio import reconocer
-from .vistas import anotar, menu, pantalla
+from .vistas import anotar, menu
 from .vistas_pagos import avisar, pantalla_que_guarda
 
 VENCIO = 'link de nuevo'  # Así terminan los motivos cuando el permiso no sirve más.
@@ -21,15 +22,49 @@ def base(request, cliente, acceso):
     return dict(menu(request, cliente), hecho=request.session.pop('hecho', None), puede=acceso.puede_guardar(m.Bajada, cliente))
 
 
-@pantalla('conexiones')
+@pantalla_que_guarda('conexiones')
 def conexiones(request, cliente, acceso):
+    carpetas = traer.se_puede(cliente)
+    if request.method == 'POST':
+        if not carpetas or not acceso.puede_guardar(m.Bajada, cliente):
+            raise PermissionDenied
+        traer.traer_ya(cliente)
+        acceso._registrar('carpetas_actualizadas', m.Bajada, cliente_id=cliente.pk)
+        avisar(request, 'Se están trayendo los datos.')
+        return redirect('conexiones', codigo=cliente.codigo)
     filas, sumar = todas(cliente)
     for f in filas + sumar:
         f['c'] = dict(reconocer(f['nombre']), caja=f['nombre'] == 'Cajas')
     anotar(acceso, cliente, m.Bajada, len(filas))
     contexto = base(request, cliente, acceso)
-    return render(request, 'datos/conexiones.html', dict(contexto, filas=filas, sumar=sumar if contexto['puede'] else [], al_dia=sum(f['color'] == 'verde' for f in filas),
-                  peor=next((c for c in ('rojo', 'amarillo') if any(f['color'] == c for f in filas)), 'verde'), actualizando=any(f['estado'] in ('Actualizando', 'En cola') for f in filas)))
+    en_curso = carpetas and traer.trayendo()
+    return render(request, 'datos/conexiones.html', dict(contexto, carpetas=carpetas, en_curso=en_curso, problemas=traer.problemas(cliente) if carpetas and acceso.es_interno() else [], filas=filas, sumar=sumar if contexto['puede'] else [], al_dia=sum(f['color'] == 'verde' for f in filas),
+                  peor=next((c for c in ('rojo', 'amarillo') if any(f['color'] == c for f in filas)), 'verde'), actualizando=en_curso or any(f['estado'] in ('Actualizando', 'En cola') for f in filas)))
+
+
+@pantalla_que_guarda('conexiones')
+def computadoras(request, cliente, acceso):
+    """Qué computadoras mandan archivos. Es del equipo de finauto: hay que instalarles el programa."""
+    if not acceso.es_interno() or not acceso.puede_guardar(m.Bajada, cliente):
+        raise Http404
+    puesto, error = {}, ''
+    if request.method == 'POST':
+        quien, nombre = dict(usuario=request.user, request=request), request.POST.get('nombre', '')
+        try:
+            if request.POST.get('accion') == 'apagar':
+                equipos.apagar(cliente, nombre, **quien)
+                avisar(request, f'Se apagó {nombre}: ya no puede mandar nada.')
+            else:
+                puesto = dict(nombre=nombre, huella=request.POST.get('huella', '').strip().lower(), tipos=request.POST.getlist('tipos'))
+                equipos.habilitar(cliente, **puesto, **quien)
+                avisar(request, f"Quedó habilitada {' '.join(nombre.split())}.")
+            return redirect('computadoras', codigo=cliente.codigo)
+        except Fallo as fallo:
+            error = str(fallo)
+    filas = [dict(nombre=l.nombre, pk=l.pk, partes=[(equipos.TIPOS.get(t, t), l.contactos.get(t) and parse_datetime(l.contactos[t]), t in l.con_problemas) for t in l.tipos])
+             for l in m.LlaveEnvio.objects.filter(cliente=cliente, activa=True).order_by('nombre')]
+    anotar(acceso, cliente, m.LlaveEnvio, len(filas))
+    return render(request, 'datos/computadoras.html', dict(base(request, cliente, acceso), filas=filas, tipos=equipos.TIPOS.items(), puesto=puesto, error=error), status=400 if error else 200)
 
 
 @sensitive_post_parameters('codigo')

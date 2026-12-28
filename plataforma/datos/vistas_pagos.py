@@ -46,7 +46,8 @@ def presentar(f, hoy):
     if f.get('pagado'):
         chips.append((f"Ya está marcado como {lado(f['origen'])['hecho'].lower()}", 'verde'))
     if f.get('debito'):
-        chips.append((f"Parece pagado el {dia_corto(f['debito']['fecha'])}", 'ambar'))
+        seguro = f['debito'].get('seguro')
+        chips.append((f"{'El banco lo debitó' if seguro else 'Parece pagado'} el {dia_corto(f['debito']['fecha'])}", 'verde' if seguro else 'ambar'))
     if f.get('socios'):
         chips.append(('Lo pagan los socios', ''))
     dias = (f['cuando'] - hoy).days if f['cuando'] else None
@@ -148,7 +149,7 @@ def pendiente(request, cliente, acceso, t):
         return render(request, 'datos/pagos_hechos.html', dict(contexto, hechos=lista, dias=DIAS_HECHOS))
     todas = (por_cobrar if t['cobro'] else por_pagar)(cliente, hoy)
     # Los filtros que se ofrecen son los que tienen algo.
-    clases = [(slugify(c), c) for c in CLASES if any(f['clase'] == c for f in todas)] + [('parecen', 'Parecen pagados')] * any(f.get('debito') for f in todas)
+    clases = [(slugify(c), c) for c in CLASES if any(f['clase'] == c for f in todas)] + [('parecen', 'Ya debitados' if all(f['debito'].get('seguro') for f in todas if f.get('debito')) else 'Parecen pagados')] * any(f.get('debito') for f in todas)
     clase = request.GET.get('clase', '')
     clase = clase if clase in dict(clases) else ''
     filas = [f for f in todas if not clase or (f.get('debito') if clase == 'parecen' else slugify(f['clase']) == clase)]
