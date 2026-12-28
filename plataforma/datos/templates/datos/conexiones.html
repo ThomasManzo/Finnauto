@@ -3,6 +3,7 @@
 {% block cabecera %}<h1>Conexiones</h1>{% if filas %}{% if interno %}<a class="al {{ peor }}" href="{% url 'estado' %}">{% else %}<span class="al {{ peor }}">{% endif %}{{ al_dia }} de {{ filas|length }} al día{% if interno %}</a>{% else %}</span>{% endif %}{% endif %}{% if carpetas and puede %}<form method="post">{% csrf_token %}<button class="bt p"{% if en_curso %} disabled{% endif %}>{% if en_curso %}Actualizando{% else %}Actualizar{% endif %}</button></form>{% endif %}{% endblock %}
 {% block contenido %}
 {% include 'datos/hecho.html' %}
+{% for de, texto in problemas %}<p role="alert">{{ de }}: {{ texto }}</p>{% endfor %}
 {% if filas %}<table class="sistemas"{% if actualizando %} data-refresca{% endif %}><thead><tr><th>Sistema</th><th>Hasta</th><th>Estado</th></tr></thead><tbody>
 {% for f in filas %}<tr><th scope="row"><span class="bco">{% include 'datos/logo.html' with c=f.c %}{% if f.sistema %}<a href="{% url 'conexion' cliente.codigo f.sistema %}" data-ficha>{{ f.nombre }}</a>{% elif f.banco and 'extractos' in pantallas %}<a href="{% url 'extractos' cliente.codigo %}">{{ f.nombre }}</a>{% else %}<span>{{ f.nombre }}{% for lista, dia in f.atras %}<small>{{ lista }}: hasta el {{ dia|date:'d/m/Y' }}</small>{% endfor %}</span>{% endif %}</span></th>
 <td class="fecha">{{ f.hasta|date:'d/m/Y'|default:'—' }}</td><td><span class="punto {{ f.color }}">{{ f.estado }}</span></td></tr>

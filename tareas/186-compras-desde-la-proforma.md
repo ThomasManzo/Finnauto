@@ -13,3 +13,11 @@ La versión de la 97 era para la planilla de Google. Esta vive dentro de la plat
 - Las fechas propuestas salen de la proforma y de cuatro plazos fijos (`compras.py`): 3 días hasta el anticipo, 45 hábiles de fabricación, saldo 5 días antes de salir, 60 de viaje. Se cambian antes de cargar.
 - Si después el contenedor aparece en la planilla con el mismo nombre, manda la planilla.
 - No calcula la nacionalización (aduana, flete, despachante): esos pagos se cargan aparte.
+
+## Qué hice (28/12/2026)
+- Modelo `Compra` (migración 0027), `compras.py`, `conectores/proforma.py`, `vistas_compras.py` y cuatro plantillas.
+
+## Revisión de Astra (28/12/2026)
+- Cada pago de la planilla reemplaza al del mismo importe, no a todos los de la compra.
+- El lector entiende subtotales por bloque, y no completa nada si un número puede leerse de dos formas («1.000») o hay más de 200 productos.
+- Al elegir otro archivo se empieza de cero. Si la compra está en la planilla, la llegada se cambia allá y acá se muestra la de allá.

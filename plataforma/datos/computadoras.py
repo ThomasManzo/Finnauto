@@ -24,7 +24,8 @@ def habilitar(cliente, nombre, huella, tipos, cambiar=False, **quien):
     datos = dict(huella=huella, tipos=tipos, activa=True, contactos={}, con_problemas=[], creada=timezone.now())
     try:
         with transaction.atomic():
-            anterior = m.LlaveEnvio.objects.select_for_update().filter(cliente=cliente, nombre=nombre).first()
+            m.Cliente.objects.select_for_update().get(pk=cliente.pk)  # De a una alta por vez.
+            anterior = m.LlaveEnvio.objects.filter(cliente=cliente, nombre=nombre).first()
             if anterior and anterior.activa and not cambiar:
                 raise Fallo('Ya hay una computadora con ese nombre.')
             # Si la computadora se cambió, su nombre pasa a la llave nueva y la vieja deja de servir.

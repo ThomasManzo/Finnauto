@@ -9,7 +9,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-FILAS, COLUMNAS, MEMORIA = 2000, 100, 1024 ** 3
+FILAS, COLUMNAS, RENGLONES, MEMORIA = 2000, 100, 200, 1024 ** 3
 MESES = ('jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec')
 BANCO = re.compile(r'\s*(bank|banking|beneficiary|swift|datos bancarios)', re.I)
 TITULOS = {'modelo': r'(factory|item)?(modelo?|item|description)(no|number)?', 'color': r'colou?r', 'unidades': r'(qty|quantity|unidades|cantidad)(pcs|units|sets)?',
@@ -32,6 +32,8 @@ def filas(ruta):
 def numero(v):
     if isinstance(v, bool) or v is None:
         return None
+    if isinstance(v, str) and re.fullmatch(r'\D*\d{1,3}(\.\d{3})+\D*', v):
+        return None  # «1.000» puede ser mil o uno: se completa a mano.
     limpio = str(v) if isinstance(v, (int, float)) else re.sub(r'(?i)us\$|usd|\$|\s', '', str(v))
     if not re.fullmatch(r'\d+(,\d{3})*(\.\d+)?', limpio):
         return None
@@ -58,7 +60,8 @@ def dia(v):
 
 
 def leer(matriz):
-    r, productos, columnas, modelo, total = {}, [], None, '', None
+    r, productos, columnas, modelo, total, dudosa, parte = {}, [], None, '', None, False, Decimal(0)
+    toda = lambda: sum((Decimal(p['unidades']) * Decimal(p['fob']) for p in productos), Decimal(0))
     for fila in matriz:
         textos = [v.strip() for v in fila if isinstance(v, str) and v.strip()]
         if any(BANCO.match(t) for t in textos):
@@ -90,22 +93,31 @@ def leer(matriz):
                 if numeros:
                     r[campo] = str(numeros[-1].quantize(Decimal('0.01')))
         if re.search(r'\b(in|grand|sub)?\s*total\b', junto, re.I):
-            total = total or numero(celda('total'))
+            este = numero(celda('total'))
+            if este is not None and productos:
+                # Puede ser el total de todo o el de un bloque. Si no es ninguno de los dos, algún renglón no se entendió.
+                if min(abs(este - toda()), abs(este - (toda() - parte))) > 1:
+                    return {}
+                total, parte = este, toda()
             continue
         unidades, fob = numero(celda('unidades')), numero(celda('fob'))
-        if columnas and total is None and unidades and fob:
+        escrito = [c for c in (celda('unidades'), celda('fob')) if re.search(r'\d', str(c or ''))]
+        if isinstance(celda('fob'), str) and re.fullmatch(r'\D*\d{1,3},\d{3}\D*', celda('fob')):
+            fob = None  # «2,500» puede ser dos y medio.
+        dudosa = dudosa or bool(escrito) and not (unidades and fob)
+        if columnas and unidades and fob:
             modelo = str(celda('modelo') or modelo).strip()  # Un modelo con varios colores se escribe una sola vez.
             suma = numero(celda('total'))
             if unidades != int(unidades) or suma is not None and abs(unidades * fob - suma) > 1:
                 return {}
             productos.append(dict(modelo=modelo[:60], color=str(celda('color') or '').strip()[:30], unidades=str(int(unidades)), fob=str(fob)))
-    suma = sum((Decimal(p['unidades']) * Decimal(p['fob']) for p in productos), Decimal(0))
-    # Si un renglón no se entendió, el total no da: es mejor que lo complete una persona.
-    if not productos or total is not None and abs(suma - total) > 1:
+    suma = toda()
+    # Si un renglón no se entendió, el total no da: es mejor que lo complete una persona. Lo último que se leyó tiene que ser un total.
+    if not productos or len(productos) > RENGLONES or total is None and dudosa or total is not None and suma != parte:
         return {}
     if 'anticipo' in r and 'saldo' in r and abs(Decimal(r['anticipo']) + Decimal(r['saldo']) - suma) > 1:
         del r['anticipo'], r['saldo']
-    return dict(r, productos=productos[:200])
+    return dict(r, productos=productos)
 
 
 def main():

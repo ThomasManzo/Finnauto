@@ -83,7 +83,7 @@ class Traer(TransactionTestCase):
         ventas = m.Venta.objects.count()
         (self.datos / 'ml_ventas.csv').write_text('cualquier,cosa\n1,2\n')
         self.envejecer(900)
-        self.assertEqual(self.pasada(forzar=True), (False, ['ejemplo · importar_csv: Algún archivo no entró. Se ve en Conexiones.']))
+        self.assertEqual(self.pasada(forzar=True), (False, ['ejemplo · importar_csv: Algún archivo no entró.']))
         self.assertEqual((m.Venta.objects.count(), self.pasada()[1]), (ventas, []))
         self.hace(hours=7)
         self.assertEqual(len(self.pasada()[1]), 1)
@@ -96,12 +96,24 @@ class Traer(TransactionTestCase):
         self.configurar(['importar_bancos', str(self.base / 'no-existe')], ['importar_csv', str(self.datos)])
         bien, dicho = self.pasada()
         self.assertEqual((bien, len(dicho), self.corridas()), (False, 2, 1))
+        self.assertEqual(traer.problemas(self.cliente), [('Bancos', 'No hay archivos en la carpeta.')])
+
+    def test_si_cambian_mientras_se_leen_no_queda_al_dia(self):
+        real = traer.importar
+        def y_cambia(*a):
+            real(*a)
+            self.envejecer(700)
+        with patch.object(traer, 'importar', y_cambia):
+            self.assertFalse(self.pasada()[0])
+        self.assertEqual((self.pasada(), traer.problemas(self.cliente)), ((True, ['ejemplo · importar_csv: Al día.']), []))
 
     def test_solo_un_cliente_y_de_a_una(self):
         self.assertEqual(self.pasada(codigo='otro'), (True, []))
         with conexion_independiente() as otra:
             otra.execute('SELECT pg_advisory_lock(hashtextextended(%s, 0))', [traer.CLAVE])
             self.assertEqual((traer.trayendo(), self.pasada()[1]), (True, ['Ya se están trayendo los archivos.']))
+            with patch.object(traer, 'ESPERA_BOTON', 0):
+                self.assertFalse(self.pasada(forzar=True)[0])  # Lo que pidió una persona no se da por hecho.
         self.assertEqual(self.corridas(), 0)
 
     def test_una_lista_rota_o_con_otro_comando(self):

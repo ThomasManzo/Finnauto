@@ -38,7 +38,7 @@ def conexiones(request, cliente, acceso):
     anotar(acceso, cliente, m.Bajada, len(filas))
     contexto = base(request, cliente, acceso)
     en_curso = carpetas and traer.trayendo()
-    return render(request, 'datos/conexiones.html', dict(contexto, carpetas=carpetas, en_curso=en_curso, filas=filas, sumar=sumar if contexto['puede'] else [], al_dia=sum(f['color'] == 'verde' for f in filas),
+    return render(request, 'datos/conexiones.html', dict(contexto, carpetas=carpetas, en_curso=en_curso, problemas=traer.problemas(cliente) if carpetas and acceso.es_interno() else [], filas=filas, sumar=sumar if contexto['puede'] else [], al_dia=sum(f['color'] == 'verde' for f in filas),
                   peor=next((c for c in ('rojo', 'amarillo') if any(f['color'] == c for f in filas)), 'verde'), actualizando=en_curso or any(f['estado'] in ('Actualizando', 'En cola') for f in filas)))
 
 

@@ -343,13 +343,16 @@ def avisos_cheques(cliente, hoy):
     from .gestion import por_pagar
     if not tiene_tango(cliente) and not m.Comprobante.objects.filter(cliente=cliente, tipo=m.Comprobante.Tipo.PROPIO, borrado_en=None).exists():
         return []
-    vistos = [f for f in por_pagar(cliente, hoy) if f.get('cheque') and f.get('debito')]
-    if not vistos:
-        return []
-    varios, quienes = len(vistos) != 1, ', '.join(dict.fromkeys(f['quien'] for f in vistos))
-    cuantos = f"{len(vistos)} cheque{'s' * varios} propio{'s' * varios}"
-    return [dict(orden=(1, max(f['debito']['fecha'] for f in vistos)), titulo=f"El banco ya debitó {cuantos} que figura{'n' * varios} pendiente{'s' * varios}", detalle=f"{quienes}. Falta marcarlo{'s' * varios} pagado{'s' * varios}.",
-        chip='Falta marcar', cabeza=cuantos, bajada=f'{quienes}. Ya debitado{"s" * varios}', enlace=reverse('pagos', args=[cliente.codigo]) + '?clase=parecen', accion='Marcar')]
+    vistos, avisos = [f for f in por_pagar(cliente, hoy) if f.get('cheque') and f.get('debito')], []
+    for seguro in (True, False):  # Con el número es ese cheque; por el importe solo, parece.
+        suyos = [f for f in vistos if bool(f['debito'].get('seguro')) == seguro]
+        if suyos:
+            s, n, quienes = 's' * (len(suyos) != 1), 'n' * (len(suyos) != 1), ', '.join(dict.fromkeys(f['quien'] for f in suyos))
+            cuantos = f'{len(suyos)} cheque{s} propio{s}'
+            avisos.append(dict(orden=(1, max(f['debito']['fecha'] for f in suyos)), titulo=f'El banco ya debitó {cuantos} que figura{n} pendiente{s}' if seguro else f'{cuantos} parece{n} debitado{s}',
+                detalle=f'{quienes}. Falta marcarlo{s} pagado{s}.' if seguro else f'{quienes}. Falta revisarlo{s}.', chip='Falta marcar' if seguro else 'Para revisar', cabeza=cuantos,
+                bajada=f"{quienes}. {'Ya debitado' if seguro else 'Parece' + n + ' debitado'}{s}", enlace=reverse('pagos', args=[cliente.codigo]) + '?clase=parecen', accion='Marcar' if seguro else 'Revisar'))
+    return avisos
 
 
 def avisos_cruce(cliente, hoy):

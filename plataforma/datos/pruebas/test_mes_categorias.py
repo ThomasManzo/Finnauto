@@ -177,6 +177,18 @@ class MesCategoriasPrueba(test_bancos.Base):
         self.mov('2026-11-08', -60, 'Proveedores MP y Logist.', 'BANCO 489-000111/2', 'FACTURA 204890002223')  # Del otro lado no llegó nada.
         self.assertEqual(self.egresos_e_ingresos(), ['$ 40,00', '-$ 75,00'])
 
+    def test_el_pase_ya_encontrado_no_se_lleva_otra_cobranza(self):
+        self.mov('2026-11-05', -900, 'Proveedores MP y Logist.', 'BANCO 489-000111/2', 'TRANSFERENCI 204890002223')
+        self.mov('2026-11-06', 900, 'Cobranza Facturas', 'BANCO 489-000222/3', 'credito')      # La otra punta, al día siguiente y sin nombre.
+        self.mov('2026-11-05', 900, 'Cobranza Facturas', 'MACRO 2', 'un cliente')
+        self.assertEqual(self.egresos_e_ingresos(), ['$ 900,00', '$ 0,00'])
+
+    def test_un_pase_del_banco_con_dos_candidatos_no_se_adivina(self):
+        self.mov('2026-11-05', -900, 'Transferencia Interna', 'GALICIA 1', 'a cuenta propia')
+        self.mov('2026-11-06', 900, 'Cobranza Facturas', 'BANCO 3', 'credito')
+        self.mov('2026-11-05', 900, 'Cobranza Facturas', 'MACRO 2', 'un cliente')
+        self.assertEqual(self.egresos_e_ingresos()[0], '$ 1.800,00')
+
     def test_un_solo_lado_que_dice_que_es_un_pase(self):
         self.mov('2026-11-05', -900, 'Transferencia Interna', 'GALICIA 1', 'a cuenta propia')
         self.mov('2026-11-05', 900, 'Cobranza Facturas', 'MACRO 2', 'credito')

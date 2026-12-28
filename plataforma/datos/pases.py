@@ -28,26 +28,30 @@ def con_pases(filas):
         for n in suyos:
             de_quien[n].add(cuenta)
     sirve = lambda d: normalizar(d.get('categoria')) in CORREGIBLES
-    cambian = set()
+    interna = lambda d: normalizar(d.get('categoria')) == INTERNA.upper()
+    dias, importes = [date.fromisoformat(d['fecha']) for d in filas], [Decimal(d['importe']) for d in filas]
+    lejos = lambda i, j: abs((dias[i] - dias[j]).days)
+    puntas = defaultdict(list)  # Dónde está cada importe.
+    for i, d in enumerate(filas):
+        if sirve(d) or interna(d):
+            puntas[importes[i]].append(i)
+    cambian, usados = set(), set()  # Cada movimiento es la punta de un solo pase.
     # 1. El texto trae el número de otra cuenta propia, y allá está el importe contrario: el número solo podría ser el de una factura.
-    puntas = defaultdict(list)
-    for d in filas:
-        puntas[d['cuenta'], Decimal(d['importe'])].append(date.fromisoformat(d['fecha']))
     for i, d in enumerate(filas):
-        if sirve(d):
-            nombradas = {c for escrito in re.findall(r'\d+', d.get('concepto') or '') for n, suyas in de_quien.items() if escrito.endswith(n) for c in suyas - {d['cuenta']}}
-            if any(abs((dia - date.fromisoformat(d['fecha'])).days) <= CERCA for c in nombradas for dia in puntas[c, -Decimal(d['importe'])]):
-                cambian.add(i)
-    # 2. Un banco dice que es un pase y del otro lado hay, ese mismo día, un solo movimiento por el importe contrario.
-    por_importe = defaultdict(list)
+        if i in usados or not (sirve(d) or interna(d)):
+            continue
+        nombradas = {c for escrito in re.findall(r'\d+', d.get('concepto') or '') for n, suyas in de_quien.items() if escrito.endswith(n) for c in suyas - {d['cuenta']}}
+        otra = min((j for j in puntas[-importes[i]] if j not in usados and filas[j]['cuenta'] in nombradas and lejos(i, j) <= CERCA), key=lambda j: lejos(i, j), default=None) if nombradas else None
+        if otra is not None:
+            usados |= {i, otra}
+            cambian |= {k for k in (i, otra) if sirve(filas[k])}
+    # 2. Un banco dice que es un pase y del otro lado hay, ese mismo día, un solo movimiento por el importe contrario. Si en esos días hay otro, no se sabe cuál es.
     for i, d in enumerate(filas):
-        por_importe[d['fecha'], abs(Decimal(d['importe']))].append(i)
-    interna = lambda i: i in cambian or normalizar(filas[i].get('categoria')) == INTERNA.upper()
-    for juntos in por_importe.values():
-        dicen = [i for i in juntos if interna(i)]
-        otros = [i for i in juntos if not interna(i) and sirve(filas[i])]
-        if len(dicen) == len(otros) == 1:
-            a, b = filas[dicen[0]], filas[otros[0]]
-            if a['cuenta'] != b['cuenta'] and Decimal(a['importe']) == -Decimal(b['importe']):
-                cambian.add(otros[0])
+        if i in usados or not interna(d):
+            continue
+        otras = [j for j in puntas[-importes[i]] if j not in usados and filas[j]['cuenta'] != d['cuenta'] and lejos(i, j) <= CERCA]
+        iguales = [j for j in puntas[importes[i]] if j != i and j not in usados and interna(filas[j]) and dias[j] == dias[i]]
+        if len(otras) == 1 and dias[otras[0]] == dias[i] and not iguales:
+            usados |= {i, otras[0]}
+            cambian |= {otras[0]} if sirve(filas[otras[0]]) else set()
     return [dict(d, categoria=INTERNA) if i in cambian else d for i, d in enumerate(filas)]

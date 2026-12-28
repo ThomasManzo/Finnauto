@@ -36,6 +36,13 @@ def de_la_planilla(cliente, solapa='Contenedores'):
     return {normalizar(n) for n in m.Carga.objects.filter(cliente=cliente, solapa=solapa).values_list('datos__contenedor', flat=True)}
 
 
+def llegadas_en_la_planilla(cliente):
+    """{contenedor: si ya llegó}, según la planilla."""
+    from .inicio import YA_LLEGO
+    return {normalizar(d.get('contenedor')): bool(d.get('llegada_real')) or str(d.get('estado') or '').strip().casefold() in YA_LLEGO
+            for d in m.Carga.objects.filter(cliente=cliente, solapa='Contenedores').values_list('datos', flat=True)}
+
+
 def renglones(cliente, solapa):
     """Con los mismos campos que trae la planilla. Las que ya están allá no se repiten."""
     suyas = list(vigentes(cliente).order_by('pk'))
@@ -50,10 +57,25 @@ def renglones(cliente, solapa):
 
 
 def pagos_reemplazados(cliente):
-    """Los comprobantes de compras que ya tienen sus pagos en la planilla: contarlos acá también los restaría dos veces."""
+    """Los comprobantes de compras cuyo pago ya está en la planilla: contarlos acá también los restaría dos veces.
+
+    Cada pago de la planilla reemplaza a uno solo, el del mismo importe. El que falte allá se sigue contando acá."""
     suyas = [c for c in vigentes(cliente).only('nombre', 'pagos') if c.pagos]
-    estan = de_la_planilla(cliente, 'Contenedor_pagos') if suyas else ()
-    return {pk for c in suyas if normalizar(c.nombre) in estan for pk in c.pagos}
+    alla = defaultdict(list)
+    for d in m.Carga.objects.filter(cliente=cliente, solapa='Contenedor_pagos').values_list('datos', flat=True) if suyas else ():
+        if str(d.get('moneda') or '').strip().upper() == 'USD' and d.get('importe'):
+            alla[normalizar(d.get('contenedor'))].append(Decimal(str(d['importe'])))
+    if not alla:
+        return set()
+    importes, listos = dict(m.Comprobante.objects.filter(cliente=cliente, pk__in=[pk for c in suyas for pk in c.pagos]).values_list('pk', 'importe')), set()
+    for c in suyas:
+        quedan = alla[normalizar(c.nombre)]
+        for pk in (pk for pk in c.pagos if pk in importes):
+            cerca = min((x for x in quedan if abs(x - importes[pk]) <= max(1, importes[pk] / 100)), key=lambda x: abs(x - importes[pk]), default=None)
+            if cerca is not None:
+                quedan.remove(cerca)
+                listos.add(pk)
+    return listos
 
 
 # --- La proforma --------------------------------------------------------------------------------
@@ -124,6 +146,8 @@ class Compras(Gestion):
             raise ValidationError('El nombre es demasiado largo.')
         fecha = leer_dia(datos.get('fecha'), 'la fecha de la compra', self.hoy - lejos, self.hoy + timedelta(days=60), 'Revisá la fecha de la compra.')
         llega = leer_dia(datos.get('llega'), 'cuándo llega', fecha, self.hoy + lejos, 'Revisá cuándo llega.')
+        if len(filas) > RENGLONES:
+            raise ValidationError(f'Entran hasta {RENGLONES} productos por compra.')
         productos, total = [], Decimal(0)
         for f in filas:
             if not any(f.values()):
@@ -184,16 +208,22 @@ class Compras(Gestion):
             raise ValidationError('Esa compra ya no está.')
         return compra
 
+    def _de_aca(self, pk):
+        compra = self._vigente(pk)
+        if normalizar(compra.nombre) in de_la_planilla(self.cliente):
+            raise ValidationError('Está en la planilla: se cambia ahí.')
+        return compra
+
     @transaction.atomic
     def llego(self, pk, dia):
         """El día que entró al depósito. Vacío: todavía no llegó."""
-        compra = self._vigente(pk)
+        compra = self._de_aca(pk)
         compra.llego = leer_dia(dia, 'qué día llegó', compra.fecha, self.hoy, 'Revisá qué día llegó.') if dia is not None else None
         return self.acceso.guardar(compra)
 
     @transaction.atomic
     def pasar(self, pk, dia):
-        compra = self._vigente(pk)
+        compra = self._de_aca(pk)
         compra.llega = leer_dia(dia, 'cuándo llega', compra.fecha, self.hoy + timedelta(days=1100), 'Revisá cuándo llega.')
         return self.acceso.guardar(compra)
 

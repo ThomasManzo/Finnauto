@@ -149,7 +149,7 @@ def pendiente(request, cliente, acceso, t):
         return render(request, 'datos/pagos_hechos.html', dict(contexto, hechos=lista, dias=DIAS_HECHOS))
     todas = (por_cobrar if t['cobro'] else por_pagar)(cliente, hoy)
     # Los filtros que se ofrecen son los que tienen algo.
-    clases = [(slugify(c), c) for c in CLASES if any(f['clase'] == c for f in todas)] + [('parecen', 'Ya debitados')] * any(f.get('debito') for f in todas)
+    clases = [(slugify(c), c) for c in CLASES if any(f['clase'] == c for f in todas)] + [('parecen', 'Ya debitados' if all(f['debito'].get('seguro') for f in todas if f.get('debito')) else 'Parecen pagados')] * any(f.get('debito') for f in todas)
     clase = request.GET.get('clase', '')
     clase = clase if clase in dict(clases) else ''
     filas = [f for f in todas if not clase or (f.get('debito') if clase == 'parecen' else slugify(f['clase']) == clase)]

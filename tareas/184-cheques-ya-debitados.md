@@ -12,3 +12,11 @@ Tango sigue mostrando «Al Cobro» un cheque que el banco ya pagó. El extracto 
 - Nada se marca solo. Los totales y la caja no cambian hasta que alguien lo marque.
 - Un cheque rechazado (la plata volvió a los pocos días) no se debitó.
 - Poner «Otra fecha» a uno con fecha pasada lo vuelve a sumar.
+
+## Qué hice (28/12/2026)
+- `compromisos.buscar_cheques`, el grupo «Cheques para revisar» en «Por pagar» y el aviso en Inicio.
+
+## Revisión de Astra (28/12/2026)
+- El mismo número e importe en dos cheques y un solo débito: no se adivina cuál es.
+- Los que se reconocen por el importe solo dicen «parece debitado», también en Inicio y en el filtro.
+- No se cambió: un cheque propio cargado a mano con fecha pasada se sigue sumando, igual que en Cash flow (decisión de la 182).

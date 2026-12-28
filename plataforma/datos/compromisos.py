@@ -121,11 +121,14 @@ def buscar_cheques(cliente, filas, hoy):
         f['debito'] = dict(fecha=s['fecha'], importe=s['importe'], **otros)
         libres.remove(s)
 
-    quedan = []
-    for f in sorted(filas, key=lambda f: f['fecha']):
+    def suyas(f):
         numero = (f['numero'] or '').lstrip('0')
-        suya = next((s for s in libres if len(numero) >= CIFRAS_NUMERO and s['importe'] == f['figura'] and s['fecha'] >= (f['emision'] or ayer(f['fecha']))
-                     and any(es_ese(numero, n) for n in numeros[id(s)])), None)
+        return [s for s in libres if len(numero) >= CIFRAS_NUMERO and s['importe'] == f['figura'] and s['fecha'] >= (f['emision'] or ayer(f['fecha'])) and any(es_ese(numero, n) for n in numeros[id(s)])]
+
+    quedan, con_numero = [], [(f, {id(s) for s in suyas(f)}) for f in sorted(filas, key=lambda f: f['fecha'])]
+    for f, cuales in con_numero:
+        # Dos chequeras pueden tener el mismo número: si el banco debitó uno solo, no se sabe cuál.
+        suya = next(iter(suyas(f)), None) if sum(bool(cuales & otras) for _, otras in con_numero) <= len(cuales) else None
         if suya:
             usar(f, suya, seguro=True)
         else:

@@ -45,6 +45,18 @@ class LectorPrueba(SimpleTestCase):
         self.assertEqual(lector.leer([*CABEZA, TITULOS, *PRODUCTOS[:2], *PIE]), {})
         self.assertEqual(lector.leer([['una lista cualquiera'], [1, 2, 3]]), {})
 
+    def test_dos_bloques_con_subtotal(self):
+        uno, dos = ['A', '', 100, 4, 400], ['B', '', 100, 6, 600]
+        r = lector.leer([TITULOS, uno, ['Sub total', None, 100, None, 400], dos, ['Total', None, 200, None, 1000]])
+        self.assertEqual([p['modelo'] for p in r['productos']], ['A', 'B'])
+        self.assertEqual(lector.leer([TITULOS, uno, ['Total', None, 100, None, 400], dos]), {})
+
+    def test_numeros_que_pueden_ser_dos(self):
+        self.assertEqual(lector.leer([TITULOS, ['A', '', '1.000', '10', '10.000'], ['B', '', '2.000', '10', '20.000'], ['Total', None, None, None, '30.000']]), {})
+        self.assertEqual(lector.leer([TITULOS, ['A', '', 5, 10, 50], ['B', '', '2.000', 10, '20.000']]), {})
+        self.assertEqual(lector.leer([TITULOS, ['A', '', 100, '2,500', '250,000']]), {})
+        self.assertEqual(lector.leer([TITULOS, ['A', '', '1,000', '2.50', '2,500.00']])['productos'][0]['unidades'], '1000')
+
     def test_una_fecha_que_puede_ser_dos(self):
         self.assertIsNone(lector.dia('05/06/2026'))
         self.assertEqual(str(lector.dia('Dec 18, 2026')), '2026-12-18')
@@ -76,7 +88,8 @@ class ComprasPrueba(test_stock.StockPrueba):
 
     def test_la_proforma_completa_el_formulario(self):
         self.producto()
-        archivo = lambda: SimpleUploadedFile('proforma.xlsx', excel([*CABEZA, TITULOS, *PRODUCTOS, *PIE]))
+        contenido = excel([*CABEZA, TITULOS, *PRODUCTOS, *PIE])
+        archivo = lambda: SimpleUploadedFile('proforma.xlsx', contenido)
         r = self.client.post('/c/a/compras/cargar/', dict(leer='1', archivo=archivo()))
         self.assertFalse(m.Compra.objects.exists())
         c = r.context
@@ -143,7 +156,27 @@ class ComprasPrueba(test_stock.StockPrueba):
         self.contenedor(90, llega=40, nombre='COMPRA UNO')
         self.assertEqual((self.uno()['camino'], len(self.pagos())), (90, 2))  # Los pagos todavía no están allá.
         self.carga('Contenedor_pagos', contenedor='Compra Uno', fecha='2027-01-10', concepto='saldo', moneda='USD', importe='175', estado='previsto')
-        self.assertEqual([p[1] for p in self.pagos()], [175])
+        self.assertEqual([p[1] for p in self.pagos()], [75, 175])  # Allá está el saldo solo: el anticipo se sigue contando.
+        self.carga('Contenedor_pagos', contenedor='Compra uno', fecha='2026-12-23', concepto='anticipo', moneda='USD', importe='75', estado='previsto')
+        self.assertEqual([p[1] for p in self.pagos()], [75, 175])
+        # Ahí también se dice si llegó.
+        self.assertContains(self.hacer('llego', 400, dia=str(HOY)), 'se cambia ahí', status_code=400)
+        self.assertContains(self.client.get('/c/a/compras/'), 'En camino, según la planilla')
+
+    def test_otro_archivo_empieza_de_cero(self):
+        leer = lambda titulo, contenido, **otros: self.client.post('/c/a/compras/cargar/', dict(leer='1', archivo=SimpleUploadedFile(titulo, contenido), **otros)).context
+        c = leer('una.xlsx', excel([*CABEZA, TITULOS, *PRODUCTOS, *PIE]))
+        escrito = dict({k: v for k, v in c['puesto'].items() if k != 'leer'}, sku=['ZZ9'], unidades=['10'], fob=['65'], borrador=c['borrador'].pk, anticipo_pagado='1')
+        c = leer('otra.xlsx', excel([*CABEZA, TITULOS, PRODUCTOS[2]]), **escrito)
+        self.assertEqual(([bool(p['pagado']) for p in c['pagos']], len(c['filas'])), ([False, False], 1))
+        c = leer('otra.pdf', b'%PDF-1.4 inventado', **dict(escrito, borrador=c['borrador'].pk))
+        self.assertEqual((c['puesto'].get('proveedor'), [p['importe'] for p in c['pagos']]), (None, ['', '']))
+        # Lo escrito a mano antes de adjuntar no se pierde.
+        c = leer('foto.pdf', b'%PDF-1.4 inventado', proveedor='Escrito a mano', sku=['A'], unidades=['1'], fob=['1'])
+        self.assertEqual((c['puesto']['proveedor'], len(c['filas'])), ('Escrito a mano', 1))
+
+    def test_no_se_pierden_productos_de_mas(self):
+        self.cargar(400, sku=['A'] * 201, unidades=['1'] * 201, fob=['1'] * 201)
 
     def test_otro_cliente_y_sin_permiso(self):
         self.cargar()

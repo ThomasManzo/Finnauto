@@ -213,6 +213,14 @@ class ChequePropioPrueba(TestCase):
         self.salida(-60, referencia='12345678')  # Antes de que existiera.
         self.assertEqual(self.vistos(), [])
 
+    def test_el_mismo_numero_en_dos_empresas(self):
+        self.cheque(12345678, -5)
+        self.cheque(12345678, -3, empresa='AA')
+        self.salida(-2, referencia='12345678')
+        self.assertEqual(self.vistos(), [])
+        self.salida(-2, referencia='12345678', cuenta='BANCO-1 2')
+        self.assertEqual(self.vistos(), [(-5, -2, True), (-3, -2, True)])
+
     def test_un_cheque_rechazado_no_se_debito(self):
         self.cheque(12345678, -5)
         self.salida(-4, referencia='12345678')
@@ -225,6 +233,8 @@ class ChequePropioPrueba(TestCase):
         self.assertEqual(self.vistos(), [])
         self.salida(-1)
         self.assertEqual(self.vistos(), [(-3, -1, False)])
+        self.assertContains(self.client.get('/c/a/'), '1 cheque propio parece debitado')
+        self.assertContains(self.client.get('/c/a/pagos/'), 'Parecen pagados')
         self.salida(-1, cuenta='BANCO-1 2')
         self.assertEqual(self.vistos(), [])
 

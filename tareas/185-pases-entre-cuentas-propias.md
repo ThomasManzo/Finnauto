@@ -12,3 +12,9 @@ Solo corrige cobranzas, proveedores, «Otros» y sin categoría. Con dudas, no t
 ## Reglas
 - No cambia la base ni las tablas: ahí sigue la categoría que vino. Por eso la tabla de bancos puede mostrar como «Cobranza» uno que «El mes» ya sacó.
 - «Ingresos menos egresos» y los saldos no cambian: baja lo mismo de los dos lados.
+
+## Qué hice (28/12/2026)
+- `pases.py`, aplicado al leer los movimientos. La base conserva la categoría original.
+
+## Revisión de Astra (28/12/2026)
+- Cada movimiento es la punta de un solo pase, y si hay dos candidatos en esos días no se adivina. Con los datos reales da lo mismo que antes.
