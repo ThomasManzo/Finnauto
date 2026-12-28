@@ -8,7 +8,7 @@ from datos import models as m
 from datos.caja_futura import reunir
 from datos.compromisos import IMPUESTOS
 from datos.cuentas import PAGAR, PROPIOS
-from datos.gestion import COMPROBANTE, por_pagar
+from datos.gestion import COMPROBANTE, deudas_cargadas, por_pagar
 from datos.pruebas import test_gestion
 from datos.pruebas.test_gestion import GALICIA
 from datos.pruebas.test_inicio import HOY
@@ -155,3 +155,30 @@ class ChequePropioPrueba(TestCase):
         self.con_cheque(self.tango(llega=-1))
         self.assertTrue(antes)
         self.assertEqual(fijos(), antes)
+
+    # --- Lo que marcó Astra
+
+    def test_lo_que_falta_de_una_deuda_no_es_el_cheque(self):
+        d = self.deuda(HOY + timedelta(days=5), acreedor='Acreedor inventado', concepto='otra cosa', importe='200')
+        self.con_cheque(d, 5, importe='100', queda='200')
+        self.assertEqual(self.caja(), [(5, 800)])
+        cheque = self.cheque(dias=5, proveedor='Acreedor inventado')
+        self.assertEqual((sorted(self.clases()), self.caja()), ([('Cargado a mano', 100, 5), ('Cheques propios', 100, 5)], [(5, 800)]))
+        self.pagar(cheque)
+        self.assertEqual((self.clases(), self.caja()), ([('Cargado a mano', 100, 5)], [(0, 900), (5, 800)]))
+
+    def test_un_cheque_hecho_antes_que_la_lista_pago_otra_cosa(self):
+        f, _ = self.tango(llega=-1), self.cheque(llega=-1, emision=str(HOY - timedelta(days=5)))
+        self.fotos(-3, 0)
+        self.assertEqual((self.con_cheque(f).cheque, self.clases()), ('', [('Cheques propios', 100, 20)] * 2))
+
+    def test_dos_cheques_de_dias_seguidos_son_dos(self):
+        self.con_cheque(self.tango(llega=-1))
+        self.cheque(dias=21)
+        self.assertEqual(self.caja(), [(20, 900), (21, 800)])
+
+    def test_un_cheque_suelto_que_se_uso_no_se_estima_aparte(self):
+        self.cargar(cheque='1', concepto='uno')
+        self.cargar(igual='si', concepto='dos')
+        self.con_cheque(m.Comprobante.objects.get(tipo='pagar'), 5)
+        self.assertEqual([m.Comprobante.objects.count(), [d['concepto'] for d in deudas_cargadas(self.a, HOY, estimar=True)]], [2, ['dos']])

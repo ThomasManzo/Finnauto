@@ -166,6 +166,12 @@ def fotos(cliente):
     return {partir_tango(c.fuente): date.fromisoformat(c.parametros['foto']) for c in corridas if partir_tango(c.fuente)[0] in TANGO}
 
 
+def es_posterior(cheque, vieja):
+    """¿Este cheque es posterior a la lista de facturas? Si ya estaba ese día, Tango lo había descontado. Del propio se sabe cuándo se hizo; del recibido, en qué lista apareció."""
+    cuando = cheque['emision'] if cheque['solapa'] == PROPIOS else cheque['llego']
+    return bool(cuando) and (cuando > str(vieja) or cheque['solapa'] == PROPIOS and cuando == str(vieja) and (cheque['llego'] or '') > cuando)
+
+
 def sumar(filas):
     return sum((f['importe'] for f in filas), CERO)
 

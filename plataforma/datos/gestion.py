@@ -211,7 +211,8 @@ def emparejar(cliente, propios, vigentes=False, fijos=None, ocupados=(), tipo=m.
     from .compromisos import CERCA, nombre_simple
     if not propios:
         return {}
-    margen, fijos = timedelta(days=CERCA), fijos or {}
+    # Dos cheques propios iguales de días seguidos son dos débitos.
+    margen, fijos = timedelta(days=0 if tipo == m.Comprobante.Tipo.PROPIO else CERCA), fijos or {}
     otras = candidatas(cliente, min(p[3] for p in propios) - margen, max(p[3] for p in propios) + margen, vigentes, tipo)
     por_pago = {f['pago']: f for filas in otras.values() for f in filas}
     de = {fijos[p[0]]: p[0] for p in propios if fijos.get(p[0]) in por_pago}  # Renglón: a quién le tocó.
@@ -299,8 +300,8 @@ def deudas_cargadas(cliente, hoy, estimar=False):
     marcas = Marcas(cliente, hoy, estimar)
     suyos = list(comprobantes(cliente))
     if suyos:  # El cheque que paga una factura no es otro gasto: ya cuenta la factura, que es la que dice de qué mes es.
-        nacieron = set(cheques_de(cliente))
-        suyos = [c for c in suyos if c.envio not in nacieron]
+        usados = cheques_usados(cliente)
+        suyos = [c for c in suyos if (COMPROBANTE, str(c.pk)) not in usados]
     cerrados = {pk for pk, f in vinculos(cliente).items() if f['baja']}
     filas = [('Deudas', clave, d) for clave, d in m.Carga.objects.filter(cliente=cliente, solapa='Deudas').order_by('fecha', 'pk').values_list('clave', 'datos')]
     filas += [(COMPROBANTE, str(c.pk), dict(fecha=c.fecha.isoformat(), acreedor=c.quien, concepto=c.concepto, moneda=c.moneda, importe=str(c.importe), vencimiento=c.vence.isoformat(),
@@ -332,9 +333,11 @@ def por_pagar(cliente, hoy):
         filas += [dict(origen=f['origen'], clave=f['clave'], clase='Préstamos' if f['origen'] == CUOTAS else 'Impuestos', quien=f['quien'], concepto=f['concepto'], empresa=f['empresa'],
                        fecha=f['fecha'], previsto=f['previsto'], importe=f['importe'], figura=f['figura'], moneda='ARS', debito=f.get('debito'))
                   for f in lista if not f['pagado'] and f['importe'] > 0]
-    repetidas = defaultdict(list)
+    repetidas, usados = defaultdict(list), cheques_usados(cliente)
     for f in filas:
         f['gemelos'] = []
+        if (f['origen'], f['clave']) in usados:
+            continue  # Un cheque que ya pagó algo no es además otra deuda del mismo importe.
         # Lo vencido con bancos e impuestos no se resta en la caja: juntarlo con lo cargado a mano lo haría desaparecer de la cuenta.
         if f['clase'] in ('Proveedores', 'Cheques propios') or (f['previsto'] or f['fecha']) >= hoy:
             repetidas[nombre_simple(f['quien']), f['importe']].append(f)
@@ -542,12 +545,12 @@ class Gestion:
         self._guardar(m.Comprobante, tipo=tipo, envio=marca.grupo, revisado=timezone.now(), quien=fila['quien'][:120], concepto=f"Cheque por {fila['concepto']}"[:200], importe=importe, moneda='ARS', fecha=min(dia, vence), vence=vence)
 
     def _cheques_de_despues(self, fila):
-        """Los cheques de Tango que pueden haber pagado esta factura de Tango: los que llegaron en una lista posterior. Si ya estaban y la factura sigue pendiente, pagaron otra cosa."""
+        """Los cheques de Tango que pueden haber pagado esta factura de Tango: los hechos después de la lista de facturas. Si ya estaban y la factura sigue pendiente, pagaron otra cosa."""
         if fila['origen'] != PAGAR:
             return None
-        from .cuentas import armar, fotos
+        from .cuentas import armar, es_posterior, fotos
         vieja = fotos(self.cliente).get((PAGAR, fila['empresa']))
-        return {f['clave'] for f in armar(self.cliente, self.hoy)[0] if f['solapa'] == PROPIOS and f['empresa'] == fila['empresa'] and vieja and (f['llego'] or '') > str(vieja)}
+        return {f['clave'] for f in armar(self.cliente, self.hoy)[0] if f['solapa'] == PROPIOS and f['empresa'] == fila['empresa'] and vieja and es_posterior(f, vieja)}
 
     @transaction.atomic
     def pasar(self, origen, clave, datos):
