@@ -588,6 +588,7 @@ class Adjunto(SobrePago):
     sha256 = models.CharField(max_length=64)
     contenido = models.BinaryField()
     borrado_en = models.DateTimeField(null=True)
+    leido = models.JSONField(default=dict)  # Lo que dice la factura, si se pudo leer: CUIT, número, importe y fechas.
 
     class Meta:
         indexes = [models.Index(fields=('cliente', 'origen', 'clave'), name='adjunto_pago')]

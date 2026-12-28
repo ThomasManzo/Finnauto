@@ -71,10 +71,16 @@ def conexion(request, cliente, acceso, sistema):
     faltan = [(texto, otro, f'{SISTEMAS[otro][0]} está en pausa' if otro in permitidos else f'Falta conectar {SISTEMAS[otro][0]}')
               for f, texto in SISTEMAS[sistema][1].items() if f not in prendidas for otro in sorted(usa(f) - {sistema}) if propia(otro) not in prendidas
               if s and (s['prendido'] or sistema in permitidos) and otro in apps]
+    entrar = ''
+    if acceso.puede_guardar(m.Bajada, cliente) and sistema in apps:
+        try:
+            entrar = permisos.link(sistema)
+        except Fallo:  # Sin la clave de cifrado no se puede armar el link, pero la ficha se ve igual.
+            error = error or f'Ahora no se puede conectar {nombre}. Avisale a finauto.'
     cortado = any(b.activa and b.fallos_seguidos and nombre in b.motivo and any(c in b.motivo for c in CORTADO) for b in bajadas.values())
     listo = s is not None and not s['prendido'] and (sistema in permitidos or sistema not in permisos.FUENTES)
     anotar(acceso, cliente, m.Bajada, 1)
     contexto = base(request, cliente, acceso)
     return render(request, 'datos/conexion.html', dict(contexto, s=s, sistema=sistema, nombre=nombre, c=reconocer(nombre), error=error, quien=quien.get('nombre') or quien.get('cuenta') or '',
-        faltan=faltan, cortado=cortado, listo=listo or s is None and sistema not in permisos.FUENTES, pausada=bool(s and s['estado'] == 'En pausa'), entrar=permisos.link(sistema) if contexto['puede'] and sistema in apps else '',
+        faltan=faltan, cortado=cortado, listo=listo or s is None and sistema not in permisos.FUENTES, pausada=bool(s and s['estado'] == 'En pausa'), entrar=entrar,
         abrir=cortado or sistema not in permitidos and not (s and s['partes']), conectado=sistema in permitidos), status=400 if request.method == 'POST' else 200)

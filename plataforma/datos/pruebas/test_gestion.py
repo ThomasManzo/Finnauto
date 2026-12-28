@@ -280,7 +280,7 @@ class GestionPrueba(TestCase):
         self.client.post('/c/a/pagos/cargar/', dict(es=f'{PAGAR}/{f.clave}', borrador=r.context['borrador'].pk))
         self.assertEqual((m.Adjunto.objects.get().clave, len(self.lista())), (f.clave, 1))
         r = self.cargar(200, quien='Alguien distinto', archivo=self.archivo())
-        self.assertContains(r, 'Este archivo ya está cargado')
+        self.assertContains(r, 'Este comprobante ya está cargado')
         # El mismo archivo en el mismo pago no se duplica ni da error.
         r = self.cargar(200, archivo=self.archivo())
         self.assertEqual(self.client.post('/c/a/pagos/cargar/', dict(es=f'{PAGAR}/{f.clave}', borrador=r.context['borrador'].pk)).status_code, 302)

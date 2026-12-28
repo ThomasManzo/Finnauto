@@ -1,18 +1,11 @@
 """Los extractos que se suben a mano. Quedan guardados aparte y se suman al leer: la próxima bajada automática no los borra ni los repite."""
 import hashlib
 import importlib.util
-import json
-import os
 import re
-import subprocess
-import sys
 from collections import Counter, defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
 from functools import lru_cache
-from pathlib import Path
-from tempfile import TemporaryDirectory
-from threading import BoundedSemaphore
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -20,13 +13,13 @@ from django.utils import timezone
 
 from . import models as m
 from .bancos import nombre_banco, normalizar
+from .lectura import NoSeLeyo, leer_aparte
 
 SALDOS, MOVIMIENTOS = 'Banco_saldos', 'Banco_movimientos'
 MEGAS, SEGUNDOS = 10, 60
 TIPOS = ((b'%PDF-', '.pdf', 'application/pdf'), (b'PK\x03\x04', '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), (b'\xd0\xcf\x11\xe0', '.xls', 'application/vnd.ms-excel'))
 CERCA = timedelta(days=3)  # Un pase entre cuentas propias puede entrar unos días después.
 CENTAVOS = Decimal('0.02')
-TURNO = BoundedSemaphore(2)  # Cuántos archivos se leen a la vez.
 
 
 # --- Sumarlos a las listas --------------------------------------------------------------------
@@ -147,7 +140,6 @@ def marcar_pases(filas, nuevas):
 
 def leer(contenido, nombre, cuit=None):
     """Lo que dice el archivo. Se lee en otro proceso, sin la base ni las claves a mano, y con un tiempo máximo."""
-    from .bajadas import ENTORNO
     from .recepcion import Rechazado, controlar_excel
     extension = next((e for firma, e, _ in TIPOS if contenido.startswith(firma)), None)
     if extension is None:
@@ -158,17 +150,10 @@ def leer(contenido, nombre, cuit=None):
         except Rechazado:
             raise ValidationError('El Excel es demasiado grande. Bajá un período más corto.') from None
     numero = re.search(r'(?<!\d)\d{13,14}(?!\d)', nombre)
-    with TemporaryDirectory(prefix='finauto-extracto-') as carpeta:
-        trabajo = Path(carpeta)
-        (trabajo / f'archivo{extension}').write_bytes(contenido)
-        (trabajo / 'pedido.json').write_text(json.dumps(dict(numero=numero and numero[0], cuit=cuit)))
-        try:
-            with TURNO:
-                subprocess.run([sys.executable, '-W', 'ignore', str(Path(__file__).parent / 'conectores' / 'extracto.py'), str(trabajo)], env={k: v for k, v in os.environ.items() if k in ENTORNO},
-                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=SEGUNDOS, check=True)
-            leido = json.loads((trabajo / 'resultado.json').read_text())
-        except (subprocess.SubprocessError, OSError, ValueError):
-            raise ValidationError('No se pudo leer el archivo. Bajalo de nuevo del banco y probá otra vez.') from None
+    try:
+        leido = leer_aparte('extracto.py', contenido, extension, dict(numero=numero and numero[0], cuit=cuit), SEGUNDOS)
+    except NoSeLeyo:
+        raise ValidationError('No se pudo leer el archivo. Bajalo de nuevo del banco y probá otra vez.') from None
     if leido.get('error'):
         raise ValidationError(leido['error'])
     return leido
