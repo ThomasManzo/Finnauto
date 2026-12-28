@@ -1,6 +1,6 @@
 {% extends 'datos/base.html' %}
 {% block titulo %}Conexiones{% endblock %}
-{% block cabecera %}<h1>Conexiones</h1>{% if filas %}{% if interno %}<a class="al {{ peor }}" href="{% url 'estado' %}">{% else %}<span class="al {{ peor }}">{% endif %}{{ al_dia }} de {{ filas|length }} al día{% if interno %}</a>{% else %}</span>{% endif %}{% endif %}{% endblock %}
+{% block cabecera %}<h1>Conexiones</h1>{% if filas %}{% if interno %}<a class="al {{ peor }}" href="{% url 'estado' %}">{% else %}<span class="al {{ peor }}">{% endif %}{{ al_dia }} de {{ filas|length }} al día{% if interno %}</a>{% else %}</span>{% endif %}{% endif %}{% if carpetas and puede %}<form method="post">{% csrf_token %}<button class="bt p"{% if en_curso %} disabled{% endif %}>{% if en_curso %}Actualizando{% else %}Actualizar{% endif %}</button></form>{% endif %}{% endblock %}
 {% block contenido %}
 {% include 'datos/hecho.html' %}
 {% if filas %}<table class="sistemas"{% if actualizando %} data-refresca{% endif %}><thead><tr><th>Sistema</th><th>Hasta</th><th>Estado</th></tr></thead><tbody>
