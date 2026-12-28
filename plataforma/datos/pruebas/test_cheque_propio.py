@@ -182,3 +182,67 @@ class ChequePropioPrueba(TestCase):
         self.cargar(igual='si', concepto='dos')
         self.con_cheque(m.Comprobante.objects.get(tipo='pagar'), 5)
         self.assertEqual([m.Comprobante.objects.count(), [d['concepto'] for d in deudas_cargadas(self.a, HOY, estimar=True)]], [2, ['dos']])
+
+    # --- El banco ya lo debitó
+
+    def salida(self, dias, importe='-100', referencia='', concepto='CHEQUE P/CAMARA', categoria='Cheques', cuenta='BANCO-1 1'):
+        return self.carga('Banco_movimientos', fecha=str(HOY + timedelta(days=dias)), cuenta=cuenta, categoria=categoria, concepto=concepto, importe=importe, referencia=referencia)
+
+    def vistos(self):
+        return [(f['cuando'] and (f['cuando'] - HOY).days, (f['debito']['fecha'] - HOY).days, bool(f['debito'].get('seguro'))) for f in por_pagar(self.a, HOY) if f.get('debito')]
+
+    def test_con_el_numero_se_sabe_cual_es(self):
+        """Cuatro cheques iguales de meses seguidos: el número dice cuáles salieron."""
+        for n, dias in enumerate((-50, -30, -5, 20)):
+            self.cheque(12345670 + n, dias, emision='2026-07-03')
+        self.salida(-28, referencia='000000012345671')
+        self.salida(-4, concepto='Compra/ces. Chq:12345672 C10', categoria='')
+        self.assertEqual(self.vistos(), [(-30, -28, True), (-5, -4, True)])
+        lista = self.client.get('/c/a/pagos/')
+        self.assertContains(lista, 'Cheques para revisar')
+        self.assertContains(lista, 'El banco lo debitó el 24 nov')
+        self.assertEqual([len(s) for _, s, _, _ in lista.context['numeros']], [0, 0, 1, 1])  # Los de fecha pasada no se suman.
+        self.assertContains(self.client.get('/c/a/'), 'El banco ya debitó 2 cheques propios')
+
+    def test_un_numero_parecido_u_otro_importe_no_es(self):
+        self.cheque(12345678, -5)
+        self.cheque(99, -5, proveedor='Otro inventado')
+        self.salida(-4, referencia='12345679')
+        self.salida(-4, referencia='12345678', importe='-101')
+        self.salida(-4, referencia='99')
+        self.salida(-60, referencia='12345678')  # Antes de que existiera.
+        self.assertEqual(self.vistos(), [])
+
+    def test_un_cheque_rechazado_no_se_debito(self):
+        self.cheque(12345678, -5)
+        self.salida(-4, referencia='12345678')
+        self.salida(-3, importe='100', referencia='12345678')
+        self.assertEqual(self.vistos(), [])
+
+    def test_sin_numero_solo_si_no_hay_dudas(self):
+        self.cargar(cheque='1', vence=str(HOY - timedelta(days=3)), fecha=str(HOY - timedelta(days=9)))
+        self.salida(-2, categoria='Pago a Proveedores')
+        self.assertEqual(self.vistos(), [])
+        self.salida(-1)
+        self.assertEqual(self.vistos(), [(-3, -1, False)])
+        self.salida(-1, cuenta='BANCO-1 2')
+        self.assertEqual(self.vistos(), [])
+
+    def test_marcarlo_con_el_dia_del_banco(self):
+        f = self.cheque(12345678, -5)
+        antes = self.caja()
+        self.salida(-4, referencia='12345678')
+        self.assertContains(self.client.get(self.ruta(f) + '?hacer=pagar'), f'value="{HOY - timedelta(days=4)}"')
+        self.pagar(f, dia=HOY - timedelta(days=4))
+        self.assertEqual((self.vistos(), self.clases(), self.caja()), ([], [], antes))
+
+    def test_el_de_fecha_pasada_no_tapa_lo_cargado_a_mano(self):
+        self.cheque(12345678, -5, proveedor='Acreedor inventado')
+        self.deuda(HOY - timedelta(days=5), acreedor='Acreedor inventado', concepto='otra cosa')
+        self.assertEqual(len(self.clases()), 2)
+
+    def test_otra_fecha_lo_vuelve_a_sumar(self):
+        f = self.cheque(12345678, -5)
+        self.assertEqual(self.caja(), [])
+        self.hacer(f, accion='pasar', dia=str(HOY + timedelta(days=3)))
+        self.assertEqual((self.clases(), self.caja()), ([('Cheques propios', 100, 3)], [(3, 900)]))

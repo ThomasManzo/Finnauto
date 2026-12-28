@@ -35,6 +35,7 @@ MOTIVOS = {
     'muy_viejo': f'«Al Cobro» desde hace más de {DIAS_CHEQUE} días: débito sin confirmar. Si ya salió del banco, falta marcarlo en Tango.',
     'otro_estado': 'En un estado que no es pendiente.',
 }
+CON_FECHA_PASADA = ('pasado', 'sin_debitar', 'muy_viejo')
 # Desde y hasta qué día entra en cada tramo, contando desde hoy. Lo que vence hoy no está vencido.
 TRAMOS = (('Vencido hace más de 90 días', None, -91), ('Vencido hace 31 a 90 días', -90, -31), ('Vencido hace hasta 30 días', -30, -1),
           ('De hoy a 7 días', 0, 7), ('De 8 a 30 días', 8, 30), ('Más adelante', 31, None))
@@ -122,8 +123,8 @@ def sin_lo_marcado(cliente, hoy, filas, estimar=False):
     marcas = Marcas(cliente, hoy, estimar)
     filas = [dict(f, figura=f['importe'], importe=marcas.queda(f['solapa'], f['clave'], f['importe']), previsto=marcas.dia(f['solapa'], f['clave'])) for f in filas]
     for f in filas:
-        if f['motivo'] == 'pasado' and f['previsto'] and f['previsto'] >= hoy:
-            f.update(motivo='', dias=(f['previsto'] - hoy).days)  # Alguien dijo cuándo se deposita: ya no hay nada que revisar.
+        if f['motivo'] in CON_FECHA_PASADA and f['previsto'] and f['previsto'] >= hoy:
+            f.update(motivo='', dias=(f['previsto'] - hoy).days)  # Alguien dijo cuándo se deposita o se debita: ya no hay nada que revisar.
     return [f for f in filas if f['importe'] or not f['figura']]
 
 
@@ -147,7 +148,7 @@ def armar(cliente, hoy, empresa=''):
         if revisada and porque in ('', 'vieja'):
             porque = '' if codigo in lista['real'] else 'fuera'
         if porque != 'resto':
-            resultado.append(dict(solapa=solapa, clave=clave, detalle=nombrar(solapa, d), empresa=d['empresa'], fecha=fecha, emision=d.get('emision'), dias=dias, motivo=porque, quien=d.get('cliente') or d.get('proveedor') or 'Sin nombre', codigo=codigo, llego=llego,
+            resultado.append(dict(solapa=solapa, clave=clave, detalle=nombrar(solapa, d), numero=d.get('numero'), empresa=d['empresa'], fecha=fecha, emision=d.get('emision'), dias=dias, motivo=porque, quien=d.get('cliente') or d.get('proveedor') or 'Sin nombre', codigo=codigo, llego=llego,
                                   importe=Decimal(d['importe'] if 'importe' in d else d['pendiente']), total=Decimal(d['total']) if d.get('total') else None))
             if revisada and not porque:
                 ajustables[codigo].append(resultado[-1])
@@ -155,7 +156,7 @@ def armar(cliente, hoy, empresa=''):
         return resultado, []
     sobras = [s for codigo, ajuste in lista['real'].items() if (s := ajustar(ajuste, ajustables[codigo]))]
     resultado = [f for f in resultado if f['importe']]
-    resultado += [dict(solapa=PAGAR, clave='', detalle='', empresa=lista['empresa'], fecha=lista['hasta'], dias=(lista['hasta'] - hoy).days, motivo='no_real', quien=quien, codigo='', llego=None, importe=saldo, total=None)
+    resultado += [dict(solapa=PAGAR, clave='', detalle='', numero=None, empresa=lista['empresa'], fecha=lista['hasta'], dias=(lista['hasta'] - hoy).days, motivo='no_real', quien=quien, codigo='', llego=None, importe=saldo, total=None)
                   for quien, saldo in lista['no_real'].values() if saldo]
     return resultado, sobras
 

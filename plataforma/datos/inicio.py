@@ -337,6 +337,20 @@ def avisos_listas(cliente, hoy):
         enlace=reverse('pagos', args=[cliente.codigo]) + '?clase=parecen', accion='Revisar')]
 
 
+def avisos_cheques(cliente, hoy):
+    """Cheques propios que el banco ya debitó y siguen figurando pendientes."""
+    from .gestion import por_pagar
+    if not tiene_tango(cliente) and not m.Comprobante.objects.filter(cliente=cliente, tipo=m.Comprobante.Tipo.PROPIO, borrado_en=None).exists():
+        return []
+    vistos = [f for f in por_pagar(cliente, hoy) if f.get('cheque') and f.get('debito')]
+    if not vistos:
+        return []
+    varios, quienes = len(vistos) != 1, ', '.join(dict.fromkeys(f['quien'] for f in vistos))
+    cuantos = f"{len(vistos)} cheque{'s' * varios} propio{'s' * varios}"
+    return [dict(orden=(1, max(f['debito']['fecha'] for f in vistos)), titulo=f"El banco ya debitó {cuantos} que figura{'n' * varios} pendiente{'s' * varios}", detalle=f"{quienes}. Falta marcarlo{'s' * varios} pagado{'s' * varios}.",
+        chip='Falta marcar', cabeza=cuantos, bajada=f'{quienes}. Ya debitado{"s" * varios}', enlace=reverse('pagos', args=[cliente.codigo]) + '?clase=parecen', accion='Marcar')]
+
+
 def avisos_cruce(cliente, hoy):
     """Lo que el banco ya movió y en Tango no está. Uno solo: el detalle está en «Cruce»."""
     falta = aviso_guardado(cliente) if tiene_cruce(cliente) else None
@@ -490,7 +504,7 @@ def pantalla_inicio(cliente, interno=True):
     fuentes = panel_bajadas([dict(id=cliente.pk, nombre=cliente.nombre)])[0]['fuentes']
     lista_pagos, contenedores = pagos(cliente, hoy), contenedores_en_camino(cliente)
     tango = resumen_inicio(cliente, hoy) if tiene_tango(cliente) else None
-    avisos = por_resolver(cliente, fuentes, lista_pagos, contenedores, hoy, avisos_caja(cliente, hoy, dias) + avisos_tango(cliente, tango, hoy) + avisos_cobros(cliente, hoy) + avisos_listas(cliente, hoy) + avisos_cruce(cliente, hoy), interno)
+    avisos = por_resolver(cliente, fuentes, lista_pagos, contenedores, hoy, avisos_caja(cliente, hoy, dias) + avisos_tango(cliente, tango, hoy) + avisos_cobros(cliente, hoy) + avisos_listas(cliente, hoy) + avisos_cheques(cliente, hoy) + avisos_cruce(cliente, hoy), interno)
 
     ultima = m.Venta.objects.filter(cliente=cliente, fecha__date__lte=hoy).aggregate(fecha=Max('fecha'))['fecha']
     mes, datos, cinta = None, None, cinta_publica(cliente, hoy)

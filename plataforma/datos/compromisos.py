@@ -14,7 +14,7 @@ from django.db.models import Q
 
 from . import models as m
 from .bancos import datos, nombre_banco, normalizar, ultima_foto
-from .cuentas import PAGAR, pendientes
+from .cuentas import DIAS_CHEQUE, PAGAR, pendientes
 from .gestion import Marcas, deudas_cargadas
 
 CUOTAS, IMPUESTOS = 'Cuotas_prestamos', 'Impuestos_a_pagar'
@@ -29,6 +29,7 @@ ANTES, DESPUES = 5, 60  # Días alrededor del vencimiento en los que se busca si
 RECARGO = Decimal('1.05')  # Hasta cuánto más caro puede salir una cuota pagada tarde.
 CLARO = Decimal(2) / 3  # Qué parte de lo que se le pagó a un proveedor tiene que ser de lo mismo para saber de qué es.
 CERCA = 3             # Días de diferencia entre lo cargado a mano y otra lista para tomarlo como lo mismo. Con más, un pago semanal del mismo importe se confundiría.
+CIFRAS_NUMERO, CIFRAS_CHEQUE = 5, 7  # Un número más corto se repite. Y el banco a veces le pone otras cifras adelante.
 DEVUELTO = 5          # Un débito devuelto en estos días no se pagó.
 BANCARIO = r'\bBANC|SOBREGIRO|DESCUBIERTO'
 FISCAL = r'IMPUESTO|\bIVA\b|\bIIBB\b|INGRESOS BRUTOS|GANANCIAS|\b(ARCA|AFIP|ARBA|AGIP|ATM|DGR)\b|\bTASA\b|AUTONOMO|MONOTRIBUTO|SICORE|SUSS'
@@ -94,7 +95,7 @@ def salidas_sueltas(cliente, desde, hoy):
             if importe > 0:
                 vuelven[normalizar(d['cuenta']), importe].append(dia)
             elif importe:
-                salidas.append(dict(fecha=dia, importe=-importe, categoria=categoria, banco=normalizar(d['cuenta']), prestamo=categoria.startswith('PRESTAMO')))
+                salidas.append(dict(fecha=dia, importe=-importe, categoria=categoria, banco=normalizar(d['cuenta']), prestamo=categoria.startswith('PRESTAMO'), texto=f"{d.get('referencia') or ''} {d.get('concepto') or ''}"))
     quedan = []
     for s in salidas:
         vuelta = next((v for v in vuelven[s['banco'], s['importe']] if 0 <= (v - s['fecha']).days <= DEVUELTO), None)
@@ -103,6 +104,38 @@ def salidas_sueltas(cliente, desde, hoy):
         else:
             quedan.append(s)
     return quedan
+
+
+def buscar_cheques(cliente, filas, hoy):
+    """Anota en cada cheque propio la salida del banco que lo pagó. Con el mismo número y el mismo importe es ese cheque.
+    Sin el número, solo si un único cheque y una única salida tienen ese importe en esos días."""
+    if not filas:
+        return
+    ayer = lambda dia: dia - timedelta(days=ANTES)
+    desde = min(f['emision'] or ayer(f['fecha']) for f in filas)
+    libres = [s for s in salidas_sueltas(cliente, desde, hoy) if s['categoria'] in ('CHEQUES', 'OTROS', '')]
+    numeros = {id(s): {n.lstrip('0') for n in re.findall(r'\d+', s['texto'])} for s in libres}
+    es_ese = lambda numero, otro: numero == otro or len(numero) >= CIFRAS_CHEQUE and otro.endswith(numero)
+
+    def usar(f, s, **otros):
+        f['debito'] = dict(fecha=s['fecha'], importe=s['importe'], **otros)
+        libres.remove(s)
+
+    quedan = []
+    for f in sorted(filas, key=lambda f: f['fecha']):
+        numero = (f['numero'] or '').lstrip('0')
+        suya = next((s for s in libres if len(numero) >= CIFRAS_NUMERO and s['importe'] == f['figura'] and s['fecha'] >= (f['emision'] or ayer(f['fecha']))
+                     and any(es_ese(numero, n) for n in numeros[id(s)])), None)
+        if suya:
+            usar(f, suya, seguro=True)
+        else:
+            quedan.append(f)
+    en_plazo = lambda f, s: s['importe'] == f['figura'] and ayer(f['fecha']) <= s['fecha'] <= f['fecha'] + timedelta(days=DIAS_CHEQUE) and s['categoria'] == 'CHEQUES'
+    # Los que tienen número no se buscan por el importe: el banco lo escribe, y si no está es otro cheque.
+    quedan = [f for f in quedan if not f['numero']]
+    for f, hay in [(f, [s for s in libres if en_plazo(f, s)]) for f in quedan]:
+        if len(hay) == 1 and sum(en_plazo(g, hay[0]) for g in quedan) == 1:
+            usar(f, hay[0])
 
 
 def buscar_debitos(cliente, filas, hoy):
