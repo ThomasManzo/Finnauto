@@ -95,6 +95,8 @@ def del_qr(q):
         r['receptor'] = q['nrodocrec']
     if (total := importe_qr(q.get('importe', ''))) and q.get('moneda') in MONEDAS:
         r.update(importe=str(total), moneda=MONEDAS[q['moneda']])
+    if q.get('moneda') and q['moneda'] not in MONEDAS:
+        r['otra_moneda'] = True
     if (x := re.fullmatch(r'(\d{4})-(\d\d)-(\d\d)', q.get('fecha', ''))) and (d := dia(x.groups()[::-1])):
         r['fecha'] = d.isoformat()
     return r
@@ -173,11 +175,33 @@ def vencimiento(texto, fecha):
         # El modelo de ARCA: desde, hasta y vencimiento van juntos en un renglón.
         dias = [dia(x) for x in re.findall(rf'^{SIN_MIRAR}\s+{SIN_MIRAR}\s+{DIA}\s*$', texto, re.M)]
     if not dias:
-        dias = [dia(x) for x in re.findall(rf'(?<![\w.] )(?<!\w)vencimiento:?\s*{DIA}', texto, re.I)]
+        # Uno suelto pegado al número de CAE puede ser el del CAE, salvo que ese renglón ya tenga su fecha.
+        renglones = [x for x in texto.split('\n') if x.strip()]
+        del_cae = lambda x: re.search(r'\bC\.?A\.?E\.?\b', x, re.I) and not re.search(DIA, x)
+        dias = [dia(v.groups()) for i, x in enumerate(renglones) if (v := re.search(rf'(?<![\w.] )(?<!\w)vencimiento:?\s*{DIA}', x, re.I)) and not any(del_cae(y) for y in renglones[max(0, i - 1):i + 2])]
     d = uno(dias)
     if d is None and not dias and re.search(r'(?:c\.? ?vta|condici[oó]n de venta)\.?\s*:?\s*contado\s*$|^contado$', texto, re.I | re.M):
         d = fecha
     return d if d and fecha and 0 <= (d - fecha).days <= 730 else None
+
+
+def numero_en(texto):
+    """El número de la factura, no el de un remito o un pedido: tiene que decir de qué es en ese renglón o en los tres de arriba."""
+    renglones, hallados = [x for x in texto.split('\n') if x.strip()], []
+    for i, x in enumerate(renglones):
+        cerca = ' '.join(renglones[max(0, i - 3):i + 1])
+        if (n := re.search(r'n[°ºr]o?\.?:?\s*(\d{4,5})\s*-\s*(\d{8})(?!\d)', x, re.I)) and re.search(r'factura|nota de|recibo', cerca, re.I) and not re.search(r'remito|pedido|orden|presupuesto|cotizaci|asociad|referencia', cerca, re.I):
+            hallados.append(n.groups())
+    return uno(hallados)
+
+
+def moneda_en(texto):
+    """Pesos, salvo que diga dólares. Si nombra otra moneda sin decir que es la de la factura, no se sabe."""
+    if re.search(r'moneda:?\s*(?:d[oó]lar|usd|u\$s|us\$)', texto, re.I):
+        return 'USD'
+    if re.search(r'moneda:?\s*(?:pesos|ars\b|\$)', texto, re.I):
+        return 'ARS'
+    return None if re.search(r'd[oó]lar|u\$s|us\$|\busd\b|\beuros?\b|€|\breales\b', texto, re.I) else 'ARS'
 
 
 def limpio(nombre):
@@ -217,23 +241,23 @@ def nombre_receptor(texto, doc):
 def del_texto(texto, r, propio):
     """Completa lo que el QR no dice y controla lo que dice."""
     numeros = {importe(n) for n in re.findall(rf'(?<![\d.,])(?:{NUM})(?![\d])', texto)}
-    if 'importe' in r and numeros and Decimal(r['importe']) not in numeros:
+    escrito = total(texto)
+    if 'importe' in r and (numeros and Decimal(r['importe']) not in numeros or escrito and escrito != Decimal(r['importe'])):
         del r['importe']
     if 'tipo' not in r and (t := uno(int(x) for x in re.findall(r'^(?:c[oó]d\.?(?:igo)?\s*(?:n[°º])?\s*)?([012]\d\d)$', texto, re.I | re.M) if int(x) in CLASES)):
         r['tipo'] = t
-    if 'numero' not in r and (n := uno(re.findall(r'n[°ºr]o?\.?:?\s*(\d{4,5})\s*-\s*(\d{8})(?!\d)', texto, re.I))):
+    if 'numero' not in r and (n := numero_en(texto)):
         r.update(punto=int(n[0]), numero=int(n[1]))
     if 'fecha' not in r and (d := uno(dia(x) for x in re.findall(rf'^fecha(?: de emisi[oó]n)?\s*:\s*{DIA}', texto, re.I | re.M))):
         r['fecha'] = d.isoformat()
-    if 'importe' not in r and 'moneda' not in r and (t := total(texto)):
-        dolares = re.search(r'moneda:?\s*d[oó]lar|u\$s|us\$|\busd\b', texto, re.I)
-        r.update(importe=str(t), **({} if dolares else {'moneda': 'ARS'}))
+    if escrito and not {'importe', 'moneda', 'otra_moneda'} & set(r) and (moneda := moneda_en(texto)):
+        r.update(importe=str(escrito), moneda=moneda)
     if 'receptor' not in r and (m := re.search(r'^(?:sr/es|se[ñn]or(?:/?es|\(es\))?)\.?\s*:[^\n:]+:\s*(\d{2}-?\d{8}-?\d|\d{7,8})(?!\d)', texto, re.I | re.M)):
         r['receptor'] = re.sub(r'\D', '', m[1])
     if v := vencimiento(texto, date.fromisoformat(r['fecha']) if 'fecha' in r else None):
         r['vence'] = v.isoformat()
     receptor = nombre_receptor(texto, r.get('receptor'))
-    emisor = nombre_emisor(texto, [receptor, propio])
+    emisor = nombre_emisor(texto, [receptor, propio]) if receptor else ''  # Sin saber cuál es el que compra, no se elige.
     if receptor:
         r['nombre_receptor'] = receptor
     if emisor:

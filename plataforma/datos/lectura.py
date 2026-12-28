@@ -28,9 +28,13 @@ def leer_aparte(programa, contenido, extension, pedido, segundos):
         (trabajo / f'archivo{extension}').write_bytes(contenido)
         (trabajo / 'pedido.json').write_text(json.dumps(pedido))
         try:
-            with TURNO:
+            if not TURNO.acquire(timeout=segundos):
+                raise NoSeLeyo
+            try:
                 subprocess.run([sys.executable, '-W', 'ignore', str(Path(__file__).parent / 'conectores' / programa), str(trabajo)], env={k: v for k, v in os.environ.items() if k in ENTORNO},
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=segundos, check=True)
+            finally:
+                TURNO.release()
             return json.loads((trabajo / 'resultado.json').read_text())
         except (subprocess.SubprocessError, OSError, ValueError):
             raise NoSeLeyo from None
@@ -47,9 +51,9 @@ def leer_comprobante(cliente, contenido, tipo):
 
 
 def numero_de(texto):
-    """El punto de venta y el número: «A0000300000237» y «Factura A 0003-00000237» son la misma."""
+    """El punto de venta y el número: «A0000300000237» y «Factura A 0003-00000237» son la misma. Una nota de débito tiene su propia numeración."""
     x = re.search(r'(?<!\d)(\d{4,5})-?(\d{8})(?!\d)', texto or '')
-    return x and (int(x[1]), int(x[2]))
+    return x and (int(x[1]), int(x[2]), bool(re.search(r'd[eé]bito|\bN[/. ]?D', texto, re.I)))
 
 
 def misma_factura(leido):

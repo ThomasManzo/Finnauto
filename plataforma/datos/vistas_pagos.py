@@ -288,6 +288,8 @@ def completar(cliente, puesto, borrador, antes, cobro, hoy):
     """Pone en el formulario lo que dice el archivo. El nombre y el concepto escritos a mano quedan. Lo que había puesto un archivo anterior se va con él."""
     datos, aviso, cruzada = proponer(cliente, borrador.leido, cobro)
     previos = proponer(cliente, antes.leido, cobro)[0] if antes else {}
+    if antes:  # Es otra factura: que la anterior estuviera pagada no dice nada de esta.
+        puesto.update(pagado='', cuenta='', pesos='', dia=hoy.isoformat())
     for lista in (datos, previos):
         if 'importe' in lista:
             lista['importe'] = mostrar(Decimal(lista['importe']), 'n')
