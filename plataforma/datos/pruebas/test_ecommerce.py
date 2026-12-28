@@ -82,6 +82,8 @@ class Api:
 
     def contestar(self, ruta, consulta, pedido):
         numero = ruta.split('/')[-1]
+        if ruta == '/users/me':
+            return dict(id=77, nickname='TIENDA INVENTADA', email='PRIVADO')
         if ruta == '/orders/search':
             return dict(results=self.ordenes, paging=dict(total=len(self.ordenes)))
         if ruta == '/v1/payments/search':

@@ -1,0 +1,22 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}{{ nombre }}{% endblock %}
+{% block cabecera %}<a class="lk" href="{% url 'conexiones' cliente.codigo %}">← Conexiones</a><span class="aire"></span>{% endblock %}
+{% block contenido %}
+{% url 'conexion' cliente.codigo sistema as ir %}
+<article id="ficha" class="ficha">
+  <h1 tabindex="-1" class="bco">{% include 'datos/logo.html' %}{{ nombre }}</h1>
+  <p class="suave">{% if s %}<span class="punto {{ s.color }}">{{ s.estado }}</span>{% endif %}{% if quien %} Cuenta {{ quien }}{% endif %}</p>
+  {% if error %}<p role="alert">{{ error }}</p>{% elif cortado %}<p role="alert">Se cortó el permiso. Hay que volver a conectar.</p>{% endif %}
+  {% if s.partes or faltan %}<table class="partes-sistema"><tbody>{% for texto, f in s.partes %}<tr><th scope="row">{{ texto }}{% if interno and f.motivo %}<small>{{ f.motivo }}</small>{% endif %}</th><td class="fecha">{% if f.dato_hasta %}Hasta el {{ f.dato_hasta|date:'d/m/Y' }}{% else %}Sin datos todavía{% endif %}</td></tr>{% endfor %}
+  {% for texto, otro, cual in faltan %}<tr><th scope="row">{{ texto }}</th><td><a class="lk" href="{% url 'conexion' cliente.codigo otro %}">Falta conectar {{ cual }}</a></td></tr>{% endfor %}</tbody></table>{% endif %}
+  {% if puede %}
+  {% if listo or s.prendido %}<form method="post" action="{{ ir }}" class="acciones">{% csrf_token %}
+    {% if listo %}<button class="bt p" name="accion" value="prender">{% if pausada %}Seguir{% else %}Traer los datos{% endif %}</button>
+    {% else %}<button class="bt p" name="accion" value="actualizar">Actualizar ahora</button><button class="bt" name="accion" value="pausar">Pausar</button>{% endif %}</form>{% endif %}
+  {% if entrar %}<details class="paso"{% if abrir %} open{% endif %}><summary>{% if conectado %}Volver a conectar{% else %}Conectar{% endif %}</summary>
+    <ol class="pasos"><li><a class="bt" href="{{ entrar }}" target="_blank" rel="noopener noreferrer">Entrar a {{ nombre }}</a></li>
+    <li><form method="post" action="{{ ir }}" class="datos">{% csrf_token %}<label>Pegá el código que te da<input name="codigo" class="campo" required maxlength="300" autocomplete="off" autocapitalize="off" spellcheck="false"></label><button class="bt p" name="accion" value="autorizar">Conectar</button></form></li></ol></details>
+  {% if conectado %}<details class="paso"><summary>Desconectar</summary><form method="post" action="{{ ir }}" class="datos">{% csrf_token %}<button class="bt" name="accion" value="desconectar">Desconectar {{ nombre }}</button></form></details>{% endif %}{% endif %}
+  {% endif %}
+</article>
+{% endblock %}

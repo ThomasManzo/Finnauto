@@ -48,8 +48,10 @@ def estado(request):
     panel = panel_bajadas(clientes)
     colores = contar_colores(panel)
     contexto = menu(request)
-    # A la gente del cliente le alcanza con saber hasta cuándo llega cada cosa: los archivos y los motivos son nuestros.
-    return render(request, "datos/estado.html" if contexto["interno"] else "datos/estado_cliente.html", {
+    # Los archivos y los motivos son nuestros: la gente del cliente tiene su pantalla de Conexiones.
+    if not contexto["interno"]:
+        return redirect('conexiones', codigo=contexto['cliente'].codigo) if contexto['cliente'] else render(request, 'datos/sin_empresa.html', contexto)
+    return render(request, "datos/estado.html", {
         **contexto,
         "panel": panel,
         "total_fuentes": sum(colores.values()),
@@ -62,7 +64,7 @@ def estado(request):
 BUSQUEDAS = 10
 
 
-def menu(request, cliente=None, actual='estado'):
+def menu(request, cliente=None, actual='conexiones'):
     acceso = para_usuario(request.user, request)
     pantallas = acceso.pantallas()
     if cliente is None and pantallas:

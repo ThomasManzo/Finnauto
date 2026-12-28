@@ -246,7 +246,7 @@ def por_resolver(cliente, fuentes, lista_pagos, contenedores, hoy, otros=(), int
             avisos.append(dict(orden=(grave, hoy), titulo=f'{malas[0].nombre} {uno}' if len(malas) == 1 else f'{len(malas)} {varios}',
                 detalle=detalle(malas[0]) if len(malas) == 1 else ', '.join(f.nombre for f in malas) + '.',
                 chip=chip, cabeza=malas[0].nombre if len(malas) == 1 else f'{len(malas)} conexiones', bajada=detalle(malas[0]) if len(malas) == 1 else ', '.join(f.nombre for f in malas),
-                enlace=reverse('estado'), accion='Ver conexiones'))
+                enlace=reverse('conexiones', args=[cliente.codigo]), accion='Ver conexiones'))
     for p in lista_pagos:
         if p['fecha'] is None or (p['fecha'] - hoy).days > DIAS_AVISO:
             continue

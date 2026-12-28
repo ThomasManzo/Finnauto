@@ -203,7 +203,7 @@ class IngresoClientePrueba(TestCase):
             c = self.carga('Banco_saldos', banco='GALICIA', cuenta=cuenta, empresa='A', fecha=dia, saldo='5')
             m.Carga.objects.filter(pk=c.pk).update(fecha=dia)
         self.entrar()
-        texto = re.sub(r'<[^>]+>|\s+', ' ', self.client.get('/estado/').content.decode())
+        texto = re.sub(r'<[^>]+>|\s+', ' ', self.client.get('/estado/', follow=True).content.decode())
         for parte in ('21/12/2026', '13/11/2026'):
             self.assertIn(parte, texto)
 

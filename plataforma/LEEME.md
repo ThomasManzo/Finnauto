@@ -627,6 +627,14 @@ La otra mitad (tarea 178), con el mismo motor. Junta las facturas y los cheques 
 - Lo vencido no se cuenta como ingreso hasta ponerle otra fecha. Los cheques con fecha pasada van en «Cheques para revisar», sin sumar.
 - Falta: pagar con un cheque propio.
 
+### Conexiones
+- `/c/<cliente>/conexiones/`: qué sistemas entran, hasta qué día llega cada uno y cómo está. Tocando uno se abre su ficha.
+- Mercado Libre y Mercado Pago se conectan ahí: entrar, pegar el código, ver con qué cuenta quedó y **Traer los datos**. Antes de ese botón no se baja nada.
+- **Desconectar** borra el permiso y frena las bajadas; lo que ya entró queda. Tiendanube y el dólar solo se pausan.
+- Guarda el dueño o quien tenga `administrar_todos_los_clientes`. El operativo mira.
+- En el servidor la bajada la toma la tanda (`correr_bajadas`). En la Mac (`FINAUTO_DEBUG=1`) arranca enseguida en un proceso aparte, con `--hasta-terminar`.
+- El detalle técnico de todos los clientes sigue en `/estado/`, solo para el equipo.
+
 ### Extractos
 
 Se entra desde Inicio, en «Dónde está la plata» (tarea 179). Se sube el PDF o el Excel del banco, se mira qué trae y se aprieta **Cargar**. Se puede **Quitar**.

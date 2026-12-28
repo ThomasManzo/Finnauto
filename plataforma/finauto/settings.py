@@ -178,6 +178,9 @@ DEFAULT_EXCEPTION_REPORTER_FILTER = 'datos.seguridad.FiltroErrores'
 # Primero validamos el entorno; una configuración incompleta no arranca Postgres.
 DATABASES = {"default": configurar_base()}
 
+# En la Mac no hay una tanda que corra cada pocos minutos: lo que se pide en Conexiones arranca en el momento.
+BAJAR_AL_MOMENTO = DEBUG
+
 # Títulos de Ámbito en la cinta de Inicio. Apagado, la plataforma no le pide nada al medio.
 FINAUTO_NOTICIAS = os.environ.get('FINAUTO_NOTICIAS') == '1'
 # Carpeta de esta máquina con el logo de cada cliente (<codigo>.png). Vacía: se ve la inicial.

@@ -143,13 +143,14 @@ class PanelPrueba(TestCase):
         self.corrida(self.b, "tn_ordenes.csv", nuevas=17)
         self.assertRedirects(self.client.get(url), reverse("login") + f"?next={url}")
         self.client.force_login(self.usuario)
-        respuesta = self.client.get(url)
+        respuesta = self.client.get(url, follow=True)
+        self.assertEqual(respuesta.request["PATH_INFO"], reverse("conexiones", args=[self.a.codigo]))
         self.assertContains(respuesta, self.a.nombre)
-        self.assertContains(respuesta, "Ventas de Mercado Libre")
+        self.assertContains(respuesta, "Mercado Libre")
         self.assertNotContains(respuesta, "2 nuevas")  # El detalle de la importación es para finauto.
         self.assertEqual(respuesta.headers["X-Frame-Options"], "DENY")
         for direccion in (url, f"{url}?cliente=b", f"{url}?cliente={self.b.pk}"):
-            respuesta = self.client.get(direccion)
+            respuesta = self.client.get(direccion, follow=True)
             self.assertNotContains(respuesta, self.b.nombre)
             self.assertNotContains(respuesta, "17 nuevas")
             self.assertNotContains(respuesta, "Tiendanube")
