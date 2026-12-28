@@ -92,11 +92,11 @@ def leer(matriz):
                 numeros = [x for v in fila if not (isinstance(v, str) and '%' in v) and (x := numero(v)) is not None]
                 if numeros:
                     r[campo] = str(numeros[-1].quantize(Decimal('0.01')))
-        if re.search(r'\b(in|grand|sub)?\s*total\b', junto, re.I):
+        if re.search(r'\b(sub)?\s*-?\s*total\b', junto, re.I):
             este = numero(celda('total'))
             if este is not None and productos:
                 # Puede ser el total de todo o el de un bloque. Si no es ninguno de los dos, algún renglón no se entendió.
-                if min(abs(este - toda()), abs(este - (toda() - parte))) > 1:
+                if abs(este - toda()) > 1 and not (re.search(r'\bsub\s*-?\s*total', junto, re.I) and abs(este - (toda() - parte)) <= 1):
                     return {}
                 total, parte = este, toda()
             continue

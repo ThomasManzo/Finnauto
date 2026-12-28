@@ -31,6 +31,7 @@ def con_pases(filas):
     interna = lambda d: normalizar(d.get('categoria')) == INTERNA.upper()
     dias, importes = [date.fromisoformat(d['fecha']) for d in filas], [Decimal(d['importe']) for d in filas]
     lejos = lambda i, j: abs((dias[i] - dias[j]).days)
+    nombra = lambda d: {c for escrito in re.findall(r'\d+', d.get('concepto') or '') for n, suyas in de_quien.items() if escrito.endswith(n) for c in suyas}
     puntas = defaultdict(list)  # Dónde está cada importe.
     for i, d in enumerate(filas):
         if sirve(d) or interna(d):
@@ -40,8 +41,8 @@ def con_pases(filas):
     for i, d in enumerate(filas):
         if i in usados or not (sirve(d) or interna(d)):
             continue
-        nombradas = {c for escrito in re.findall(r'\d+', d.get('concepto') or '') for n, suyas in de_quien.items() if escrito.endswith(n) for c in suyas - {d['cuenta']}}
-        otra = min((j for j in puntas[-importes[i]] if j not in usados and filas[j]['cuenta'] in nombradas and lejos(i, j) <= CERCA), key=lambda j: lejos(i, j), default=None) if nombradas else None
+        nombradas = nombra(d) - {d['cuenta']}
+        otra = min((j for j in puntas[-importes[i]] if j not in usados and filas[j]['cuenta'] in nombradas and lejos(i, j) <= CERCA), key=lambda j: (d['cuenta'] not in nombra(filas[j]), lejos(i, j)), default=None) if nombradas else None
         if otra is not None:
             usados |= {i, otra}
             cambian |= {k for k in (i, otra) if sirve(filas[k])}

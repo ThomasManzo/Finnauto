@@ -20,3 +20,4 @@ Tango sigue mostrando «Al Cobro» un cheque que el banco ya pagó. El extracto 
 - El mismo número e importe en dos cheques y un solo débito: no se adivina cuál es.
 - Los que se reconocen por el importe solo dicen «parece debitado», también en Inicio y en el filtro.
 - No se cambió: un cheque propio cargado a mano con fecha pasada se sigue sumando, igual que en Cash flow (decisión de la 182).
+- Un débito que podría ser de dos cheques numerados tampoco se le adjudica a otro sin número.

@@ -64,9 +64,13 @@ def importar(cliente, comando, ruta, otros):
         raise Fallo('Algún archivo no entró.')
 
 
+def nombrar(comando, ruta, otros):
+    return f"{comando} {sha256(json.dumps([str(ruta), otros]).encode()).hexdigest()[:12]}"
+
+
 def traer_uno(cliente, comando, ruta, otros, forzar=False):
     """Devuelve qué pasó, o None si no había nada nuevo."""
-    nombre = f"{comando} {sha256(json.dumps([str(ruta), otros]).encode()).hexdigest()[:12]}"
+    nombre = nombrar(comando, ruta, otros)
     antes, ahora = m.Guardado.objects.filter(cliente=cliente, fuente=FUENTE, nombre=nombre).first(), timezone.now()
     # Se guarda también qué salió mal: si no, lo que pasa en otro proceso no lo ve nadie.
     anotar = lambda huella, mal='': m.Guardado.objects.update_or_create(cliente=cliente, fuente=FUENTE, nombre=nombre, defaults=dict(sha256=huella, contenido=mal.encode()))
@@ -103,7 +107,7 @@ def problemas(cliente):
     """Lo que no se pudo traer la última vez: [(de qué, qué pasó)]."""
     from .computadoras import TIPOS
     de = {comando: TIPOS[tipo] for tipo, (comando, _) in PAQUETES.items()}
-    return [(de.get(nombre.split()[0], ''), bytes(texto).decode()) for nombre, texto in m.Guardado.objects.filter(cliente=cliente, fuente=FUENTE).exclude(contenido=b'').order_by('nombre').values_list('nombre', 'contenido')]
+    return [(de.get(nombre.split()[0], ''), bytes(texto).decode()) for nombre, texto in m.Guardado.objects.filter(cliente=cliente, fuente=FUENTE, nombre__in=[nombrar(*paso) for paso in configuracion().get(cliente.codigo, ())]).exclude(contenido=b'').order_by('nombre').values_list('nombre', 'contenido')]
 
 
 def traer(escribir, codigo=None, forzar=False):

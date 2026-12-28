@@ -21,3 +21,4 @@ La versión de la 97 era para la planilla de Google. Esta vive dentro de la plat
 - Cada pago de la planilla reemplaza al del mismo importe, no a todos los de la compra.
 - El lector entiende subtotales por bloque, y no completa nada si un número puede leerse de dos formas («1.000») o hay más de 200 productos.
 - Al elegir otro archivo se empieza de cero. Si la compra está en la planilla, la llegada se cambia allá y acá se muestra la de allá.
+- Con anticipo y saldo iguales, el nombre dice cuál es el que ya está en la planilla. Un «Total» tiene que ser el de todo; solo un «Subtotal» puede ser de un bloque.

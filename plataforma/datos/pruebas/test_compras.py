@@ -50,6 +50,8 @@ class LectorPrueba(SimpleTestCase):
         r = lector.leer([TITULOS, uno, ['Sub total', None, 100, None, 400], dos, ['Total', None, 200, None, 1000]])
         self.assertEqual([p['modelo'] for p in r['productos']], ['A', 'B'])
         self.assertEqual(lector.leer([TITULOS, uno, ['Total', None, 100, None, 400], dos]), {})
+        self.assertEqual(lector.leer([TITULOS, uno, ['Subtotal', None, 100, None, 400], dos, ['Total', None, None, None, 600]]), {})
+        self.assertEqual(len(lector.leer([TITULOS, uno, ['Subtotal', None, 100, None, 400], dos, ['Sub-total', None, None, None, 600]])['productos']), 2)
 
     def test_numeros_que_pueden_ser_dos(self):
         self.assertEqual(lector.leer([TITULOS, ['A', '', '1.000', '10', '10.000'], ['B', '', '2.000', '10', '20.000'], ['Total', None, None, None, '30.000']]), {})
@@ -162,6 +164,18 @@ class ComprasPrueba(test_stock.StockPrueba):
         # Ahí también se dice si llegó.
         self.assertContains(self.hacer('llego', 400, dia=str(HOY)), 'se cambia ahí', status_code=400)
         self.assertContains(self.client.get('/c/a/compras/'), 'En camino, según la planilla')
+
+    def test_anticipo_y_saldo_iguales(self):
+        self.cargar(anticipo='125', saldo='125')
+        self.carga('Contenedor_pagos', contenedor='Compra uno', fecha='2027-01-10', concepto='Saldo', moneda='USD', importe='125', estado='previsto')
+        self.assertEqual([p[1:] for p in self.pagos()], [(125, 'USD', '2026-12-23'), (125, 'USD', '2027-01-10')])
+        # Y si allá está solo el anticipo, el saldo no se va.
+        m.Compra.objects.all().delete()
+        m.Comprobante.objects.all().delete()
+        m.Carga.objects.all().delete()
+        self.cargar(anticipo='125', saldo='125', anticipo_pagado='1')
+        self.carga('Contenedor_pagos', contenedor='Compra uno', fecha='2026-12-20', concepto='ANTICIPO 50%', moneda='USD', importe='125', estado='pagado')
+        self.assertEqual([p[1] for p in self.pagos()], [125])
 
     def test_otro_archivo_empieza_de_cero(self):
         leer = lambda titulo, contenido, **otros: self.client.post('/c/a/compras/cargar/', dict(leer='1', archivo=SimpleUploadedFile(titulo, contenido), **otros)).context

@@ -136,6 +136,8 @@ def buscar_cheques(cliente, filas, hoy):
     en_plazo = lambda f, s: s['importe'] == f['figura'] and ayer(f['fecha']) <= s['fecha'] <= f['fecha'] + timedelta(days=DIAS_CHEQUE) and s['categoria'] == 'CHEQUES'
     # Los que tienen número no se buscan por el importe: el banco lo escribe, y si no está es otro cheque.
     quedan = [f for f in quedan if not f['numero']]
+    de_otros = set().union(*(cuales for _, cuales in con_numero))
+    libres = [s for s in libres if id(s) not in de_otros]
     for f, hay in [(f, [s for s in libres if en_plazo(f, s)]) for f in quedan]:
         if len(hay) == 1 and sum(en_plazo(g, hay[0]) for g in quedan) == 1:
             usar(f, hay[0])

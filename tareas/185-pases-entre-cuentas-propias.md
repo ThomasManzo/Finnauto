@@ -18,3 +18,4 @@ Solo corrige cobranzas, proveedores, «Otros» y sin categoría. Con dudas, no t
 
 ## Revisión de Astra (28/12/2026)
 - Cada movimiento es la punta de un solo pase, y si hay dos candidatos en esos días no se adivina. Con los datos reales da lo mismo que antes.
+- Con dos importes iguales del otro lado, se elige el que nombra la cuenta.

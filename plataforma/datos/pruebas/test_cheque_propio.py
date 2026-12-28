@@ -218,6 +218,8 @@ class ChequePropioPrueba(TestCase):
         self.cheque(12345678, -3, empresa='AA')
         self.salida(-2, referencia='12345678')
         self.assertEqual(self.vistos(), [])
+        self.cargar(cheque='1', vence=str(HOY - timedelta(days=3)), fecha=str(HOY - timedelta(days=9)))
+        self.assertEqual(self.vistos(), [])  # Ese débito es de uno de los dos, no de otro sin número.
         self.salida(-2, referencia='12345678', cuenta='BANCO-1 2')
         self.assertEqual(self.vistos(), [(-5, -2, True), (-3, -2, True)])
 

@@ -2,6 +2,7 @@
 from datetime import date
 
 from datos import models as m
+from datos.bancos import datos
 from datos.mes_categorias import meses_con_movimientos, movimientos, ultimo_habil
 from datos.pruebas import test_bancos
 from datos.pruebas.test_inicio import HOY
@@ -182,6 +183,12 @@ class MesCategoriasPrueba(test_bancos.Base):
         self.mov('2026-11-06', 900, 'Cobranza Facturas', 'BANCO 489-000222/3', 'credito')      # La otra punta, al día siguiente y sin nombre.
         self.mov('2026-11-05', 900, 'Cobranza Facturas', 'MACRO 2', 'un cliente')
         self.assertEqual(self.egresos_e_ingresos(), ['$ 900,00', '$ 0,00'])
+
+    def test_con_dos_iguales_del_otro_lado_es_el_que_nombra_la_cuenta(self):
+        self.mov('2026-11-05', -900, 'Proveedores MP y Logist.', 'BANCO 489-000111/2', 'TRANSFERENCI 204890002223')
+        self.mov('2026-11-05', 900, 'Cobranza Facturas', 'BANCO 489-000222/3', 'un cliente')
+        self.mov('2026-11-06', 900, 'Cobranza Facturas', 'BANCO 489-000222/3', 'TRANSFERENCI 204890001112')
+        self.assertEqual([d['concepto'] for d in datos(self.a, 'Banco_movimientos') if d['categoria'] == 'Cobranza Facturas'], ['un cliente'])
 
     def test_un_pase_del_banco_con_dos_candidatos_no_se_adivina(self):
         self.mov('2026-11-05', -900, 'Transferencia Interna', 'GALICIA 1', 'a cuenta propia')

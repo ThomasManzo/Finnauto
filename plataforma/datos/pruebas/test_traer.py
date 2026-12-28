@@ -97,6 +97,8 @@ class Traer(TransactionTestCase):
         bien, dicho = self.pasada()
         self.assertEqual((bien, len(dicho), self.corridas()), (False, 2, 1))
         self.assertEqual(traer.problemas(self.cliente), [('Bancos', 'No hay archivos en la carpeta.')])
+        self.configurar(['importar_csv', str(self.datos)])
+        self.assertEqual(traer.problemas(self.cliente), [])
 
     def test_si_cambian_mientras_se_leen_no_queda_al_dia(self):
         real = traer.importar

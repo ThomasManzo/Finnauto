@@ -19,6 +19,7 @@ from .lectura import NoSeLeyo, leer_aparte
 ORIGEN = 'Compra'
 CENTAVO = Decimal('0.01')
 RENGLONES = 200
+PARTES = ('Anticipo', 'Saldo')
 # De dónde salen las fechas propuestas. Son solo para arrancar: se ven y se cambian antes de cargar.
 HASTA_ANTICIPO, DEMORA_HABIL, ANTES_DE_SALIR, VIAJE = 3, 45, 5, 60
 EXCEL = 'application/octet-stream'  # Se baja: el navegador no lo abre.
@@ -64,17 +65,18 @@ def pagos_reemplazados(cliente):
     alla = defaultdict(list)
     for d in m.Carga.objects.filter(cliente=cliente, solapa='Contenedor_pagos').values_list('datos', flat=True) if suyas else ():
         if str(d.get('moneda') or '').strip().upper() == 'USD' and d.get('importe'):
-            alla[normalizar(d.get('contenedor'))].append(Decimal(str(d['importe'])))
+            alla[normalizar(d.get('contenedor'))].append((Decimal(str(d['importe'])), normalizar(d.get('concepto')), str(d.get('fecha') or '')))
     if not alla:
         return set()
-    importes, listos = dict(m.Comprobante.objects.filter(cliente=cliente, pk__in=[pk for c in suyas for pk in c.pagos]).values_list('pk', 'importe')), set()
+    suyos, listos = {c.pk: c for c in m.Comprobante.objects.filter(cliente=cliente, pk__in=[pk for c in suyas for pk in c.pagos])}, set()
     for c in suyas:
-        quedan = alla[normalizar(c.nombre)]
-        for pk in (pk for pk in c.pagos if pk in importes):
-            cerca = min((x for x in quedan if abs(x - importes[pk]) <= max(1, importes[pk] / 100)), key=lambda x: abs(x - importes[pk]), default=None)
-            if cerca is not None:
-                quedan.remove(cerca)
-                listos.add(pk)
+        for importe, concepto, fecha in alla[normalizar(c.nombre)]:
+            dice = [q for q in map(normalizar, PARTES) if q in concepto]  # Con anticipo y saldo iguales, el nombre dice cuál es.
+            iguales = [p for pk in c.pagos if pk not in listos and (p := suyos.get(pk)) and abs(importe - p.importe) <= max(1, p.importe / 100)
+                       and (len(dice) != 1 or normalizar(p.concepto).startswith(dice[0]))]
+            cual = min(iguales, key=lambda p: abs((date.fromisoformat(fecha[:10]) - p.vence).days) if fecha else 0, default=None)
+            if cual:
+                listos.add(cual.pk)
     return listos
 
 
@@ -163,7 +165,8 @@ class Compras(Gestion):
         if not productos:
             raise ValidationError('Falta cargar los productos.')
         total, partes = total.quantize(CENTAVO), []
-        for campo, que in (('anticipo', 'Anticipo'), ('saldo', 'Saldo')):
+        for que in PARTES:
+            campo = que.lower()
             if uno(campo):
                 partes.append(dict(que=que, importe=leer_importe(uno(campo), f'el {que.lower()}'), pagado=bool(datos.get(f'{campo}_pagado')),
                                    dia=leer_dia(datos.get(f'dia_{campo}'), f'cuándo se paga el {que.lower()}', fecha, self.hoy + lejos, f'Revisá cuándo se paga el {que.lower()}.')))
