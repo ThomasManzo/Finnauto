@@ -2,6 +2,7 @@
 import subprocess
 import sys
 from collections import Counter
+from functools import wraps
 from pathlib import Path
 
 from django.conf import settings
@@ -10,7 +11,7 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 from . import models as m, permisos
-from .bajadas import OCUPADA, Fallo, cambiar, trabajando
+from .bajadas import OCUPADA, Fallo, cambiar, candado_de, trabajando
 from .bancos import hasta_donde
 from .conectores import ARCHIVOS, PERMISOS
 from .estado_bajadas import DIAS_HABILES_AMARILLO, FUENTES, ORDEN, dias_habiles, panel_bajadas
@@ -50,6 +51,18 @@ def activas(cliente):
     return set(m.Bajada.objects.filter(cliente=cliente, activa=True).values_list('fuente', flat=True))
 
 
+def de_a_uno(hacer):
+    """Dos personas tocando las conexiones del mismo cliente se esperan: qué se prende depende de lo que ya está prendido."""
+    @wraps(hacer)
+    @sensitive_variables()
+    def con_turno(self, *datos):
+        with candado_de(f'conexiones:{self.cliente.pk}', 10) as tomado:
+            if not tomado:
+                raise Fallo(OCUPADA)
+            return hacer(self, *datos)
+    return con_turno
+
+
 class Conector:
     """Cada cambio comprueba de nuevo que la persona pueda hacerlo y deja anotado quién fue."""
 
@@ -62,12 +75,9 @@ class Conector:
         self.acceso._registrar(accion, m.Bajada, cliente_id=self.cliente.pk, detalle={'sistema': sistema})
 
     def _cambiar(self, fuentes, accion):
-        # Antes de tocar la primera: que no quede la mitad pausada.
-        if accion == 'pausar' and trabajando(self.cliente) & set(fuentes):
-            raise Fallo(OCUPADA)
-        for fuente in fuentes:
-            cambiar(self.cliente, fuente, accion, usuario=self.acceso.usuario, request=self.acceso.request)
+        cambiar(self.cliente, fuentes, accion, usuario=self.acceso.usuario, request=self.acceso.request)
 
+    @de_a_uno
     @sensitive_variables()
     def autorizar(self, sistema, codigo):
         if sistema not in aplicaciones():
@@ -75,10 +85,18 @@ class Conector:
         r = permisos.autorizar(self.cliente, sistema, codigo)
         self._anotar('sistema_autorizado', sistema)
         if propia(sistema) in activas(self.cliente):
-            self.prender(sistema)  # Era una reconexión: sigue donde estaba.
+            # Era una reconexión, y ya se comprobó que es la misma cuenta: sigue donde estaba.
+            try:
+                self._prender(sistema)
+            except Fallo:
+                pass  # Justo está bajando: el permiso nuevo ya quedó y lo usa la próxima.
         return r
 
+    @de_a_uno
     def prender(self, sistema):
+        self._prender(sistema)
+
+    def _prender(self, sistema):
         if sistema in permisos.FUENTES and sistema not in con_permiso(self.cliente):
             raise Fallo(f'Primero hay que conectar {SISTEMAS[sistema][0]}.')
         ya = activas(self.cliente)
@@ -86,21 +104,26 @@ class Conector:
         self._cambiar([f for f in ARCHIVOS if sistema in usa(f) <= prendidos], 'activar')
         bajar_ya(self.cliente)
 
+    @de_a_uno
     def actualizar(self, sistema):
         suyas = [f for f in activas(self.cliente) if sistema in usa(f)]
         if not suyas:
             raise Fallo('Está en pausa.')
-        m.Bajada.objects.filter(cliente=self.cliente, fuente__in=suyas).update(proximo_intento=None)
-        self._anotar('sistema_actualizado', sistema)
+        self._cambiar(suyas, 'reintentar')
         bajar_ya(self.cliente)
 
+    @de_a_uno
     def pausar(self, sistema):
-        self._cambiar(sorted(f for f in activas(self.cliente) if sistema in usa(f)), 'pausar')
+        self._pausar(sistema)
 
+    def _pausar(self, sistema):
+        self._cambiar([f for f in activas(self.cliente) if sistema in usa(f)], 'pausar')
+
+    @de_a_uno
     def desconectar(self, sistema):
         if sistema not in permisos.RENOVABLES:
             raise Fallo('Este sistema solo se puede pausar.')
-        self.pausar(sistema)
+        self._pausar(sistema)
         permisos.borrar(self.cliente, sistema)
         self._anotar('sistema_desconectado', sistema)
 

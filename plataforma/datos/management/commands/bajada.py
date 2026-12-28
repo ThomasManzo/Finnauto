@@ -38,7 +38,7 @@ class Command(BaseCommand):
         accion = next((a for a in ('activar', 'pausar', 'reintentar') if opciones[a]), None)
         try:
             if accion:
-                cambiar(destino, fuente, accion)
+                cambiar(destino, [fuente], accion)
             elif opciones['confirmar_bajas'] is not None:
                 self.confirmar(destino, fuente, opciones['confirmar_bajas'])
             else:

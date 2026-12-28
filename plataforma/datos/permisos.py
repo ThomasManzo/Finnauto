@@ -252,17 +252,21 @@ def cuenta(dato):
     return dato.get('user_id') or dato.get('store_id')
 
 
+def cuentas_bajadas(cliente, fuente):
+    """Lo ya bajado también dice de qué cuenta es, aunque el permiso se haya borrado."""
+    return {memoria.leer_propio(cliente, f, memoria.CUENTA).get(fuente) for f, usa in PERMISOS.items() if fuente in usa} - {None}
+
+
 @sensitive_variables()
 def comprobar_cuenta(cliente, fuente, dato, cambiar):
     """Entrar con la cuenta equivocada mezclaría los números de dos empresas."""
     for otro in Cliente.objects.exclude(pk=cliente.pk):
         ajeno = leer(otro, fuente)
-        if ajeno and cuenta(ajeno) == cuenta(dato):
+        if cuenta(dato) in cuentas_bajadas(otro, fuente) or ajeno and cuenta(ajeno) == cuenta(dato):
             raise Fallo(f'Esa cuenta de {NOMBRES[fuente]} ya es de otro cliente. No se guardó.')
     anterior = leer(cliente, fuente)
-    # Lo ya bajado también dice de qué cuenta es, aunque el permiso se haya borrado.
-    guardadas = [memoria.leer_propio(cliente, f, memoria.CUENTA).get(fuente) for f, usa in PERMISOS.items() if fuente in usa]
-    if not cambiar and any(c and c != cuenta(dato) for c in [anterior and cuenta(anterior), *guardadas]):
+    de_antes = cuentas_bajadas(cliente, fuente) | ({cuenta(anterior)} if anterior else set())
+    if not cambiar and de_antes - {cuenta(dato)}:
         raise Fallo(f'Autorizaron con otra cuenta de {NOMBRES[fuente]} que la de antes. No se guardó.')
 
 

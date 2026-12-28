@@ -8,7 +8,7 @@
   <p class="suave">{% if s %}<span class="punto {{ s.color }}">{{ s.estado }}</span>{% endif %}{% if quien %} Cuenta {{ quien }}{% endif %}</p>
   {% if error %}<p role="alert">{{ error }}</p>{% elif cortado %}<p role="alert">Se cortó el permiso. Hay que volver a conectar.</p>{% endif %}
   {% if s.partes or faltan %}<table class="partes-sistema"><tbody>{% for texto, f in s.partes %}<tr><th scope="row">{{ texto }}{% if interno and f.motivo %}<small>{{ f.motivo }}</small>{% endif %}</th><td class="fecha">{% if f.dato_hasta %}Hasta el {{ f.dato_hasta|date:'d/m/Y' }}{% else %}Sin datos todavía{% endif %}</td></tr>{% endfor %}
-  {% for texto, otro, cual in faltan %}<tr><th scope="row">{{ texto }}</th><td><a class="lk" href="{% url 'conexion' cliente.codigo otro %}">Falta conectar {{ cual }}</a></td></tr>{% endfor %}</tbody></table>{% endif %}
+  {% for texto, otro, cual in faltan %}<tr><th scope="row">{{ texto }}</th><td><a class="lk" href="{% url 'conexion' cliente.codigo otro %}">{{ cual }}</a></td></tr>{% endfor %}</tbody></table>{% endif %}
   {% if puede %}
   {% if listo or s.prendido %}<form method="post" action="{{ ir }}" class="acciones">{% csrf_token %}
     {% if listo %}<button class="bt p" name="accion" value="prender">{% if pausada %}Seguir{% else %}Traer los datos{% endif %}</button>

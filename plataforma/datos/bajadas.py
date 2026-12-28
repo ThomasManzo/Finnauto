@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time as reloj
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, time, timedelta, timezone as zona
 from decimal import Decimal
 from pathlib import Path
@@ -323,24 +323,26 @@ def trabajando(cliente):
 OCUPADA = 'Hay una corrida trabajando; intentá de nuevo cuando termine.'
 
 
-def cambiar(cliente, fuente, accion, usuario=None, request=None):
-    """Activar, pausar o reintentar. Con el candado: al terminar, una corrida guarda su bajada entera y pisaría el cambio."""
-    with candado(cliente, fuente) as tomado:
-        if not tomado:
-            raise Fallo(OCUPADA)
+def cambiar(cliente, fuentes, accion, usuario=None, request=None):
+    """Activar, pausar o reintentar: todas o ninguna. Con los candados: al terminar, una corrida guarda su bajada entera y pisaría el cambio."""
+    with ExitStack() as tomados:
+        for fuente in sorted(fuentes):
+            if not tomados.enter_context(candado(cliente, fuente)):
+                raise Fallo(OCUPADA)
         with transaction.atomic():
             m.Cliente.objects.select_for_update().get(pk=cliente.pk)
-            b, _ = m.Bajada.objects.get_or_create(cliente=cliente, fuente=fuente)
-            # Prender lo que ya anda no borra cómo le fue la última vez.
-            if accion == 'pausar' or accion == 'activar' and not b.activa:
-                b.activa = accion == 'activar'
-                ahora = timezone.now()
-                m.Corrida.objects.update_or_create(cliente=cliente, fuente=fuente, es_control=True,
-                    defaults=dict(inicio=ahora, fin=ahora, estado='ok', original=None, mensaje='',
-                                  detalle_control={'origen': 'plataforma', 'esperando' if b.activa else 'pausada': True}))
-            b.proximo_intento = None
-            b.save()
-            registrar('bajada_' + accion, cliente_id=cliente.pk, modelo='bajada', detalle={'fuente': fuente}, usuario=usuario, request=request)
+            for fuente in sorted(fuentes):
+                b, _ = m.Bajada.objects.get_or_create(cliente=cliente, fuente=fuente)
+                # Prender lo que ya anda no borra cómo le fue la última vez.
+                if accion == 'pausar' or accion == 'activar' and not b.activa:
+                    b.activa = accion == 'activar'
+                    ahora = timezone.now()
+                    m.Corrida.objects.update_or_create(cliente=cliente, fuente=fuente, es_control=True,
+                        defaults=dict(inicio=ahora, fin=ahora, estado='ok', original=None, mensaje='',
+                                      detalle_control={'origen': 'plataforma', 'esperando' if b.activa else 'pausada': True}))
+                b.proximo_intento = None
+                b.save()
+                registrar('bajada_' + accion, cliente_id=cliente.pk, modelo='bajada', detalle={'fuente': fuente}, usuario=usuario, request=request)
 
 
 def confirmar_bajas(bajada, numero):

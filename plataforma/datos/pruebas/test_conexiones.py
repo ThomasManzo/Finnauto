@@ -99,6 +99,7 @@ class Conexiones(TransactionTestCase):
         self.assertEqual(self.activas(), {'mercadolibre_publicidad'})
         self.assertEqual({f['nombre']: f['estado'] for f in self.client.get(URL).context['filas']}['Mercado Pago'], 'En pausa')
         self.assertContains(self.client.get(URL + 'mercadopago/'), 'Seguir')
+        self.assertContains(self.client.get(URL + 'mercadolibre/'), 'Mercado Pago está en pausa')
         self.assertEqual(self.hacer('mercadopago', 'actualizar').status_code, 400)
         self.hacer('mercadopago', 'prender')
         self.assertEqual(len(self.activas()), 4)
@@ -138,6 +139,29 @@ class Conexiones(TransactionTestCase):
         self.assertEqual(self.activas(), {'mercadolibre_publicidad'})
         self.assertIsNotNone(permisos.leer(self.cliente, 'mercadolibre'))
 
+    def test_todas_o_ninguna(self):
+        self.conectar('mercadolibre', 'mercadopago')
+        with conexion_independiente() as otra:
+            otra.execute('SELECT pg_advisory_lock(hashtextextended(%s, 0))', [f'bajada:{self.cliente.pk}:mercadopago_saldo'])
+            # Aunque arranque después de mirar, no queda la mitad en pausa.
+            self.assertEqual(self.hacer('mercadopago', 'pausar').status_code, 400)
+            self.assertEqual(self.hacer('mercadopago', 'actualizar').status_code, 400)
+        self.assertEqual(len(self.activas()), 4)
+
+    def test_dos_personas_a_la_vez_se_esperan(self):
+        with conexion_independiente() as otra, patch.object(conexiones, 'candado_de', side_effect=lambda clave, _: b.candado_de(clave, 0)):
+            otra.execute('SELECT pg_advisory_lock(hashtextextended(%s, 0))', [f'conexiones:{self.cliente.pk}'])
+            for accion in ('prender', 'actualizar', 'pausar'):
+                self.assertContains(self.hacer('dolar', accion), 'intentá de nuevo', status_code=400)
+        self.assertFalse(m.Bajada.objects.exists())
+
+    def test_reconectar_en_medio_de_una_bajada(self):
+        self.conectar('mercadolibre')
+        with conexion_independiente() as otra:
+            otra.execute('SELECT pg_advisory_lock(hashtextextended(%s, 0))', [f'bajada:{self.cliente.pk}:mercadolibre_publicidad'])
+            self.assertRedirects(self.hacer('mercadolibre', 'autorizar', codigo='TG-inventado'), URL + 'mercadolibre/')
+        self.assertEqual(permisos.leer(self.cliente, 'mercadolibre')['nombre'], 'TIENDA INVENTADA')
+
     def test_codigo_vencido(self):
         error = urllib.error.HTTPError('x', 400, 'x', {}, io.BytesIO(b'{"error":"invalid_grant","message":"TG-inventado"}'))
         with patch.object(self.api, 'permiso', side_effect=error):
@@ -162,6 +186,10 @@ class Conexiones(TransactionTestCase):
         self.hacer('mercadolibre', 'desconectar')
         self.assertContains(self.hacer('mercadolibre', 'autorizar', codigo='TG-inventado'), 'otra cuenta', status_code=400)
         self.assertIsNone(permisos.leer(self.cliente, 'mercadolibre'))
+        # La que otro cliente desconectó sigue siendo suya: ahí están sus datos.
+        memoria.atar(self.otro, 'mercadopago_saldo', {'mercadopago': '77'})
+        self.assertContains(self.hacer('mercadopago', 'autorizar', codigo='TG-inventado'), 'ya es de otro cliente', status_code=400)
+        m.Guardado.objects.filter(cliente=self.otro).delete()
         # Y la de otro cliente, tampoco.
         permisos.guardar(self.otro, 'mercadopago', self.dato('mercadopago'))
         self.assertContains(self.hacer('mercadopago', 'autorizar', codigo='TG-inventado'), 'ya es de otro cliente', status_code=400)

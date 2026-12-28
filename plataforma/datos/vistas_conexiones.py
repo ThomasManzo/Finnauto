@@ -6,7 +6,7 @@ from django.views.decorators.debug import sensitive_post_parameters, sensitive_v
 
 from . import models as m, permisos
 from .bajadas import Fallo, trabajando
-from .conexiones import SISTEMAS, Conector, activas, aplicaciones, con_permiso, panel_de, situacion, usa
+from .conexiones import SISTEMAS, Conector, activas, aplicaciones, con_permiso, panel_de, propia, situacion, usa
 from .conexiones import conexiones as todas
 from .inicio import reconocer
 from .vistas import anotar, menu, pantalla
@@ -68,7 +68,8 @@ def conexion(request, cliente, acceso, sistema):
         except Fallo as fallo:
             error = error or str(fallo)
     # Lo que no baja porque le falta otro sistema se dice con el enlace para conectarlo.
-    faltan = [(texto, otro, SISTEMAS[otro][0]) for f, texto in SISTEMAS[sistema][1].items() for otro in sorted(usa(f) - {sistema} - permitidos)
+    faltan = [(texto, otro, f'{SISTEMAS[otro][0]} está en pausa' if otro in permitidos else f'Falta conectar {SISTEMAS[otro][0]}')
+              for f, texto in SISTEMAS[sistema][1].items() if f not in prendidas for otro in sorted(usa(f) - {sistema}) if propia(otro) not in prendidas
               if s and (s['prendido'] or sistema in permitidos) and otro in apps]
     cortado = any(b.activa and b.fallos_seguidos and nombre in b.motivo and any(c in b.motivo for c in CORTADO) for b in bajadas.values())
     listo = s is not None and not s['prendido'] and (sistema in permitidos or sistema not in permisos.FUENTES)

@@ -44,13 +44,12 @@ from .models import Cliente
 @login_required
 @require_safe
 def estado(request):
-    clientes = para_usuario(request.user, request).consultar(Cliente)
-    panel = panel_bajadas(clientes)
-    colores = contar_colores(panel)
     contexto = menu(request)
     # Los archivos y los motivos son nuestros: la gente del cliente tiene su pantalla de Conexiones.
     if not contexto["interno"]:
         return redirect('conexiones', codigo=contexto['cliente'].codigo) if contexto['cliente'] else render(request, 'datos/sin_empresa.html', contexto)
+    panel = panel_bajadas(para_usuario(request.user, request).consultar(Cliente))
+    colores = contar_colores(panel)
     return render(request, "datos/estado.html", {
         **contexto,
         "panel": panel,
