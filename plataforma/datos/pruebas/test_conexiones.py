@@ -165,6 +165,10 @@ class Conexiones(TransactionTestCase):
             self.assertRedirects(self.hacer('mercadolibre', 'autorizar', codigo='TG-inventado'), URL + 'mercadolibre/')
         self.assertEqual(permisos.leer(self.cliente, 'mercadolibre')['nombre'], 'TIENDA INVENTADA')
 
+    def test_sin_la_clave_de_cifrado_la_ficha_se_ve(self):
+        with patch('datos.permisos.leer_secreto', side_effect=permisos.ErrorSecreto('sin clave')):
+            self.assertContains(self.client.get(URL + 'mercadolibre/'), 'Ahora no se puede conectar Mercado Libre')
+
     def test_codigo_vencido(self):
         error = urllib.error.HTTPError('x', 400, 'x', {}, io.BytesIO(b'{"error":"invalid_grant","message":"TG-inventado"}'))
         with patch.object(self.api, 'permiso', side_effect=error):

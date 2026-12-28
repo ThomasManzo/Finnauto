@@ -12,10 +12,12 @@ import unicodedata
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from . import models as m
 from .cargas import TANGO
+from .lectura import leer_comprobante, misma_factura, numero_de
 
 COMPROBANTE = 'Comprobante'
 COBRO = 'Cobro'          # Lo mismo, pero para cobrar: una factura o un cheque cargados a mano.
@@ -522,10 +524,11 @@ class Gestion:
 
     @transaction.atomic
     def adjuntar(self, archivo, origen='', clave=''):
+        datos = leer_archivo(archivo)
+        datos['leido'] = leer_comprobante(self.cliente, datos['contenido'], datos['tipo'])  # Antes de trabar: puede tardar.
         self._trabar()
         # Los borradores que nadie confirmó no se guardan más de un día.
         m.Adjunto.objects.filter(cliente=self.cliente, clave='', creado__lt=timezone.now() - timedelta(days=1)).delete()
-        datos = leer_archivo(archivo)
         if clave and adjuntos(self.cliente).filter(origen=origen, clave=clave, sha256=datos['sha256']).exists():
             raise ValidationError('Ese archivo ya está adjunto.')
         return self._guardar(m.Adjunto, origen=origen, clave=clave, **datos)
@@ -551,7 +554,7 @@ class Gestion:
         return dict(tipo=tipo, quien=quien, concepto=concepto, importe=importe, moneda=datos['moneda'], fecha=fecha, vence=vence)
 
     def parecidos(self, leido, archivo=None, menos=None):
-        """Lo que ya está y puede ser lo mismo: el mismo importe con un nombre que coincide, pendiente o recién marcado, o el mismo archivo."""
+        """Lo que ya está y puede ser lo mismo, pendiente o recién marcado: coinciden dos cosas entre importe, nombre y número. O la misma factura, en el mismo archivo o en otro."""
         from .compromisos import nombre_simple
         cobro = leido['tipo'] != m.Comprobante.Tipo.PAGAR
         nombre, concepto, menos = nombre_simple(leido['quien']), nombre_simple(leido['concepto']), (COBRO if cobro else COMPROBANTE, str(menos))
@@ -561,12 +564,17 @@ class Gestion:
             if es_cobro(x.origen) == cobro and (x.origen, x.clave) not in estan:
                 estan.add((x.origen, x.clave))
                 filas.append(dict(origen=x.origen, clave=x.clave, quien=x.quien, concepto=x.concepto, importe=x.figuraba, figura=x.figuraba, moneda=x.moneda, cuando=x.vencia, previsto=None, gemelos=[], pagado=True))
-        iguales = []
+        iguales, numero = [], numero_de(leido['concepto'])
         for f in filas:
             otro = nombre_simple(f['quien'])
-            if leido['importe'] in (f['importe'], f['figura'], f.get('total')) and f['moneda'] == leido['moneda'] and otro and (nombre in otro or otro in nombre or otro == concepto) and (f['origen'], f['clave']) != menos:
+            importe = f['moneda'] == leido['moneda'] and leido['importe'] in (f['importe'], f['figura'], f.get('total'))
+            coinciden = importe, bool(otro) and (nombre in otro or otro in nombre or otro == concepto), numero is not None and any(numero == numero_de(x['concepto']) for x in (f, *f['gemelos']))
+            if sum(coinciden) > 1 and (f['origen'], f['clave']) != menos:
                 iguales.append(f)
-        repetido = adjuntos(self.cliente).filter(sha256=archivo.sha256).exclude(origen=menos[0], clave=menos[1]).first() if archivo else None
+        repetido = None
+        if archivo:
+            misma = misma_factura(archivo.leido)
+            repetido = adjuntos(self.cliente).filter(Q(sha256=archivo.sha256) | Q(**misma) if misma else Q(sha256=archivo.sha256)).exclude(origen=menos[0], clave=menos[1]).first()
         return iguales, repetido
 
     def cargado(self, envio):

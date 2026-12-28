@@ -20,6 +20,7 @@ from .cargas import TANGO
 from .cuentas import motivo
 from .gestion import CHEQUE, COBROS, COMPROBANTE, COBRO, DE_COBRO, OTRA, PAGOS, SIN_CAJA, Gestion, adjuntos, buscar, comprobantes, cuentas_de_pago, en_el_saldo, es_cobro, la_cuenta, lado, por_cobrar, por_pagar, vinculos
 from .inicio import dia_corto, sumar
+from .lectura import proponer
 from .tablas import mostrar
 from .vistas import anotar, con_cliente, menu, pantalla
 
@@ -256,27 +257,47 @@ def formulario(request, cliente, acceso, clave, t):
     propio = gestion.propio(clave, t['cobro']) if clave else None
     if clave and propio is None:
         raise Http404
-    hoy, error, iguales, repetido, borrador = gestion.hoy, '', [], None, None
+    hoy, error, aviso, cruzada, iguales, repetido, borrador, antes = gestion.hoy, '', None, False, [], None, None, None
     puesto = request.POST.dict() if request.method == 'POST' else dict(quien=propio.quien, concepto=propio.concepto, importe=mostrar(propio.importe, 'n'), moneda=propio.moneda, fecha=propio.fecha.isoformat(),
         vence=propio.vence.isoformat(), cheque=propio.tipo == propio.Tipo.CHEQUE) if propio else dict(moneda='ARS', fecha=hoy.isoformat(), vence='', dia=hoy.isoformat())
     if request.method == 'POST':
         try:
             borrador = gestion.borrador(puesto.get('borrador'))
             if 'archivo' in request.FILES:
-                borrador = gestion.adjuntar(request.FILES['archivo'])
-            if puesto.get('es') and '/' in puesto['es']:
+                antes, borrador = borrador, gestion.adjuntar(request.FILES['archivo'])
+            if puesto.get('leer') and borrador and not clave:
+                # Se acaba de elegir el archivo: se completa con lo que dice y se muestra. No se carga nada.
+                aviso, cruzada = completar(cliente, puesto, borrador, antes, t['cobro'], hoy)
+            elif puesto.get('es') and '/' in puesto['es']:
                 return adjuntar_a(request, cliente, gestion, borrador, *puesto['es'].split('/', 1))
-            respuesta, iguales, repetido = guardar(request, cliente, gestion, borrador, puesto, clave, t)
-            if respuesta:
-                return respuesta
+            else:
+                respuesta, iguales, repetido = guardar(request, cliente, gestion, borrador, puesto, clave, t)
+                if respuesta:
+                    return respuesta
         except ValidationError as e:
             error = e.messages[0]
     puesto['envio'] = leer_envio(puesto.get('envio')) or uuid4()
     cuentas = cuentas_de_pago(cliente, hoy)
     todas = [f for f in (por_cobrar if t['cobro'] else por_pagar)(cliente, hoy) if f['clase'] != 'Mercado Pago']
-    return render(request, 'datos/cargar.html', dict(base(request, cliente, acceso, t), puesto=puesto, error=error, borrador=borrador, corrige=clave, hoy=hoy, iguales=[presentar(f, hoy) for f in iguales],
+    return render(request, 'datos/cargar.html', dict(base(request, cliente, acceso, t), puesto=puesto, error=error, aviso=aviso, cruzada=cruzada and (PAGOS if t['cobro'] else COBROS), leyo=aviso is not None, falta=next((c for c in ('quien', 'importe', 'vence') if not puesto.get(c)), ''), borrador=borrador, corrige=clave, hoy=hoy, iguales=[presentar(f, hoy) for f in iguales],
         repetido=repetido and (repetido.origen, repetido.clave), cuentas=[(k, c['nombre'], c['moneda']) for k, c in cuentas.items()], nombres=sorted({f['quien'] for f in todas} | set(comprobantes(cliente, t['cobro']).values_list('quien', flat=True)))),
         status=400 if error else 200)
+
+
+def completar(cliente, puesto, borrador, antes, cobro, hoy):
+    """Pone en el formulario lo que dice el archivo. El nombre y el concepto escritos a mano quedan. Lo que había puesto un archivo anterior se va con él."""
+    datos, aviso, cruzada = proponer(cliente, borrador.leido, cobro)
+    previos = proponer(cliente, antes.leido, cobro)[0] if antes else {}
+    for lista in (datos, previos):
+        if 'importe' in lista:
+            lista['importe'] = mostrar(Decimal(lista['importe']), 'n')
+    for campo in ('quien', 'concepto', 'importe', 'moneda', 'fecha', 'vence', 'pagado'):
+        era_de_antes = puesto.get(campo) and puesto[campo] == previos.get(campo)
+        if campo in datos and (campo not in ('quien', 'concepto') or era_de_antes or not puesto.get(campo, '').strip()):
+            puesto[campo] = datos[campo]
+        elif era_de_antes:
+            puesto[campo] = dict(moneda='ARS', fecha=hoy.isoformat()).get(campo, '')
+    return aviso or ('' if datos else 'No se pudo leer. Completalo a mano.'), cruzada
 
 
 def adjuntar_a(request, cliente, gestion, borrador, origen, clave):

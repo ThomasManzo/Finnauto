@@ -2,24 +2,25 @@
 {% block titulo %}{% if corrige %}Corregir{% else %}Cargar{% endif %} comprobante{% endblock %}
 {% block cabecera %}<h1>{% if corrige %}Corregir{% else %}Cargar{% endif %} comprobante</h1><a class="lk" href="{% url t.lista cliente.codigo %}">Cancelar</a>{% endblock %}
 {% block contenido %}
-{% if error %}<p role="alert">{{ error }}</p>{% endif %}
-<form method="post" enctype="multipart/form-data" class="datos carga">{% csrf_token %}<input type="hidden" name="envio" value="{{ puesto.envio }}">{% if borrador %}<input type="hidden" name="borrador" value="{{ borrador.pk }}">{% endif %}
-  <label class="soltar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5M7.5 9.5 12 5l4.5 4.5M5 16v3h14v-3"/></svg><b data-nombre>{% if borrador %}{{ borrador.nombre }}{% else %}Elegí el archivo o arrastralo{% endif %}</b><small>PDF, JPG o PNG</small><input type="file" name="archivo" accept=".pdf,.jpg,.jpeg,.png"></label>
+{% if cruzada %}<form method="post" action="{% url cruzada.cargar cliente.codigo %}" class="arriba">{% csrf_token %}<input type="hidden" name="moneda" value="ARS"><input type="hidden" name="borrador" value="{{ borrador.pk }}"><p role="alert">{{ aviso }}</p><button class="bt" name="leer" value="1">Pasarla a {{ cruzada.titulo }}</button></form>
+{% elif error or aviso %}<p role="alert" class="arriba">{{ error|default:aviso }}</p>{% endif %}
+<form method="post" enctype="multipart/form-data" class="datos carga"{% if not corrige %} data-lee{% endif %}>{% csrf_token %}<input type="hidden" name="envio" value="{{ puesto.envio }}">{% if borrador %}<input type="hidden" name="borrador" value="{{ borrador.pk }}">{% endif %}
+  <label class="soltar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5M7.5 9.5 12 5l4.5 4.5M5 16v3h14v-3"/></svg><b data-nombre>{% if borrador %}{{ borrador.nombre }}{% else %}Elegí el archivo o arrastralo{% endif %}</b><small>{% if leyo and not aviso %}Revisá los datos y cargalo{% else %}PDF, JPG o PNG{% endif %}</small><input type="file" name="archivo" accept=".pdf,.jpg,.jpeg,.png"></label>
   <div class="campos">
-    <label class="ancho">{{ t.quien }}<input name="quien" class="campo" list="nombres" maxlength="120" required autocomplete="off" value="{{ puesto.quien }}"><datalist id="nombres">{% for n in nombres %}<option value="{{ n }}">{% endfor %}</datalist></label>
+    <label class="ancho">{{ t.quien }}<input name="quien" class="campo" list="nombres" maxlength="120" required autocomplete="off" value="{{ puesto.quien }}"{% if leyo and not cruzada and falta == 'quien' %} autofocus{% endif %}><datalist id="nombres">{% for n in nombres %}<option value="{{ n }}">{% endfor %}</datalist></label>
     <label class="ancho">Concepto<input name="concepto" class="campo" maxlength="200" autocomplete="off" value="{{ puesto.concepto }}"></label>
-    <label>Importe<input name="importe" class="campo dato" inputmode="decimal" required autocomplete="off" value="{{ puesto.importe }}"></label>
+    <label>Importe<input name="importe" class="campo dato" inputmode="decimal" required autocomplete="off" value="{{ puesto.importe }}"{% if leyo and falta == 'importe' %} autofocus{% endif %}></label>
     <label>Moneda<select name="moneda" class="campo"><option value="ARS">Pesos</option><option value="USD"{% if puesto.moneda == 'USD' %} selected{% endif %}>Dólares</option></select></label>
     <label>Fecha<input type="date" name="fecha" class="campo" required value="{{ puesto.fecha }}"></label>
-    <label>Vence<input type="date" name="vence" class="campo" required value="{{ puesto.vence }}"></label>
+    <label>Vence<input type="date" name="vence" class="campo" required value="{{ puesto.vence }}"{% if leyo and falta == 'vence' %} autofocus{% endif %}></label>
     {% if t.cobro %}<label class="ancho tilde"><input type="checkbox" name="cheque" value="1"{% if puesto.cheque %} checked{% endif %}>Es un cheque</label>{% endif %}
     {% if not corrige %}<label class="ancho tilde"><input type="checkbox" name="pagado" value="1"{% if puesto.pagado %} checked{% endif %}>{{ t.ya }}</label>
     <div class="ancho campos" data-si="pagado"><label>Qué día<input type="date" name="dia" class="campo" value="{{ puesto.dia }}"></label>
       <label>{{ t.que_cuenta }}<select name="cuenta" class="campo"><option value="">Elegir</option>{% for k, nombre, moneda in cuentas %}<option value="{{ k }}"{% if puesto.cuenta == k %} selected{% endif %}>{{ nombre }}</option>{% endfor %}<option value="otra"{% if puesto.cuenta == 'otra' %} selected{% endif %}>{{ t.otra }}</option></select></label>
       <label data-si-moneda="USD">{{ t.pesos }}<input name="pesos" class="campo dato" inputmode="decimal" autocomplete="off" value="{{ puesto.pesos }}"></label></div>{% endif %}
-    {% if iguales or repetido %}<div class="ancho aviso" role="alert"><h2>{% if iguales %}Parece que ya está en la lista{% else %}Este archivo ya está cargado{% endif %}</h2>
+    {% if iguales or repetido %}<div class="ancho aviso" role="alert"><h2>{% if iguales %}Parece que ya está en la lista{% else %}Este comprobante ya está cargado{% endif %}</h2>
       {% for f in iguales %}<p>{{ f.quien }}, <span class="plata">{{ f.texto }}</span><small>{{ f.concepto|capfirst }}{% if f.cuando %} · vence el {{ f.cuando|date:'d/m/Y' }}{% endif %}</small>{% for t, color in f.chips %}<span class="chip {{ color|default:'gris' }}">{{ t }}</span> {% endfor %}<button class="bt c" name="es" value="{{ f.origen }}/{{ f.clave }}" formnovalidate>{% if borrador %}Es este, adjuntar el archivo{% else %}Es este{% endif %}</button></p>{% endfor %}
-      {% if repetido and not iguales %}<p><a class="lk" href="{% url 'pago' cliente.codigo repetido.0 repetido.1 %}">Ver dónde está este archivo</a></p>{% endif %}
+      {% if repetido and not iguales %}<p><a class="lk" href="{% url 'pago' cliente.codigo repetido.0 repetido.1 %}">Ver dónde está</a></p>{% endif %}
       <button class="bt p" name="igual" value="si">Es otro, {% if corrige %}guardar{% else %}cargar{% endif %} igual</button></div>
     {% else %}<div class="ancho"><button class="bt p">{% if corrige %}Guardar cambios{% else %}Cargar{% endif %}</button></div>{% endif %}
   </div></form>
