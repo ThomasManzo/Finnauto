@@ -162,3 +162,29 @@ class MesCategoriasPrueba(test_bancos.Base):
     def test_quien_vende_online_ve_lo_de_siempre(self):
         r = self.ver('mes/', 'b')
         self.assertNotIn('categorias', r.context)
+
+    # --- Pases entre cuentas propias que el banco no nombra
+
+    def egresos_e_ingresos(self):
+        c = self.ver_mes().context['categorias']
+        return [t['importe']['exacto'] for t in c['tarjetas'][:2]]
+
+    def test_el_numero_de_otra_cuenta_propia_es_un_pase(self):
+        self.mov('2026-11-05', -900, 'Proveedores MP y Logist.', 'BANCO 489-000111/2', 'TRANSFERENCI 204890002223')
+        self.mov('2026-11-05', 900, 'Cobranza Facturas', 'BANCO 489-000222/3', 'TRANSFERENCI 204890001112')
+        self.mov('2026-11-06', 40, 'Cobranza Facturas', 'BANCO 489-000222/3', 'TRANSFERENCI 204890009999')  # De otro.
+        self.mov('2026-11-07', -15, 'Impuestos', 'BANCO 489-000111/2', 'IMP. TRANSFERENCI 204890002223')  # Tiene su propio nombre.
+        self.mov('2026-11-08', -60, 'Proveedores MP y Logist.', 'BANCO 489-000111/2', 'FACTURA 204890002223')  # Del otro lado no llegó nada.
+        self.assertEqual(self.egresos_e_ingresos(), ['$ 40,00', '-$ 75,00'])
+
+    def test_un_solo_lado_que_dice_que_es_un_pase(self):
+        self.mov('2026-11-05', -900, 'Transferencia Interna', 'GALICIA 1', 'a cuenta propia')
+        self.mov('2026-11-05', 900, 'Cobranza Facturas', 'MACRO 2', 'credito')
+        self.assertEqual(self.egresos_e_ingresos(), ['$ 0,00', '$ 0,00'])
+        self.mov('2026-11-05', 900, 'Cobranza Facturas', 'MACRO 2', 'otro credito')  # Dos iguales: no se adivina.
+        self.assertEqual(self.egresos_e_ingresos(), ['$ 1.800,00', '$ 0,00'])
+
+    def test_iguales_sin_que_nadie_diga_que_es_un_pase(self):
+        self.mov('2026-11-05', -900, 'Proveedores MP y Logist.', 'GALICIA 1')
+        self.mov('2026-11-05', 900, 'Cobranza Facturas', 'MACRO 2')
+        self.assertEqual(self.egresos_e_ingresos(), ['$ 900,00', '-$ 900,00'])

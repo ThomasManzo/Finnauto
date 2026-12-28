@@ -11,6 +11,7 @@ from itertools import accumulate
 
 from . import models as m
 from .cargas import normalizar as limpiar
+from .pases import con_pases
 
 MONEDA = 'ARS'
 NUMERO_ENTERO = 7  # Con tantas cifras iguales al final no hace falta mirar los saldos.
@@ -32,7 +33,8 @@ def datos(cliente, solapa):
     filas = m.Carga.objects.filter(cliente=cliente, solapa=solapa).order_by('fecha', 'pk').values_list('datos', flat=True)
     if solapa in ('Banco_saldos', 'Banco_movimientos'):
         from .extractos import sumar  # Usa funciones de acá.
-        return sumar(cliente, solapa, filas)
+        filas = sumar(cliente, solapa, filas)
+        return con_pases(filas) if solapa == 'Banco_movimientos' else filas
     return filas
 
 
