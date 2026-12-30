@@ -251,7 +251,8 @@ def cruce(request, cliente, acceso):
 
 @pantalla('stock')
 def stock(request, cliente, acceso):
-    contexto = dict(menu(request, cliente, 'stock'), **pantalla_stock(cliente, request.GET.get('ver', ''), request.GET.get('plazo', '')))
+    contexto = menu(request, cliente, 'stock')
+    contexto.update(pantalla_stock(cliente, request.GET.get('ver', ''), request.GET.get('plazo', ''), con_caja='caja' in contexto['pantallas']))
     anotar(acceso, cliente, Cliente, len(contexto.get('filas', [])))
     return render(request, 'datos/stock.html', contexto)
 

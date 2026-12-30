@@ -249,7 +249,7 @@ def hay_productos(cliente):
     return m.Carga.objects.filter(cliente=cliente, solapa__in=('Productos', 'Stock_conteo', 'Contenedor_productos')).exists() or m.Compra.objects.filter(cliente=cliente, borrado_en=None).exists()
 
 
-def pantalla_stock(cliente, ver='', probar=''):
+def pantalla_stock(cliente, ver='', probar='', con_caja=False):
     hoy = timezone.localdate()
     guardado = parametro(cliente, PLAZO)
     guardado = int(guardado) if guardado else None
@@ -257,6 +257,8 @@ def pantalla_stock(cliente, ver='', probar=''):
     productos, desconocidos, ultimo_dia = calcular(cliente, hoy, plazo, parametro(cliente, FACTOR))
     if not productos:
         return dict(error='Todavía no hay productos ni conteos de stock cargados.')
+    from .comprar import que_comprar  # Usa la caja, que usa funciones de acá.
+    comprar = que_comprar(cliente, hoy, productos) if con_caja else None
     orden = [e for e, _ in ESTADOS]
     productos.sort(key=lambda p: (orden.index(p['estado']), p['dias_total'] if p['dias_total'] is not None else Decimal('inf'), p['nombre'], p['sku']))
     grupos = {'': productos, 'cortes': [p for p in productos if p['corte']], **{e: [p for p in productos if p['estado'] == e] for e in orden}}
@@ -267,7 +269,7 @@ def pantalla_stock(cliente, ver='', probar=''):
     # El mostrador se carga por importe, sin el detalle de productos: esas unidades no se pueden restar.
     mostrador = bool(conteos) and m.Venta.objects.filter(cliente=cliente, canal=m.Venta.Canal.MOSTRADOR, items=None, fecha__date__gt=min(conteos)).exists()
     filtros = [('', 'Todos'), ('pedir', 'Pedir'), ('cortes', 'Se cortan'), ('agotado', 'Sin stock'), ('sin_conteo', 'Sin conteo'), ('parado', 'Parados'), ('llega', 'Por llegar')]
-    return dict(hoy=hoy, plazo=plazo, probando=plazo != guardado, plazo_guardado=guardado, ultimo_dia=ultimo_dia, ver=ver,
+    return dict(hoy=hoy, plazo=plazo, probando=plazo != guardado, plazo_guardado=guardado, ultimo_dia=ultimo_dia, ver=ver, comprar=comprar,
         filas=[presentar(p, plazo, hoy) for p in grupos[ver]], filtros=[(c, t, len(grupos[c])) for c, t in filtros if grupos[c]],
         cuantos={k: len(v) for k, v in grupos.items() if k}, valor=valor, valor_parado=valor_parado, sin_costo=sin_costo,
         estimados=sum(p['costo_estimado'] and bool(p['hay']) for p in productos), unidades=mostrar(sum((p['hay'] or CERO for p in productos), CERO), 'n'),

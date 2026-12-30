@@ -260,6 +260,31 @@ class StockPrueba(Base):
         self.importado('ml_ventas.csv')
         self.assertNotContains(self.pantalla(), 'llegan hasta')
 
+    def test_que_comprar_primero(self):
+        for sku, hay, costo in (('P-1', 10, '10'), ('P-2', 5, '20'), ('P-3', 50, None)):
+            self.producto(sku)
+            self.conteo(hay, 0, sku=sku)
+            self.vende(30, sku=sku)
+            if costo:
+                self.contenedor(1, estado='nacionalizado', sku=sku, nombre=f'De {sku}', costo_nacionalizado_unitario_usd=costo)
+        self.assertIsNone(self.pantalla('?plazo=100').context['comprar'])  # Sin saldo no se puede decir si alcanza.
+        self.saldo(self.cuenta(), HOY, 2_000_000)
+        self.assertIsNone(self.pantalla('?plazo=100').context['comprar'])  # Sin dólar, tampoco.
+        m.Cotizacion.objects.create(cliente=self.a, origen='ejemplo', tipo='oficial', fecha=HOY, compra=1000, venta=1000, fuente='Inventada')
+        ver = lambda c: ([(f['sku'], f['unidades'], f['costo'], f['alcanza'], f.get('entran')) for f in c['filas']], c['total'], c['libre']['exacto'], c['falta'] and c['falta']['exacto'], c['sin_costo'])
+        r = self.pantalla('?plazo=100')
+        self.assertEqual(ver(r.context['comprar']), ([('P2', '95', 'US$ 1.900', 'si', '95'), ('P1', '90', 'US$ 900', 'parte', '10'), ('P3', '50', None, None, None)], 'US$ 2.800', '$ 2.000.000,00', '$ 800.000,00', 1))
+        self.assertContains(r, 'Alcanza para 10')
+        # Una deuda dentro de cinco días baja lo que se puede usar hoy.
+        self.deuda(self.en(5), importe='500000')
+        self.assertEqual([(f['alcanza'], f.get('entran')) for f in self.pantalla('?plazo=100').context['comprar']['filas']], [('parte', '75'), ('no', '0'), (None, None)])
+        self.saldo(self.cuenta(moneda='USD', identificador='dolares'), HOY, 5000)
+        self.assertEqual(ver(self.pantalla('?plazo=100').context['comprar'])[2:4], ('$ 6.500.000,00', None))
+        # El botón lleva la compra entera a Cash flow.
+        r = self.client.post('/c/a/caja/probar/', dict(que='nuevo', signo='sale', veces='una', importe=self.pantalla('?plazo=100').context['comprar']['importe'], dia=str(HOY)), follow=True)
+        self.assertContains(r, 'Salen $ 2.800.000,00 el 22/12')
+        self.assertIsNone(self.pantalla('?plazo=1').context['comprar'])  # Nada que pedir.
+
     def test_no_consulta_por_cada_producto(self):
         for n in range(30):
             self.producto(f'P-{n}')
