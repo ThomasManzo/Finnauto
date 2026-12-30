@@ -126,7 +126,8 @@ def renglones_tango(cliente, desde, hasta, de=None):
     for quien, partes in comprobantes.items():
         tipo = quien[1]
         if not tipo.startswith('ND') and (rebotados := [p for p in partes if es_rechazo(p[0])]):
-            aparte['rechazo'] += sum(plata for _, plata in rebotados)
+            suma = sum(plata for _, plata in rebotados)
+            aparte['rechazo' if suma >= 0 and tipo.startswith('FAC') or suma <= 0 and tipo.startswith('NC') else 'raro'] += suma  # Con el signo al revés no se adivina.
             partes = [p for p in partes if not es_rechazo(p[0])]
             if not partes:
                 continue

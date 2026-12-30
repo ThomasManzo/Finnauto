@@ -175,6 +175,10 @@ class VentasTangoPrueba(TestCase):
         self.assertContains(r, 'cheques rechazados cargados con factura por <span class="plata">$ 1.550,00</span>')
         self.assertEqual(r.context['total']['exacto'], '$ 115,00')
 
+    def test_un_cheque_rechazado_con_el_signo_al_reves_no_suma_a_los_rechazados(self):
+        self.foto(LISTA, [self.rebotado(1, 700), self.rebotado(2, 700, 'NC1'), self.rebotado(3, -20)])
+        self.assertEqual((self.filas()[0], dict(self.filas()[2])), ([], {'rechazo': 700, 'raro': 680}))
+
     def test_sin_nombre_de_articulo_no_se_adivina(self):
         fila = self.rebotado(1, 700, articulo=None)
         self.foto(LISTA, [fila, self.comprobante('2026-12-01', 2, 100)])

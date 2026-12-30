@@ -185,16 +185,15 @@ COLUMNAS_EXPORT["ventas"] = [
     ("Total bonificado", "TOTAL_BONIFICADO", "crudo"),
 ]
 # Los nombres de arriba siguen la regla que Live usó en las otras seis consultas, pero en esta todavía
-# no se vieron. Live a veces acorta o alarga un nombre: se aceptan también estas formas.
+# no se vieron. Live a veces acorta o alarga un nombre: se aceptan también estas formas,
+# de a una (si llegan dos parecidas no se adivina cuál es).
 OTROS_NOMBRES = {
-    "ventas": {
-        "COD_VENDEDOR": ("CODIGO_VENDEDOR",),
-        "NOMBRE_VENDEDOR": ("VENDEDOR", "NOMBRE_DEL_VENDEDOR"),
-        "COD_ARTICULO": ("CODIGO_ARTICULO",),
-        "DESCRIPCION": ("DESCRIPCION_ARTICULO", "DESC_ARTICULO"),
-        "NOMBRE_PROVINCIA_CLIENTE": ("NOMBRE_PROVINCIA", "PROVINCIA_CLIENTE", "PROVINCIA"),
-        "TOTAL_BONIFICADO": ("TOTAL_BONIF",),
-    },
+    "COD_VENDEDOR": ("CODIGO_VENDEDOR",),
+    "NOMBRE_VENDEDOR": ("NOMBRE_DEL_VENDEDOR",),
+    "COD_ARTICULO": ("CODIGO_ARTICULO",),
+    "DESCRIPCION": ("DESCRIPCION_ARTICULO", "DESC_ARTICULO"),
+    "NOMBRE_PROVINCIA_CLIENTE": ("NOMBRE_PROVINCIA", "PROVINCIA_CLIENTE"),
+    "TOTAL_BONIFICADO": ("TOTAL_BONIF",),
 }
 
 TRADUCCIONES = {
@@ -501,24 +500,27 @@ def validar_tesoreria(filas, empresa="AA"):
 
 
 def preparar_ventas(filas):
-    """Deja las ventas con los nombres esperados. Si falta una columna, no se publica nada y el error
-    dice cuáles faltan y cuáles mandó Live (son nombres de columnas, no datos)."""
+    """Deja las ventas con los nombres esperados. Si falta una columna, aunque sea en un renglón, no se
+    publica nada y el error dice cuáles faltan y cuáles mandó Live (nombres de columnas, no datos)."""
     if not filas:
         raise RuntimeError("las ventas vinieron vacías; no se escribe el archivo")
-    api = _columnas_api(filas)
-    cambios = {}
-    for nombre, otros in OTROS_NOMBRES["ventas"].items():
-        if nombre not in api:
-            hallado = next((o for o in otros if o in api), None)
-            if hallado:
-                cambios[hallado] = nombre
-    filas = [OrderedDict((cambios.get(k, k), v) for k, v in f.items()) for f in filas]
-    api = _columnas_api(filas)
-    faltan = [origen for _, origen, _ in COLUMNAS_EXPORT["ventas"] if origen not in api]
-    if faltan:
-        raise RuntimeError("a las ventas les faltan columnas (%s); no se escribe el archivo. Live mandó: %s"
-                           % (", ".join(faltan), ", ".join(api)))
-    return filas
+    listas = []
+    for fila in filas:
+        nueva = OrderedDict(fila)
+        for nombre, otros in OTROS_NOMBRES.items():
+            hallados = [o for o in otros if o in fila]
+            if nombre in fila or not hallados:
+                continue
+            if len(hallados) > 1:
+                raise RuntimeError("en las ventas hay dos columnas que podrían ser %s (%s); no se escribe el archivo"
+                                   % (nombre, ", ".join(hallados)))
+            nueva[nombre] = nueva.pop(hallados[0])
+        faltan = [origen for _, origen, _ in COLUMNAS_EXPORT["ventas"] if origen not in nueva]
+        if faltan:
+            raise RuntimeError("a las ventas les faltan columnas (%s); no se escribe el archivo. Live mandó: %s"
+                               % (", ".join(faltan), ", ".join(fila)))
+        listas.append(nueva)
+    return listas
 
 
 def preparar_filas(consulta, empresa, filas):
@@ -649,9 +651,8 @@ def _escribir_parte_tango(raiz, ok, total, fallas, tok="", ahora=None, parte=PAR
             os.unlink(temporal)
 
 
-def _bajada_completa_hoy(raiz, hoy, parte=PARTE_DIARIO, esperadas=None, que="bajó hoy completo"):
+def _bajada_completa_hoy(raiz, hoy, parte=PARTE_DIARIO, esperadas=TOTAL_BAJADAS_DIARIAS, que="bajó hoy completo"):
     """Sólo evitamos la bajada cuando el parte confirma todas las fotos del día."""
-    esperadas = TOTAL_BAJADAS_DIARIAS if esperadas is None else esperadas
     ruta = os.path.join(raiz, "_para la Sheet", parte)
     try:
         with open(ruta, encoding="utf-8") as f:
@@ -784,22 +785,21 @@ def main(argv=None):
                 return 1
         return 0
 
-    if a.si_falta:
-        if _bajada_completa_hoy(raiz, hoy):
-            trabajos = []
-        if aparte and _bajada_completa_hoy(raiz, hoy, PARTE_VENTAS, len(aparte), "bajaron hoy las ventas"):
-            aparte = []
-    if not trabajos and not aparte:
-        return 0
-
-    tok = token(a.cliente)
+    tok = None
     bien = True
-    # Primero las once de siempre, con su parte ya escrito; recién después las ventas.
-    for grupo, total, parte in ((trabajos, TOTAL_BAJADAS_DIARIAS, PARTE_DIARIO), (aparte, len(aparte), PARTE_VENTAS)):
-        if not grupo:
+    # Primero las once de siempre, con su parte ya escrito. Las ventas esperan a que esas estén
+    # completas: ni una consulta lenta ni un archivo trabado de ventas pueden demorar lo del aviso.
+    for grupo, total, parte, que in (
+            (trabajos, TOTAL_BAJADAS_DIARIAS, PARTE_DIARIO, "bajó hoy completo"),
+            (aparte, 2, PARTE_VENTAS, "bajaron hoy las ventas")):
+        if not grupo or (a.si_falta and _bajada_completa_hoy(raiz, hoy, parte, total, que)):
             continue
+        if parte == PARTE_VENTAS and not bien:
+            log("las ventas esperan a que estén completas las once de siempre")
+            break
+        tok = tok or token(a.cliente)
         ok, fallas = _bajar_grupo(cfg, tok, raiz, hoy, grupo)
-        bien = bien and ok == len(grupo)
+        bien = ok == len(grupo)
         log("listo: %d de %d" % (ok, len(grupo)))
         try:
             _escribir_parte_tango(raiz, ok, total, fallas, tok, parte=parte)

@@ -127,12 +127,26 @@ class VentasTest(unittest.TestCase):
             self.pedidas.clear()
             self.assertEqual(0, self.correr(raiz, ["--si-falta"])[0])
             self.assertEqual([], self.pedidas)
+
+    def test_las_ventas_esperan_a_las_once(self):
         with tempfile.TemporaryDirectory() as raiz:
-            self.correr(raiz, ventas=[venta()], resto=RuntimeError("se cortó"))
+            rc, partes, _ = self.correr(raiz, ventas=[venta()], resto=RuntimeError("se cortó"))
+            self.assertEqual((1, 11), (rc, len(self.pedidas)))
+            self.assertEqual([live.PARTE_DIARIO], list(partes))
             self.pedidas.clear()
-            self.correr(raiz, ["--si-falta"], ventas=[venta()])
-            self.assertEqual(11, len(self.pedidas))
-            self.assertNotIn("ventas", [c for _, c in self.pedidas])
+            with mock.patch.object(live, "_bajada_completa_hoy", wraps=live._bajada_completa_hoy) as mirar:
+                rc, partes, _ = self.correr(raiz, ["--si-falta"], ventas=[venta()])
+            self.assertEqual((0, 13), (rc, len(self.pedidas)))
+            self.assertEqual([live.PARTE_DIARIO, live.PARTE_VENTAS], [x.args[2] for x in mirar.call_args_list])
+
+    def test_si_en_el_perfil_falta_una_empresa_no_se_da_por_completa(self):
+        with tempfile.TemporaryDirectory() as raiz:
+            with mock.patch.object(live, "pendientes_aparte", return_value=[("A", "ventas", 1)]):
+                _, partes, _ = self.correr(raiz, ventas=[venta()])
+                self.assertEqual(["1 de 2"], partes[live.PARTE_VENTAS])
+                self.pedidas.clear()
+                self.correr(raiz, ["--si-falta"], ventas=[venta()])
+                self.assertEqual([("A", "ventas")], self.pedidas)
 
     def test_acepta_otros_nombres_y_dice_cuales_faltan(self):
         fila = venta()
@@ -145,6 +159,14 @@ class VentasTest(unittest.TestCase):
         fila["IMPORTE_RARO"] = 1
         with self.assertRaisesRegex(RuntimeError, r"faltan columnas \(TOTAL\).*IMPORTE_RARO"):
             live.preparar_filas("ventas", "A", [fila])
+        with self.assertRaisesRegex(RuntimeError, r"faltan columnas \(TOTAL\)"):       # falta en un solo renglón
+            live.preparar_filas("ventas", "A", [venta(), fila])
+        mezcla = venta(DESCRIPCION_ARTICULO="Cheque inventado")
+        del mezcla["DESCRIPCION"]
+        self.assertEqual(["Producto inventado", "Cheque inventado"],
+                         [f["Descripción"] for f in live.preparar_filas("ventas", "A", [venta(), mezcla])[0]])
+        with self.assertRaisesRegex(RuntimeError, "dos columnas"):
+            live.preparar_filas("ventas", "A", [dict(mezcla, DESC_ARTICULO="Otra")])
         with self.assertRaisesRegex(RuntimeError, "vacías"):
             live.preparar_filas("ventas", "A", [])
 
