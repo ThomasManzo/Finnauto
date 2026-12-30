@@ -15,11 +15,13 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from . import models as m
+from .auditoria import registrar
 from .estado_bajadas import FUENTES
 
 FALLOS_PARA_AVISAR = 3
 HORAS_SIN_BAJADA = 26
 RECORDAR = timedelta(hours=24)
+SEMANA = timedelta(days=7)
 
 
 def hora(instante):
@@ -149,6 +151,25 @@ def avisar(abiertos, ahora):
         quienes = '' if faltan == len(para) else f' a {faltan} de {len(para)} personas'
         return f'No se pudo mandar el mail de avisos{quienes}; se vuelve a intentar en la próxima tanda.', False
     return f'Mail de avisos enviado: {len(problemas)} para mirar, {len(cerrados)} resueltos.', True
+
+
+def avisar_equipos_nuevos(ahora):
+    """Un mail por cada vez que alguien de finauto entró desde un equipo nuevo. Quién ya lo recibió queda en el registro de accesos."""
+    anotados = m.RegistroAcceso.objects.filter(momento__gt=ahora - SEMANA)
+    ya = {(d.get('ingreso'), d.get('para')) for d in anotados.filter(accion='equipo_nuevo_avisado').values_list('detalle', flat=True)}
+    faltan = [(r, p) for r in anotados.filter(accion='equipo_nuevo').order_by('pk') for p in settings.FINAUTO_AVISOS_PARA or [''] if (r.pk, p) not in ya]
+    if not faltan:
+        return '', True
+    if not (settings.EMAIL_HOST and settings.FINAUTO_AVISOS_PARA):
+        return f'Ingresos desde un equipo nuevo sin avisar: {len(faltan)}. Falta configurar el mail.', False
+    salieron = 0
+    for r, persona in faltan:
+        texto = (f"«{r.nombre_usuario}» entró a la plataforma desde un equipo que no había usado.\n\n"
+                 f"{hora(r.momento)}, {r.detalle.get('navegador', '')}, dirección {r.ip or 'desconocida'}.\n\nSi no fue esa persona, hay que cambiar su contraseña ya.")
+        if mandar_mail('Finauto: ingreso desde un equipo nuevo', texto, [persona]):
+            registrar('equipo_nuevo_avisado', detalle={'ingreso': r.pk, 'para': persona})
+            salieron += 1
+    return f'Ingresos desde un equipo nuevo: {salieron} de {len(faltan)} mails enviados.', salieron == len(faltan)
 
 
 class SinRedireccion(urllib.request.HTTPRedirectHandler):

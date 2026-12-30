@@ -5,7 +5,7 @@ from django.db import close_old_connections
 from django.utils import timezone
 
 from . import afuera, models as m, noticias
-from .avisos import avisar, dar_senal, problemas_de_bajadas, problemas_de_envios
+from .avisos import avisar, avisar_equipos_nuevos, dar_senal, problemas_de_bajadas, problemas_de_envios
 from .bajadas import candado_de, correr
 from .conectores import ARCHIVOS
 from .cruce import preparar
@@ -57,6 +57,10 @@ def correr_tanda(escribir):
                 problemas[None, 'respaldo'] = problema
             mensaje, avisado = avisar(problemas, timezone.now())
             escribir(mensaje)
+            bien = bien and avisado
+            mensaje, avisado = avisar_equipos_nuevos(timezone.now())
+            if mensaje:
+                escribir(mensaje)
             bien = bien and avisado
         except Exception as error:
             registro.error('La tanda se cortó (%s).', type(error).__name__)

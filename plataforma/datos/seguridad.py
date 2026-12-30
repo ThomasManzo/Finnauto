@@ -9,8 +9,9 @@ from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib.auth import logout
 from django.contrib.auth.backends import ModelBackend
-from django.contrib.auth.views import INTERNAL_RESET_SESSION_TOKEN, PasswordResetConfirmView
+from django.contrib.auth.views import INTERNAL_RESET_SESSION_TOKEN, LoginView, PasswordResetConfirmView
 from django.contrib.auth.signals import user_logged_in, user_logged_out, user_login_failed
+from django.core import signing
 from django.core.exceptions import PermissionDenied
 from django.db import DatabaseError, connection, transaction
 from django.dispatch import receiver
@@ -89,6 +90,23 @@ class ProxySeguro:
         return self.get_response(request)
 
 
+class PaginaCerrada:
+    """Le dice al navegador que una página nuestra solo corre nuestro programa y no manda nada afuera. Si un texto malicioso llegara a colarse, no hace nada."""
+    # Los gráficos y la cinta ponen estilos al dibujar, y el logo viaja adentro de la página: por eso esas dos excepciones.
+    REGLA = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; "
+             "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        respuesta = self.get_response(request)
+        # Un PDF o una foto los abre el navegador con su propio visor: la regla es para las páginas.
+        if respuesta.get('Content-Type', '').startswith('text/html'):
+            respuesta['Content-Security-Policy'] = self.REGLA
+        return respuesta
+
+
 class SesionLimitada:
     def __init__(self, get_response):
         self.get_response = get_response
@@ -143,6 +161,37 @@ class IngresoProtegido(ModelBackend):
     async def aauthenticate(self, request, **kwargs):
         # El ingreso asincrónico pasa por el mismo freno que el común.
         return await sync_to_async(self.authenticate)(request, **kwargs)
+
+
+class Entrar(LoginView):
+    """Si alguien de finauto entra desde un equipo que no había usado, queda anotado y sale un mail (avisos.avisar_equipos_nuevos). No le pide nada más."""
+    MARCA, PERSONAS, DURA = 'finauto_equipo', 10, 365 * 24 * 60 * 60
+
+    def conocidas(self):
+        """Quiénes ya entraron desde este navegador. Va firmado: no se puede inventar."""
+        try:
+            return [p for p in signing.loads(self.request.COOKIES.get(self.MARCA, ''), salt=self.MARCA, max_age=self.DURA) if isinstance(p, int)]
+        except (signing.BadSignature, TypeError):
+            return []
+
+    def form_valid(self, form):
+        from .acceso import es_del_equipo
+        persona, antes = form.get_user(), self.conocidas()
+        respuesta = super().form_valid(form)
+        if persona.pk not in antes and es_del_equipo(persona):
+            registrar('equipo_nuevo', usuario=persona, request=self.request, detalle={'navegador': navegador(self.request.META.get('HTTP_USER_AGENT', ''))})
+        # Se renueva en cada ingreso y el navegador la manda solo a esta pantalla.
+        quedan = [*(p for p in antes if p != persona.pk), persona.pk][-self.PERSONAS:]
+        respuesta.set_cookie(self.MARCA, signing.dumps(quedan, salt=self.MARCA), max_age=self.DURA, path=reverse('login'),
+                             secure=settings.SESSION_COOKIE_SECURE, httponly=True, samesite='Strict')
+        return respuesta
+
+
+def navegador(texto):
+    """«Chrome en Mac». Lo que dice el navegador lo escribe quien entra: al mail van solo estos nombres."""
+    programa = next((n for k, n in (('Edg', 'Edge'), ('Firefox', 'Firefox'), ('Chrome', 'Chrome'), ('Safari', 'Safari')) if k in texto), 'Otro navegador')
+    equipo = next((n for k, n in (('iPhone', 'iPhone'), ('iPad', 'iPad'), ('Android', 'Android'), ('Windows', 'Windows'), ('Mac', 'Mac'), ('Linux', 'Linux')) if k in texto), 'otro equipo')
+    return f'{programa} en {equipo}'
 
 
 class ElegirClave(PasswordResetConfirmView):
