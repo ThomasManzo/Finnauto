@@ -8,6 +8,7 @@ from io import StringIO
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import parse_qs
+from zipfile import ZipFile
 
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes, serialization
@@ -24,10 +25,29 @@ NUMERO = 'planilla-inventada-0001'
 CAMBIO = datetime(2026, 12, 20, 15, 30, tzinfo=zona.utc)
 
 
+def sin_hoja(excel):
+    """Un paquete entero al que le falta la hoja que el libro nombra."""
+    salida = io.BytesIO()
+    with ZipFile(io.BytesIO(excel)) as de, ZipFile(salida, 'w') as a:
+        for parte in de.infolist():
+            if 'sheet1' not in parte.filename:
+                a.writestr(parte, de.read(parte))
+    return salida.getvalue()
+
+
+def roto(excel):
+    """Un paquete que abre, con los datos de la hoja arruinados."""
+    with ZipFile(io.BytesIO(excel)) as de:
+        parte = de.getinfo('xl/worksheets/sheet1.xml')
+    desde = parte.header_offset + 30 + len(parte.filename)
+    return excel[:desde] + b'\xff' * parte.compress_size + excel[desde + parte.compress_size:]
+
+
 class Google:
     """Contesta como Google y anota lo que le piden."""
     def __init__(self, clave):
         self.clave, self.pedidos, self.cambio, self.error, self.excel = clave, [], CAMBIO, {}, self.libro(1)
+        self.milesimas = '123'
 
     def libro(self, valor):
         libro, archivo = Workbook(), io.BytesIO()
@@ -47,7 +67,7 @@ class Google:
             self.pide = json.loads(sacar(cuerpo.split('.')[1]))
             return io.BytesIO(b'{"access_token": "pase-inventado"}')
         assert pedido.get_header('Authorization') == 'Bearer pase-inventado' and pedido.get_method() == 'GET' and NUMERO in pedido.full_url
-        return io.BytesIO(self.excel if que == 'excel' else json.dumps({'modifiedTime': self.cambio.strftime('%Y-%m-%dT%H:%M:%S.123Z')}).encode())
+        return io.BytesIO(self.excel if que == 'excel' else json.dumps({'modifiedTime': self.cambio.strftime('%Y-%m-%dT%H:%M:%S.') + self.milesimas + 'Z'}).encode())
 
 
 class PlanillasGoogle(Carpetas):
@@ -87,6 +107,13 @@ class PlanillasGoogle(Carpetas):
         self.assertNotIn(b'PRIVATE', bytes(m.Secreto.objects.get().valor_cifrado))
         self.assertEqual((self.google.pide['scope'], self.google.pide['aud']), (g.PERMISO, g.LLAVES))
 
+    def test_una_lista_mal_anotada_no_frena_lo_demas(self):
+        self.guardar()
+        self.lista.write_text(json.dumps({'clientes': [{'codigo': 'ejemplo', 'google': [{'planilla': NUMERO}], 'pasos': [['importar_csv', str(self.datos)]]}]}))
+        bien, dicho = self.pasada()
+        self.assertEqual((bien, dicho[-1], self.corridas()), (False, 'ejemplo · importar_csv: Al día.', 1))
+        self.assertEqual(traer.problemas(self.cliente), [('Planilla de Google', 'No se pudo leer la lista de planillas de los clientes.')])
+
     def test_baja_solo_si_cambio(self):
         self.assertEqual((self.pasada(), self.google.pedidos), ((True, []), []))  # Sin permiso no hace nada.
         self.guardar()
@@ -97,7 +124,7 @@ class PlanillasGoogle(Carpetas):
         self.assertEqual(self.google.pedidos, [])          # Espera su rato.
         self.pasada(forzar=True)
         self.assertEqual(self.google.pedidos, ['pase', 'hora'])
-        self.google.cambio, self.google.excel = CAMBIO.replace(hour=18), self.google.libro(2)
+        self.google.milesimas, self.google.excel = '124', self.google.libro(2)  # Otro cambio en el mismo segundo.
         self.hace(hours=4)
         self.pasada()
         self.assertEqual(self.archivo.read_bytes(), self.google.excel)
@@ -106,7 +133,7 @@ class PlanillasGoogle(Carpetas):
         self.guardar()
         self.pasada()
         buena, self.google.cambio = self.archivo.read_bytes(), CAMBIO.replace(hour=18)
-        for error, excel, dice in (({'hora': 404}, buena, 'no está compartida'), ({'excel': 403}, buena, 'no dejó leer'), ({'pase': 400}, buena, 'no aceptó'), ({}, b'<html>', 'un Excel'), ({}, buena[:-900], 'un Excel')):
+        for error, excel, dice in (({'hora': 404}, buena, 'no está compartida'), ({'excel': 403}, buena, 'no dejó leer'), ({'pase': 400}, buena, 'no aceptó'), ({}, b'<html>', 'un Excel'), ({}, buena[:-900], 'un Excel'), ({}, sin_hoja(buena), 'un Excel'), ({}, roto(buena), 'un Excel')):
             self.google.error, self.google.excel = error, excel
             bien, dicho = self.pasada(forzar=True)
             self.assertFalse(bien)

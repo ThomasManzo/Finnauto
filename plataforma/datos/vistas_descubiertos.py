@@ -1,4 +1,5 @@
 """«Descubiertos»: lo acordado con cada banco y cuándo vence. La fecha se carga acá si la planilla no la trae."""
+from collections import Counter
 from datetime import timedelta
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -24,6 +25,8 @@ def guardar_vencimiento(acceso, cliente, hoy, pk, dia):
     acuerdo = next((a for a in acuerdos(cliente) if str(a['pk']) == pk), None)
     if acuerdo is None:
         raise ValidationError('Ese descubierto ya no está.')
+    if acuerdo['repetido']:
+        raise ValidationError('Hay dos descubiertos iguales: la fecha se carga en la planilla.')
     dia = leer_dia(dia, 'cuándo vence', hoy - timedelta(days=730), hoy + timedelta(days=3650), 'Revisá cuándo vence.')
     if dia != acuerdo['vence']:
         cuenta, linea = acuerdo['clave']
@@ -43,10 +46,11 @@ def descubiertos(request, cliente, acceso):
             return redirect('descubiertos', codigo=cliente.codigo)
         except ValidationError as e:
             error = e.messages[0]
-    filas = []
-    for a in acuerdos(cliente):
+    filas, todos = [], acuerdos(cliente)
+    por_banco = Counter(a['banco'] for a in todos)
+    for a in todos:
         dias = (a['vence'] - hoy).days if a['vence'] else None
         chip = ('Sin vencimiento', '') if dias is None else (f"{'Venció' if dias < 0 else 'Vence'} {falta(dias)}", 'rojo' if dias < 0 else 'ambar' if dias <= CERCA else '')
-        filas.append(dict(a, texto=mostrar(a['importe'], 'n', 'ARS'), chip=chip))
+        filas.append(dict(a, varios=por_banco[a['banco']] > 1, texto=mostrar(a['importe'], 'n', 'ARS'), chip=chip))
     anotar(acceso, cliente, m.Vencimiento, len(filas))
     return render(request, 'datos/descubiertos.html', dict(menu(request, cliente, 'inicio'), hecho=request.session.pop('hecho', None), filas=filas, error=error, puede=puede), status=400 if error else 200)

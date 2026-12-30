@@ -116,8 +116,14 @@ def traer_uno(cliente, comando, ruta, otros, forzar=False):
 
 def renovar(cliente, forzar=False):
     """Baja las planillas de Google que cambiaron. Devuelve lo que falló. Sin permiso cargado no hace nada: queda la copia que haya."""
-    mal = []
-    for planilla, archivo in planillas(cliente.codigo) if planillas_google.hay_permiso() else ():
+    mal, anotar = [], lambda nombre, mensaje: m.Guardado.objects.update_or_create(cliente=cliente, fuente=FUENTE, nombre=nombre, defaults=dict(sha256='', contenido=mensaje.encode()))
+    try:
+        lista = planillas(cliente.codigo) if planillas_google.hay_permiso() else ()
+        anotar(PLANILLA, '')
+    except Fallo as fallo:  # Lo mal anotado de un cliente no frena a los demás.
+        anotar(PLANILLA, str(fallo))
+        return [str(fallo)]
+    for planilla, archivo in lista:
         nombre = nombrar(PLANILLA, archivo, planilla)
         antes = m.Guardado.objects.filter(cliente=cliente, fuente=FUENTE, nombre=nombre).first()
         if antes and not forzar and timezone.now() - antes.actualizado < ESPERA:
@@ -128,7 +134,7 @@ def renovar(cliente, forzar=False):
         except Fallo as fallo:
             mensaje = str(fallo)
             mal.append(mensaje)
-        m.Guardado.objects.update_or_create(cliente=cliente, fuente=FUENTE, nombre=nombre, defaults=dict(sha256='', contenido=mensaje.encode()))
+        anotar(nombre, mensaje)
     return mal
 
 
@@ -136,8 +142,12 @@ def problemas(cliente):
     """Lo que no se pudo traer la última vez: [(de qué, qué pasó)]."""
     from .computadoras import TIPOS
     de = {PLANILLA: 'Planilla de Google', **{comando: TIPOS[tipo] for tipo, (comando, _) in PAQUETES.items()}}
-    pasos = [*configuracion().get(cliente.codigo, ()), *((PLANILLA, archivo, planilla) for planilla, archivo in planillas(cliente.codigo))]
-    return [(de.get(nombre.split()[0], ''), bytes(texto).decode()) for nombre, texto in m.Guardado.objects.filter(cliente=cliente, fuente=FUENTE, nombre__in=[nombrar(*paso) for paso in pasos]).exclude(contenido=b'').order_by('nombre').values_list('nombre', 'contenido')]
+    nombres = [nombrar(*paso) for paso in configuracion().get(cliente.codigo, ())]
+    try:
+        nombres += [nombrar(PLANILLA, archivo, planilla) for planilla, archivo in planillas(cliente.codigo)]
+    except Fallo:
+        nombres.append(PLANILLA)
+    return [(de.get(nombre.split()[0], ''), bytes(texto).decode()) for nombre, texto in m.Guardado.objects.filter(cliente=cliente, fuente=FUENTE, nombre__in=nombres).exclude(contenido=b'').order_by('nombre').values_list('nombre', 'contenido')]
 
 
 def traer(escribir, codigo=None, forzar=False):

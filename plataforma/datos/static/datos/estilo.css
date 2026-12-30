@@ -235,7 +235,7 @@ tbody tr:hover > * { background: #F1EEE5; }
 .buscando :is(.tramo .cuantos, .tramo .sumas, .mas > summary) { display: none; }
 .clip { width: 15px; height: 15px; vertical-align: -2px; fill: none; stroke: var(--tenue); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .aire { flex: 1; }
-.ficha { max-width: 560px; } .ficha h1 { font-size: 29px; overflow-wrap: anywhere; outline: 0; } .ficha > .suave { margin: 8px 0 14px; } .ficha > .gr { font-size: 36px; margin-bottom: 8px; } .ficha > [role="alert"] { margin-top: 14px; }
+.ficha { max-width: 560px; } .ficha + .ficha { margin-top: 48px; } .ficha h1 { font-size: 29px; overflow-wrap: anywhere; outline: 0; } .ficha > .suave { margin: 8px 0 14px; } .ficha > .gr { font-size: 36px; margin-bottom: 8px; } .ficha > [role="alert"] { margin-top: 14px; }
 .paso { border-top: 1px solid var(--linea); margin-top: 18px; padding-top: 14px; } .paso + .paso { margin-top: 14px; } .paso > summary { font-weight: 600; font-size: 16px; } .paso[open] > summary { margin-bottom: 14px; }
 .datos label { display: block; font-size: 13.5px; color: var(--suave); } .datos .campo { display: block; width: 100%; margin-top: 5px; }
 .paso .datos { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .paso .datos .bt { grid-column: 1 / -1; justify-self: start; }

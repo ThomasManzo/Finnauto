@@ -68,6 +68,14 @@ class Descubiertos(BancosPrueba):
             self.assertContains(self.client.post(URL, dict(acuerdo=otro, dia=str(HOY))), 'ya no está', status_code=400)
         self.assertFalse(m.Vencimiento.objects.exists())
 
+    def test_dos_iguales_no_se_mezclan(self):
+        self.poner(('GALICIA', 1000, None))
+        self.cargar(HOY + timedelta(days=9))
+        self.poner(('GALICIA', 1000, None), ('GALICIA', 5000, None))
+        self.assertEqual(self.avisa(), [])
+        self.assertNotContains(self.client.get(URL), 'Cargar vencimiento')
+        self.assertContains(self.client.post(URL, dict(acuerdo=acuerdos(self.a)[0]['pk'], dia=str(HOY))), 'dos descubiertos iguales', status_code=400)
+
     def test_solo_el_dueno_y_cada_cliente_lo_suyo(self):
         self.poner(('GALICIA', 1000, None))
         self.cargar(HOY + timedelta(days=3))

@@ -139,12 +139,18 @@ def sin_repetir(filas, propias):
 def acuerdos(cliente):
     """Los descubiertos acordados, el que vence antes primero. La fecha cargada en la plataforma vale hasta que el origen traiga otra."""
     a_mano = {(v.cuenta, v.linea): v for v in m.Vencimiento.objects.filter(cliente=cliente).order_by('pk')}
-    filas = []
+    filas, veces = [], defaultdict(int)
     for pk, d in m.Carga.objects.filter(cliente=cliente, solapa='Descubiertos').values_list('pk', 'datos'):
         clave, figura = (normalizar(d['cuenta']), normalizar(d.get('linea'))), date.fromisoformat(d['vence']) if d.get('vence') else None
         propio = a_mano.get(clave)
+        veces[clave] += 1
         filas.append(dict(pk=pk, clave=clave, banco=nombre_banco(d['cuenta']), linea=d.get('linea') or '', importe=Decimal(d['importe']), figura=figura,
                           vence=propio.dia if propio and propio.figuraba == figura else figura))
+    for f in filas:
+        # Dos renglones iguales no se pueden distinguir: la fecha de uno no se le pone al otro.
+        f['repetido'] = veces[f['clave']] > 1
+        if f['repetido']:
+            f['vence'] = f['figura']
     return sorted(filas, key=lambda f: (f['vence'] or date.max, f['banco'], f['linea']))
 
 

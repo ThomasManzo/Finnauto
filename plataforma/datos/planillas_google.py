@@ -14,11 +14,11 @@ from http.client import HTTPException
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import urlencode
-from zipfile import BadZipFile, ZipFile
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from django.views.decorators.debug import sensitive_variables
+from openpyxl import load_workbook
 
 from .avisos import SinRedireccion
 from .bajadas import Fallo
@@ -97,6 +97,21 @@ def pase():
         raise Fallo(str(error)) from None
 
 
+def controlar(archivo):
+    """Que se pueda leer entero, hoja por hoja. Según cómo esté roto, falla de muchas maneras distintas."""
+    try:
+        with open(archivo, 'rb') as abierto:
+            libro = load_workbook(abierto, read_only=True, data_only=True)
+            for hoja in libro.worksheets:
+                for _ in hoja.iter_rows(values_only=True):
+                    pass
+            libro.close()
+            if not libro.worksheets:
+                raise ValueError
+    except Exception:
+        raise Fallo('Google no devolvió un Excel que se pueda leer.') from None
+
+
 @sensitive_variables('con', 'cabeceras')
 def renovar(con, planilla, destino):
     """Deja en `destino` la planilla como está ahora. Devuelve si había cambiado. Un archivo a medias nunca reemplaza al bueno."""
@@ -110,22 +125,18 @@ def renovar(con, planilla, destino):
             raise
         raise Fallo('Google contestó algo que no se entiende.') from None
     # La hora del archivo es la del último cambio en Google: así se sabe si hay algo nuevo sin bajarlo.
-    if destino.exists() and int(destino.stat().st_mtime) == int(cambio):
+    if destino.exists() and abs(destino.stat().st_mtime - cambio) < .001:
         return False
     contenido = pedir(f"{ARCHIVOS}{planilla}/export?{urlencode({'mimeType': EXCEL})}", cabeceras=cabeceras, maximo=MAXIMO)
     try:
         with NamedTemporaryFile(dir=destino.parent, prefix='.bajando-', delete=False) as nuevo:
             nuevo.write(contenido)
         try:
-            with ZipFile(nuevo.name) as libro:
-                if 'xl/workbook.xml' not in libro.namelist() or libro.testzip():
-                    raise BadZipFile
+            controlar(nuevo.name)
             os.utime(nuevo.name, (cambio, cambio))
             os.replace(nuevo.name, destino)
         finally:
             Path(nuevo.name).unlink(missing_ok=True)
-    except BadZipFile:
-        raise Fallo('Google no devolvió un Excel.') from None
     except OSError:
         raise Fallo('No se pudo guardar la planilla en esta máquina.') from None
     return True

@@ -13,6 +13,8 @@ class Command(BaseCommand):
 
     @sensitive_variables()
     def handle(self, **opciones):
+        if sys.stdin.isatty():  # Pegada acá, la clave quedaría a la vista.
+            raise CommandError('Pasale el archivo así: planilla_google < archivo.json')
         texto = sys.stdin.read()
         try:
             usuario, _ = abrir(texto)
