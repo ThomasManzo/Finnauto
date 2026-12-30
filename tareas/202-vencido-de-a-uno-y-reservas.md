@@ -1,0 +1,12 @@
+# 202 · Lo vencido de a un proveedor y las reservas de Mercado Pago
+
+**Qué falta.**
+- En «¿Y si…?», lo vencido con proveedores se mueve todo junto: no se puede probar «a este le pago la semana que viene».
+- Mercado Pago aparta plata (para un retiro, un reclamo) y muchas veces la devuelve el mismo día. «Caja mes a mes» y «Más números» lo suman como si entrara y saliera. El neto está bien; lo que entró y lo que salió, inflado.
+
+**Qué se hace.**
+- Cada proveedor se elige solo, con lo vencido y lo que le falta vencer. «Vencido con proveedores» sigue estando, para moverlos a todos. En Cash flow lo vencido se sigue viendo en un renglón, salvo el que se esté probando.
+- Las reservas de cada tipo se compensan dentro del mes: cuenta solo lo que quedó apartado o lo que se soltó de antes. El neto no cambia.
+- Cualquier reserva nueva que invente Mercado Pago va a «Dinero retenido» en los asientos, y no a «A clasificar».
+
+**Pruebas.** `test_y_si.py`, `test_criterios_tablero.py`, `test_asientos.py`. Con datos reales: el neto de cada mes, la caja y los 30 días tienen que dar lo mismo que antes.

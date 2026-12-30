@@ -168,23 +168,42 @@ def sin_cheques_dobles(cliente, filas):
 
 def de_tango(cliente, hoy):
     """Un renglón por factura o cheque que todavía no venció, y uno solo con todo lo vencido de cada lado: pueden ser cientos."""
-    eventos, vencido = [], defaultdict(list)
+    eventos, vencido = [], defaultdict(lambda: defaultdict(list))
     for f in sin_cheques_dobles(cliente, pendientes(cliente, hoy)):
         if f['motivo']:
             continue
         dia = f['previsto'] or f['fecha']
         if dia < hoy:  # Los cheques con fecha pasada ya vienen con motivo: acá solo llegan facturas.
-            vencido[f['solapa']].append(f['importe'])
+            vencido[f['solapa']][f['quien']].append(f['importe'])
             continue
         signo = 1 if f['solapa'] in (COBRAR, TERCEROS) else -1
         eventos.append(dict(fecha=dia, tipo=f['solapa'], quien=f['quien'], importe=signo * f['importe'], moneda=MONEDA,
                             concepto='factura' if f['solapa'] in (COBRAR, PAGAR) else 'cheque en cartera' if f['solapa'] == TERCEROS else 'cheque propio'))
-    varios = lambda n: f"{n} comprobante{'' if n == 1 else 's'} vencido{'' if n == 1 else 's'}"
     if vencido[PAGAR]:
-        eventos.append(dict(fecha=hoy, tipo=PAGAR, quien='Vencido con proveedores', concepto=varios(len(vencido[PAGAR])), importe=-sum(vencido[PAGAR]), moneda=MONEDA))
+        eventos.append(dict(juntar_vencido({q: [-x for x in suyos] for q, suyos in vencido[PAGAR].items()}), fecha=hoy, tipo=PAGAR, quien='Vencido con proveedores', moneda=MONEDA))
     if vencido[COBRAR]:
-        eventos.append(dict(fecha=None, tipo=COBRAR, quien='Vencido de clientes', concepto=varios(len(vencido[COBRAR])), importe=sum(vencido[COBRAR]), moneda=MONEDA, vencido=True))
+        eventos.append(dict(juntar_vencido(vencido[COBRAR]), fecha=None, tipo=COBRAR, quien='Vencido de clientes', moneda=MONEDA, vencido=True))
     return eventos
+
+
+def juntar_vencido(partes):
+    """`partes`: {quién: importes}. Quedan anotadas para poder probar con uno solo."""
+    todos = [x for suyos in partes.values() for x in suyos]
+    s = '' if len(todos) == 1 else 's'
+    return dict(partes=partes, importe=sum(todos), concepto=f'{len(todos)} comprobante{s} vencido{s}')
+
+
+def separar_vencido(eventos, de_quien):
+    """Si se está probando con un proveedor, lo suyo vencido sale del renglón que junta a todos y se mueve con lo demás."""
+    for e in eventos:
+        suyas = {q for q in e.get('partes', ()) if not e.get('vencido') and clave(dict(e, quien=q)) in de_quien}
+        for q in suyas:
+            yield {**e, **juntar_vencido({q: e['partes'][q]}), 'quien': q}
+        quedan = {q: x for q, x in e.get('partes', {}).items() if q not in suyas}
+        if not suyas:
+            yield e
+        elif quedan:
+            yield {**e, **juntar_vencido(quedan)}
 
 
 def listas_tango(cliente, hoy):
@@ -205,7 +224,7 @@ def proyectar(inicial, eventos, tasa, hoy, casos=(), cambios=()):
         tasa *= SUBA
     dias = [dict(fecha=hoy + timedelta(days=n), eventos=[]) for n in range(DIAS + 1)]
     afuera = defaultdict(list)
-    for e in eventos:
+    for e in separar_vencido(eventos, de_quien) if de_quien else eventos:
         fecha, valor = e['fecha'], e['importe']
         # Se mueve solo lo que ya cuenta: lo que está aparte (vencido, de los socios) tiene sus propias pruebas, aunque sea del mismo proveedor.
         aparte = e.get('impago') or e.get('vencido') or e.get('socios')

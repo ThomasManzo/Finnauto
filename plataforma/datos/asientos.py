@@ -40,12 +40,11 @@ DEL_BANCO = [(re.compile(patron), nombre) for patron, nombre in (
     (r'^I\.?V\.?A\b', 'IVA'),
     (r'^(COMISION|COM\.|MANTENIMIENTO|SERVICIO DE CUENTA|INTERES\w*|SELLADO)\b', 'Gastos bancarios'),
 )]
-PAGOS_MP = 'Pagos con Mercado Pago'
+PAGOS_MP, RETENIDO = 'Pagos con Mercado Pago', 'Dinero retenido en Mercado Pago'  # Lo segundo es todo lo que empieza con «reserve_».
 # Mercado Pago informa un código por cada cosa. Los cobros llegan con las comisiones ya descontadas.
 DE_MERCADO_PAGO = {'payment': 'Cobros de Mercado Pago', 'refund': 'Devoluciones a compradores', 'mediation': 'Devoluciones a compradores', 'chargeback': 'Devoluciones a compradores', 'mediation_cancel': 'Devoluciones a compradores',
-                   'shipping': 'Envíos de Mercado Libre', 'shipping_cancel': 'Envíos de Mercado Libre', 'fee-release_in_advance': 'Costo de adelantar cobros', 'reserve_for_refund': 'Dinero retenido en Mercado Pago',
-                   'payout': 'Retiros de Mercado Pago', 'asset_management': 'Rendimientos de Mercado Pago', 'reserve_for_dispute': 'Dinero retenido en Mercado Pago', 'reserve_for_payout': 'Dinero retenido en Mercado Pago',
-                   'reserve_for_payment': 'Dinero retenido en Mercado Pago', 'reserve_for_bpp_shipping_return': 'Dinero retenido en Mercado Pago'}
+                   'shipping': 'Envíos de Mercado Libre', 'shipping_cancel': 'Envíos de Mercado Libre', 'fee-release_in_advance': 'Costo de adelantar cobros',
+                   'payout': 'Retiros de Mercado Pago', 'asset_management': 'Rendimientos de Mercado Pago'}
 IGUALES = {'TRANSFERENCIA INTERNA': PASES, 'OTROS': SIN_CLASIFICAR, 'SIN CATEGORIA': SIN_CLASIFICAR, '': SIN_CLASIFICAR, 'PRESTAMOS': 'Prestamo'}
 
 
@@ -103,7 +102,7 @@ def reunir(cliente, desde, hasta):
     por_dia = defaultdict(lambda: [Decimal(0), 0])  # Son cientos por día: un asiento por día y por concepto.
     for x in liberado:
         if desde <= x.fecha < hasta:
-            contra = PASES if x in pases else PAGOS_MP if x.descripcion == 'payment' and x.debito > x.credito else DE_MERCADO_PAGO.get(x.descripcion, SIN_CLASIFICAR)
+            contra = PASES if x in pases else PAGOS_MP if x.descripcion == 'payment' and x.debito > x.credito else RETENIDO if x.descripcion.startswith('reserve_') else DE_MERCADO_PAGO.get(x.descripcion, SIN_CLASIFICAR)
             suma = por_dia[x.fecha, nombre(x.cuenta), x.moneda, contra, x.descripcion if contra == SIN_CLASIFICAR else '']
             suma[0] += x.credito - x.debito
             suma[1] += 1
