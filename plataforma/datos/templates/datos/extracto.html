@@ -8,11 +8,13 @@
 <div class="kpis"><article class="kpi"><h2>Saldo al {{ x.hasta|date:'d/m' }}</h2><p class="gr plata{% if negativo %} rojo{% endif %}">{{ saldo.corto }}</p><small class="plata">{{ saldo.exacto }}</small></article>
 <article class="kpi"><h2>Entró</h2><p class="gr plata">{{ entro.corto }}</p><small class="plata">{{ entro.exacto }}</small></article><article class="kpi"><h2>Salió</h2><p class="gr plata">{{ salio.corto }}</p><small class="plata">{{ salio.exacto }}</small></article>
 <article class="kpi"><h2>{% if x.cargado_en %}Movimientos sumados{% else %}Movimientos nuevos{% endif %}</h2><p class="gr">{% if x.cargado_en %}{{ x.agrego }}{% else %}{{ hay.nuevos|length }}{% endif %}</p><small>{% if hay.estaban %}{{ hay.estaban }} ya estaba{{ hay.estaban|pluralize:'n' }}{% else %}de {{ x.movimientos|length }}{% endif %}</small></article></div>
+{% if acuerdo %}<p>Descubierto acordado: <b class="plata">{{ acuerdo.texto }}</b> hasta el {{ acuerdo.vence|date:'d/m/Y' }}</p>{% endif %}
 {% if hueco %}<p class="alerta">Faltan movimientos entre el {{ hueco.desde|date:'d/m/Y' }} y el {{ hueco.hasta|date:'d/m/Y' }}, por <span class="plata">{{ hueco.texto }}</span>.</p>{% endif %}
 {% if puede %}<form method="post" class="datos seguir">{% csrf_token %}
   {% if x.cargado_en %}<button class="bt" name="accion" value="quitar">Quitar</button>
   {% else %}{% if nada %}<p><span class="chip verde">Ya estaba todo cargado</span></p>{% endif %}{% if not x.con_numero %}{% if conocidas %}<label>De qué cuenta es<select name="cuenta" class="campo">{% if not cuenta %}<option value="">Elegir</option>{% endif %}{% for n in conocidas %}<option value="{{ n }}"{% if n == cuenta %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label><label>Otra cuenta<input name="otra" class="campo dato" maxlength="40" autocomplete="off"{% if puesta and puesta not in conocidas %} value="{{ puesta }}"{% endif %}></label>
     {% else %}<label>Número de cuenta<input name="cuenta" class="campo dato" maxlength="40" required autocomplete="off" value="{{ puesta|default_if_none:'' }}"></label>{% endif %}{% endif %}
+  {% if anota %}<button class="bt p" name="accion" value="vencimiento">Guardar vencimiento</button>{% endif %}
   {% if not frena %}<button class="bt p" name="accion" value="cargar">Cargar</button>{% endif %}{% endif %}
   <a class="lk" href="{% url 'extracto_archivo' cliente.codigo x.pk %}">Bajar el archivo</a></form>{% endif %}
 <section><div class="sh"><h2>Movimientos</h2></div><div class="rec"><table><thead><tr><th>Día</th><th>Concepto</th><th class="oc">Categoría</th><th class="num">Importe</th></tr></thead><tbody>

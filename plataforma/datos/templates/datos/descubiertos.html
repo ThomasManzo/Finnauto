@@ -6,7 +6,8 @@
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
 {% for a in filas %}<article class="ficha">
   <h2>{{ a.banco }}</h2>{% if a.linea and a.varios %}<p class="suave">{{ a.linea }}</p>{% endif %}
-  <p class="gr plata">{{ a.texto }}</p><span class="chip {{ a.chip.1|default:'gris' }}">{{ a.chip.0 }}</span>{% if a.vence %} <span class="suave">{{ a.vence|date:'d/m/Y' }}</span>{% endif %}
+  <p class="gr plata">{{ a.texto }}</p>{% if a.otro %}<span class="chip {% if a.otro.menos %}rojo{% else %}ambar{% endif %}">{% if a.otro.nada %}El banco ya no lo da{% else %}El banco da <span class="plata">{{ a.otro.texto }}</span>{% endif %}</span>{% if a.otro.desde %} <span class="suave">desde el {{ a.otro.desde|date:'d/m/Y' }}</span>{% endif %}{% endif %}
+  {% if not a.otro.nada %}<span class="chip {{ a.chip.1|default:'gris' }}">{{ a.chip.0 }}</span>{% if a.vence %} <span class="suave">{{ a.vence|date:'d/m/Y' }}</span>{% endif %}{% endif %}
   {% if puede and not a.repetido %}<details class="paso" name="paso"><summary>{% if a.vence %}Cambiar vencimiento{% else %}Cargar vencimiento{% endif %}</summary><form method="post" class="datos">{% csrf_token %}<input type="hidden" name="acuerdo" value="{{ a.pk }}"><label>Vence el<input type="date" name="dia" class="campo" required value="{{ a.vence|date:'Y-m-d' }}"></label><button class="bt p">Guardar</button></form></details>{% endif %}
 </article>{% empty %}<p class="suave">No hay descubiertos cargados.</p>{% endfor %}
 {% endblock %}

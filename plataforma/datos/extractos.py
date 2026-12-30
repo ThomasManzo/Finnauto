@@ -171,6 +171,15 @@ def cuentas_de(cliente, banco):
     return numeros
 
 
+def cuenta_del_acuerdo(cliente, acuerdo, vistas=()):
+    """De qué cuenta es un descubierto. Si dice solo el banco, tiene que haber una única cuenta conocida: con dos no se sabe y no se adivina."""
+    letras, numero = clave_cuenta(acuerdo['clave'][0])
+    if numero:
+        return letras, numero
+    numeros = {n for _, n in cuentas_de(cliente, acuerdo['clave'][0])} | {n for l, n in vistas if l == letras}
+    return (letras, numeros.pop()) if len(numeros) == 1 else None
+
+
 def saldos_de(cliente, banco, cuenta):
     clave = clave_cuenta(f'{banco} {cuenta}')
     return {date.fromisoformat(d['fecha']): Decimal(d['saldo']) for d in sumar(cliente, SALDOS, de_lista(cliente, SALDOS)) if clave_cuenta(f"{d['banco']} {d['cuenta']}") == clave}
@@ -256,7 +265,7 @@ class Cargador:
             raise ValidationError('El extracto tiene movimientos con fecha futura.')
         self._sin_conectar(leido['banco'])
         nuevo = m.Extracto(cliente=self.cliente, creado_por=self.acceso.usuario, nombre=limpiar_nombre(archivo.name, 'extracto'), sha256=huella, contenido=contenido, banco=leido['banco'], cuenta='', desde=desde, hasta=hasta,
-                           saldo=Decimal(leido['saldos'][dias[-1]]), movimientos=leido['movimientos'], saldos=leido['saldos'], con_numero=bool(leido['cuenta']))
+                           saldo=Decimal(leido['saldos'][dias[-1]]), movimientos=leido['movimientos'], saldos=leido['saldos'], con_numero=bool(leido['cuenta']), acuerdo=leido.get('acuerdo'))
         conocidas = cuentas_de(self.cliente, leido['banco'])
         if leido['cuenta']:
             nuevo.cuenta = conocidas.get(clave_cuenta(leido['cuenta']), leido['cuenta'])
@@ -296,7 +305,23 @@ class Cargador:
         if not hay['nuevos'] and not hay['dias_nuevos']:
             raise ValidationError('Ya estaba todo cargado.')
         extracto.agrego, extracto.cargado_en = len(hay['nuevos']), timezone.now()
+        self.anotar_vencimiento(extracto)
         return self.acceso.guardar(extracto)
+
+    def acuerdo_a_anotar(self, extracto):
+        """El descubierto que figura, si el resumen dice una fecha más nueva para ese mismo. Uno vencido pudo renovarse y no se sabe."""
+        from .bancos import acuerdos
+        dice = extracto.acuerdo
+        if not dice or date.fromisoformat(dice['vence']) < timezone.localdate() or not self.acceso.puede_guardar(m.Vencimiento, self.cliente):
+            return None
+        cuenta = clave_cuenta(f'{extracto.banco} {extracto.cuenta}')
+        suyos = [a for a in acuerdos(self.cliente) if a['importe'] == Decimal(dice['importe']) and cuenta_del_acuerdo(self.cliente, a, [cuenta]) == cuenta]
+        return suyos[0] if len(suyos) == 1 and not suyos[0]['repetido'] and (suyos[0]['vence'] or date.min) < date.fromisoformat(dice['vence']) else None
+
+    def anotar_vencimiento(self, extracto):
+        from .vistas_descubiertos import guardar_vencimiento  # Las pantallas usan funciones de acá.
+        suyo = self.acuerdo_a_anotar(extracto)
+        return suyo and guardar_vencimiento(self.acceso, self.cliente, timezone.localdate(), str(suyo['pk']), extracto.acuerdo['vence'])
 
     @transaction.atomic
     def quitar(self, extracto):

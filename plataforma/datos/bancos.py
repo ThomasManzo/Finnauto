@@ -154,9 +154,30 @@ def acuerdos(cliente):
     return sorted(filas, key=lambda f: (f['vence'] or date.max, f['banco'], f['linea']))
 
 
+def segun_banco(cliente, hoy):
+    """{renglón: lo que da el banco} donde no coincide con lo anotado. Si la cuenta tiene varios acuerdos, se compara la suma."""
+    from .adaptadores.saldos_banco import leer_lecturas, lo_que_da  # Usa funciones de los extractos, que usan las de acá.
+    from .extractos import cuenta_del_acuerdo
+    lecturas, por_cuenta = leer_lecturas(cliente), defaultdict(list)
+    firmes = lo_que_da(lecturas, hoy)
+    if not firmes:
+        return {}
+    for a in acuerdos(cliente):
+        cuenta = cuenta_del_acuerdo(cliente, a, lecturas)
+        if cuenta in firmes:
+            por_cuenta[cuenta].append(a)
+    distintos = {}
+    for cuenta, suyos in por_cuenta.items():
+        anotado = sum(a['importe'] for a in suyos)
+        if abs(firmes[cuenta]['da'] - anotado) > 1:
+            distintos.update({a['pk']: dict(firmes[cuenta], cuenta=cuenta, banco=suyos[0]['banco'], anotado=anotado) for a in suyos})
+    return distintos
+
+
 def acuerdos_por_vencer(cliente, hoy, dias):
-    """Los que vencen pronto o ya vencieron, solo los que tienen fecha."""
-    return [(f['vence'], f['banco'], f['importe']) for f in acuerdos(cliente) if f['vence'] and (f['vence'] - hoy).days <= dias]
+    """Los que vencen pronto o ya vencieron, solo los que tienen fecha. Uno que el banco ya no da no tiene nada que vencer."""
+    caidos = {pk for pk, d in segun_banco(cliente, hoy).items() if not d['da']}
+    return [(f['vence'], f['banco'], f['importe']) for f in acuerdos(cliente) if f['vence'] and (f['vence'] - hoy).days <= dias and f['pk'] not in caidos]
 
 
 def hasta_donde(cliente):

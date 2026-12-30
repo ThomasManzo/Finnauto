@@ -35,6 +35,18 @@ def movimientos_galicia(texto):
     return dict(cuenta=cuenta, movimientos=movs)
 
 
+def acuerdo_galicia(texto):
+    """El descubierto acordado que trae el resumen de Galicia: cuánto y hasta cuándo. Si trae más de uno no se elige."""
+    vistos = set(re.findall(r'Acuerdo Vigente[^\n]*Vencimiento\s*\n[^\n$]*\$\s?(' + lector.NUM_AR + r') %[\d,]+ \d\d-\d\d-\d{4} (\d\d)-(\d\d)-(\d{4})', texto))
+    if len(vistos) != 1:
+        return None
+    importe, dia, mes, ano = vistos.pop()
+    try:
+        return dict(importe=f'{lector._ar(importe):.2f}', vence=date(int(ano), int(mes), int(dia)).isoformat())
+    except ValueError:
+        return None
+
+
 def ano_bbva(texto, ruta):
     """El PDF de BBVA trae día y mes, sin año, y el lector lo saca del nombre del archivo. Acá sale de las fechas completas que hay adentro."""
     completas = sorted(date(int(a), int(mes), 15) for mes, a in re.findall(r'\b[0-3]\d/(0[1-9]|1[0-2])/(20\d\d)\b', texto))
@@ -67,7 +79,7 @@ def leer_pdf(ruta):
     if 'CUENTA CORRIENTE BANCARIA NRO.' in texto:
         return 'macro', lector.leer_pdf_macro(str(ruta))
     if re.search(r'Resumen de Cuenta Corriente en Pesos', texto) and re.search(r'N° \d{7}-\d \d{3}-\d', texto):
-        return 'galicia', lector.leer_pdf_galicia(str(ruta))
+        return 'galicia', dict(lector.leer_pdf_galicia(str(ruta)), acuerdo=acuerdo_galicia(texto))
     if 'Cta Cte Empresa (PF y PJ)' in texto:
         lectura = lector.leer_pdf_corrientes(str(ruta))
         if lectura['cuenta'] == '?':
@@ -171,7 +183,7 @@ def leer(carpeta):
         filas.append(dict(fecha=x['fecha'].isoformat(), tipo=tipo, categoria=categoria, concepto=x['concepto'], importe=f"{x['importe']:.2f}", medio=medio,
                           referencia=None if x['ref'] in (None, '') else str(x['ref']), notas=notas))
     cuenta = '' if lectura['cuenta'] in ('?', SIN_CUENTA, None) else lectura['cuenta']
-    return dict(banco=nombre, cuenta=cuenta, movimientos=filas, saldos={d.isoformat(): f'{v:.2f}' for d, v in sorted(saldos.items())})
+    return dict(banco=nombre, cuenta=cuenta, movimientos=filas, saldos={d.isoformat(): f'{v:.2f}' for d, v in sorted(saldos.items())}, acuerdo=lectura.get('acuerdo'))
 
 
 def main():

@@ -3,6 +3,7 @@ from pathlib import Path
 from django.core.management.base import BaseCommand, CommandError
 
 from datos.adaptadores.bancos_excel import buscar_fotos, importar_foto
+from datos.adaptadores.saldos_banco import recordar
 from datos.cruce import preparar
 from datos.models import Cliente
 
@@ -32,4 +33,5 @@ class Command(BaseCommand):
                 f"{corrida.actualizadas} actualizadas, {corrida.repetidas} repetidas, "
                 f"{corrida.bajas} bajas, {corrida.rechazadas} rechazadas. {corrida.mensaje}".rstrip()
             )
+        recordar(destino, origen)
         preparar(destino)

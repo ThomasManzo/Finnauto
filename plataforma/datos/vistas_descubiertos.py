@@ -8,7 +8,7 @@ from django.shortcuts import redirect, render
 from django.utils import timezone
 
 from . import models as m
-from .bancos import acuerdos
+from .bancos import acuerdos, segun_banco
 from .gestion import Gestion, leer_dia
 from .inicio import dia_corto
 from .tablas import mostrar
@@ -47,10 +47,12 @@ def descubiertos(request, cliente, acceso):
         except ValidationError as e:
             error = e.messages[0]
     filas, todos = [], acuerdos(cliente)
-    por_banco = Counter(a['banco'] for a in todos)
+    por_banco, distintos = Counter(a['banco'] for a in todos), segun_banco(cliente, hoy)
     for a in todos:
         dias = (a['vence'] - hoy).days if a['vence'] else None
         chip = ('Sin vencimiento', '') if dias is None else (f"{'Venció' if dias < 0 else 'Vence'} {falta(dias)}", 'rojo' if dias < 0 else 'ambar' if dias <= CERCA else '')
-        filas.append(dict(a, varios=por_banco[a['banco']] > 1, texto=mostrar(a['importe'], 'n', 'ARS'), chip=chip))
+        d = distintos.get(a['pk'])
+        otro = d and dict(texto=mostrar(d['da'], 'n', 'ARS'), nada=not d['da'], menos=d['da'] < d['anotado'], desde=d['desde'])
+        filas.append(dict(a, otro=otro, varios=por_banco[a['banco']] > 1, texto=mostrar(a['importe'], 'n', 'ARS'), chip=chip))
     anotar(acceso, cliente, m.Vencimiento, len(filas))
     return render(request, 'datos/descubiertos.html', dict(menu(request, cliente, 'inicio'), hecho=request.session.pop('hecho', None), filas=filas, error=error, puede=puede), status=400 if error else 200)
