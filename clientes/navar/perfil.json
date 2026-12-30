@@ -119,7 +119,7 @@
   },
   "_ayuda_modos_de_prueba": "Para probar un bot: en el banco que quieras, poner 'solo_empresa_activa': true o 'solo_estas_empresas': ['Nombre Tal Cual']. Vacio + solo_empresa_activa false = PRODUCCION (todas).",
   "tango_live": {
-    "_ayuda": "Bajada automatica de Tango Live por API (ingestas/tango_live.py). La llamada usa /Api/GetApiLiveQueryData con parametros de query. Cada empresa y consulta exige su consultas_personalizadas: sin ese numero no se baja la vista por defecto porque le faltan columnas. El token NO va aca: queda en el llavero de Windows. Son diez bajadas diarias. Cheques propios, tesoreria A y el detalle de tesoreria A filtran desde hoy menos su dias_atras; las demas fotos, incluida tesoreria AA, mandan fechas vacias para traer todo.",
+    "_ayuda": "Bajada automatica de Tango Live por API (ingestas/tango_live.py). La llamada usa /Api/GetApiLiveQueryData con parametros de query. Cada empresa y consulta exige su consultas_personalizadas: sin ese numero no se baja la vista por defecto porque le faltan columnas. El token NO va aca: queda en el llavero de Windows. Son once bajadas diarias, y aparte las dos de ventas. Cheques propios, tesoreria A, el detalle de tesoreria y las ventas filtran desde hoy menos su dias_atras; las demas fotos, incluida tesoreria AA, mandan fechas vacias para traer todo.",
     "url": "http://servidor:17000",
     "empresas": {
       "A": 13,
@@ -131,7 +131,8 @@
       "cheques_terceros": 11583,
       "cheques_propios": 11584,
       "movimientos_tesoreria": 11591,
-      "detalle_tesoreria": 12480
+      "detalle_tesoreria": 12480,
+      "ventas": 17943
     },
     "consultas_personalizadas": {
       "A": {
@@ -140,21 +141,25 @@
         "cheques_terceros": 18,
         "cheques_propios": 13,
         "movimientos_tesoreria": 19,
-        "detalle_tesoreria": 21
+        "detalle_tesoreria": 21,
+        "ventas": 32
       },
       "AA": {
         "cobranzas": 14,
         "pagos": 15,
         "cheques_terceros": 16,
         "movimientos_tesoreria": 17,
-        "detalle_tesoreria": 22
+        "detalle_tesoreria": 22,
+        "ventas": 33
       }
     },
     "dias_atras": {
       "cheques_propios": 60,
       "movimientos_tesoreria_A": 400,
-      "detalle_tesoreria": 180
+      "detalle_tesoreria": 180,
+      "ventas": 400
     },
+    "_ventas": "17943 = Ventas > Detalle de comprobantes (un renglon por articulo, con vendedor). A: consulta 32 'finauto a ventas detalle'; AA: consulta 33 'finauto aa ventas detalle' (29/12/2026, tarea 189). Ultimos 400 dias las dos, siempre: entra en una o dos llamadas y toma las correcciones de comprobantes viejos. Carpetas 'Ventas A detalle' y 'Ventas AA detalle'. Van aparte de las once: no las cuenta el aviso diario ni las usa la Sheet; las lee la plataforma. NO borrarlas ni editarlas en Live.",
     "_detalle_tesoreria": "12480 = Tesoreria > Consultas > Comprobantes > Detalle (un renglon por cuenta imputada: banco, caja, cartera de cheques...). A (empresa 13): consulta personalizada 21 'Finauto A tesoreria detalle' (05/10/2026), carpeta 'Tesoreria A detalle'; la usan lector/cruce.py (cruce banco <-> Tango) y lector/cajas.py. AA (empresa 56): consulta 22 'Finauto AA tesoreria detalle' (06/10/2026), carpeta 'Tesoreria AA detalle'; la usa lector/cajas.py. Ultimos 180 dias las dos. NO borrarlas ni editarlas en Live.",
     "_origen": "Procesos, empresas y consultas personalizadas comprobados contra Live el 25/09/2026. NAVAR SA = 13 y NAVAR SA Otros = 56. La API funciona con parametros despues de '?'; la ruta dibujada por la pantalla devuelve HTML.",
     "_movimientos_tesoreria": "11591 = movimientos de tesorería (un renglón por comprobante: cobros, pagos y otros, con Desc. relacionado). A (empresa 13, consulta 19): últimos 400 días configurables, carpeta Tesoreria A. AA (empresa 56, consulta 17): historia completa, carpeta Tesoreria AA (tolera tilde). Ambas alimentan lector/ultimos_pagos.py (desde la tarea 48 la caja de AA sale del detalle, consulta 22, con lector/cajas.py); nunca mezclar las carpetas.",

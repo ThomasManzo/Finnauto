@@ -158,6 +158,35 @@ class VentasTangoPrueba(TestCase):
         self.assertEqual(self.filas()[2], {'raro': 53})
         self.assertContains(self.pantalla(), 'no se reconocen')
 
+    def rebotado(self, numero, total, tipo='FAC', articulo='Cheque Rechazado', codigo='0902'):
+        fila = self.comprobante('2026-12-02', numero, total, tipo, articulo=codigo)
+        fila[list(COLUMNAS[LISTA]).index('articulo')] = articulo
+        return fila
+
+    def test_un_cheque_rechazado_con_factura_no_es_una_venta(self):
+        # Solo, junto con el gasto que se le cobra, y el que se dio vuelta con una nota de crédito.
+        self.foto(LISTA, [self.comprobante('2026-12-01', 1, 100), self.rebotado(2, 700), self.rebotado(3, 900, articulo=' CHEQUES  rechazados'),
+            self.rebotado(3, 25, articulo='Gastos por valores rechazados', codigo='0901'), self.rebotado(4, -50, 'NC1'), self.rebotado(5, 30, 'ND5'),
+            self.comprobante('2026-12-03', 6, -10, 'NC7')])
+        filas, _, aparte = self.filas()
+        self.assertEqual((sumar(filas)['plata'], sumar(filas)['ventas'], total_de_la_base(self.a, date(2026, 11, 1), HOY)), (115, 2, 115))
+        self.assertEqual(dict(aparte), {'rechazo': 1550, 'debito': 30})
+        r = self.pantalla()
+        self.assertContains(r, 'cheques rechazados cargados con factura por <span class="plata">$ 1.550,00</span>')
+        self.assertEqual(r.context['total']['exacto'], '$ 115,00')
+
+    def test_un_cheque_rechazado_con_el_signo_al_reves_no_suma_a_los_rechazados(self):
+        self.foto(LISTA, [self.rebotado(1, 700), self.rebotado(2, 700, 'NC1'), self.rebotado(3, -20)])
+        self.assertEqual((self.filas()[0], dict(self.filas()[2])), ([], {'rechazo': 700, 'raro': 680}))
+
+    def test_sin_nombre_de_articulo_no_se_adivina(self):
+        fila = self.rebotado(1, 700, articulo=None)
+        self.foto(LISTA, [fila, self.comprobante('2026-12-01', 2, 100)])
+        self.assertEqual((sumar(self.filas()[0])['plata'], total_de_la_base(self.a, date(2026, 11, 1), HOY)), (800, 800))
+
+    def test_las_columnas_se_llaman_como_en_tango(self):
+        self.assertEqual((COLUMNAS[LISTA]['articulo'], COLUMNAS[LISTA]['provincia']), ('Descripción', 'Nombre provincia (cliente)'))
+
     def test_la_pantalla_por_vendedor(self):
         self.ejemplo()
         r = self.pantalla('?desde=2026-11')

@@ -144,6 +144,17 @@ class RespuestasPrueba(TestCase):
         self.assertIn('Del 01/11/2026 al 21/11/2026', r['frase'])     # El día de hoy no entra.
         self.assertIn('Diciembre de 2026 no terminó: va hasta el 22/12/2026.', r['avisos'])
 
+    def test_un_cheque_rechazado_no_cuenta_como_venta_ni_como_nota_de_credito(self):
+        from datos.adaptadores.tango_excel import COLUMNAS
+        def rebotado(numero, total, tipo):
+            fila = self.comprobante('2026-12-02', numero, total, tipo)
+            fila[list(COLUMNAS[LISTA]).index('articulo')] = 'Cheque Rechazado'
+            return fila
+        self.foto(LISTA, [self.comprobante('2026-12-01', 1, 100), rebotado(2, 700, 'FAC'), rebotado(3, -50, 'NC1'), self.comprobante('2026-12-03', 4, -10, 'NC7')])
+        mes = dict(desde='2026-12', hasta='2026-12')
+        self.assertIn('Aparte hay cheques rechazados facturados por $ 650,00: no se cuentan como venta.', self.preguntar(medida='vendido', **mes)['avisos'])
+        self.assertIn('$ 10,00 en 1 nota de crédito', self.preguntar(medida='notas_credito', **mes)['frase'])
+
     def test_facturado_dice_que_empresa_falta(self):
         self.ejemplo()
         self.foto(COBRAR, [self.fila(COBRAR, 1)], empresa='AA')

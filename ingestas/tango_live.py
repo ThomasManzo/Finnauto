@@ -58,6 +58,9 @@ DESTINO = {
     # banco ↔ Tango (lector/cruce.py) para saber por qué cuenta de banco entró o salió cada peso.
     # Carpeta propia: no se mezcla con "Tesoreria A", que es otra consulta (un renglón por comprobante).
     "detalle_tesoreria": ("Tesoreria A detalle", "%s tesoreria detalle %s.xlsx"),
+    # Ventas: un renglón por artículo de cada comprobante, con su vendedor (tarea 189). Una carpeta
+    # por empresa. La lee solo la plataforma de finauto; la Sheet de NAVAR no la usa.
+    "ventas": ("Ventas A detalle", "%s ventas detalle %s.xlsx"),
 }
 # Consultas que existen solo para la empresa A (AA no tiene cheques propios). El detalle de
 # tesorería baja para las dos desde la tarea 48: de ahí salen los movimientos de las cajas.
@@ -68,6 +71,11 @@ TIMEOUT_PAGINA = 300
 # queda incompleta, el parte debe mostrar que faltó algo en vez de decir 6 de 6.
 # Tiene que coincidir con TANGO_BAJADAS de clientes/navar/herramientas/aviso_diario.gs.
 TOTAL_BAJADAS_DIARIAS = 11
+# Bajadas que van APARTE de esas once: corren después, dejan su propio parte y se reintentan solas.
+# No las cuenta el aviso diario de NAVAR: si fallan, ese mail y la Sheet siguen igual que siempre.
+APARTE = {"ventas"}
+PARTE_DIARIO = "tango_ultima_bajada.txt"
+PARTE_VENTAS = "ventas_ultima_bajada.txt"
 
 # Qué encabezado manual corresponde a cada campo comprobado de la API. El orden
 # es el orden útil del export manual; todo campo no listado se agrega después sin
@@ -161,6 +169,33 @@ COLUMNAS_EXPORT["detalle_tesoreria"] = [
 DETALLE_OBLIGATORIAS = ("Fecha", "Cód. comprobante", "Cód. cuenta",
                         "Debe (cte) (renglón)", "Haber (cte) (renglón)")
 
+COLUMNAS_EXPORT["ventas"] = [
+    ("Fecha de emisión", "FECHA_DE_EMISION", "crudo"),
+    ("Tipo comprobante", "TIPO_COMPROBANTE", "crudo"),
+    ("Nro. comprobante", "NRO_COMPROBANTE", "crudo"),
+    ("Cód. cliente", "COD_CLIENTE", "crudo"),
+    ("Razón social", "RAZON_SOCIAL", "crudo"),
+    ("Cód. vendedor", "COD_VENDEDOR", "crudo"),
+    ("Nombre vendedor", "NOMBRE_VENDEDOR", "crudo"),
+    ("Cód. artículo", "COD_ARTICULO", "crudo"),
+    ("Descripción", "DESCRIPCION", "crudo"),
+    ("Nombre provincia (cliente)", "NOMBRE_PROVINCIA_CLIENTE", "crudo"),
+    ("Cantidad", "CANTIDAD", "crudo"),
+    ("Total", "TOTAL", "crudo"),
+    ("Total bonificado", "TOTAL_BONIFICADO", "crudo"),
+]
+# Los nombres de arriba siguen la regla que Live usó en las otras seis consultas, pero en esta todavía
+# no se vieron. Live a veces acorta o alarga un nombre: se aceptan también estas formas,
+# de a una (si llegan dos parecidas no se adivina cuál es).
+OTROS_NOMBRES = {
+    "COD_VENDEDOR": ("CODIGO_VENDEDOR",),
+    "NOMBRE_VENDEDOR": ("NOMBRE_DEL_VENDEDOR",),
+    "COD_ARTICULO": ("CODIGO_ARTICULO",),
+    "DESCRIPCION": ("DESCRIPCION_ARTICULO", "DESC_ARTICULO"),
+    "NOMBRE_PROVINCIA_CLIENTE": ("NOMBRE_PROVINCIA", "PROVINCIA_CLIENTE"),
+    "TOTAL_BONIFICADO": ("TOTAL_BONIF",),
+}
+
 TRADUCCIONES = {
     "estado_terceros": {"C": "En Cartera", "A": "Aplicado", "R": "Rechazado"},
     "estado_propios": {"E": "Al Cobro"},
@@ -202,7 +237,7 @@ def rango_fechas(cfg, hoy, consulta, empresa="AA"):
     clave = consulta
     if consulta == "movimientos_tesoreria" and empresa == "A":
         clave = "movimientos_tesoreria_A"
-    elif consulta not in ("cheques_propios", "detalle_tesoreria"):
+    elif consulta not in ("cheques_propios", "detalle_tesoreria", "ventas"):
         return "", ""
     try:
         dias = int(cfg.get("dias_atras", {}).get(clave))
@@ -464,8 +499,34 @@ def validar_tesoreria(filas, empresa="AA"):
     return "tesorería %s pares Tipo/Clase: " % empresa + texto
 
 
+def preparar_ventas(filas):
+    """Deja las ventas con los nombres esperados. Si falta una columna, aunque sea en un renglón, no se
+    publica nada y el error dice cuáles faltan y cuáles mandó Live (nombres de columnas, no datos)."""
+    if not filas:
+        raise RuntimeError("las ventas vinieron vacías; no se escribe el archivo")
+    listas = []
+    for fila in filas:
+        nueva = OrderedDict(fila)
+        for nombre, otros in OTROS_NOMBRES.items():
+            hallados = [o for o in otros if o in fila]
+            if nombre in fila or not hallados:
+                continue
+            if len(hallados) > 1:
+                raise RuntimeError("en las ventas hay dos columnas que podrían ser %s (%s); no se escribe el archivo"
+                                   % (nombre, ", ".join(hallados)))
+            nueva[nombre] = nueva.pop(hallados[0])
+        faltan = [origen for _, origen, _ in COLUMNAS_EXPORT["ventas"] if origen not in nueva]
+        if faltan:
+            raise RuntimeError("a las ventas les faltan columnas (%s); no se escribe el archivo. Live mandó: %s"
+                               % (", ".join(faltan), ", ".join(fila)))
+        listas.append(nueva)
+    return listas
+
+
 def preparar_filas(consulta, empresa, filas):
     """Traduce, controla y aplica el único filtro previo: terceros en cartera."""
+    if consulta == "ventas":
+        filas = preparar_ventas(filas)
     linea_codigos = conteo_codigos(consulta, empresa, filas)
     traducidas, columnas = traducir_filas(consulta, filas)
     linea_pares = None
@@ -532,6 +593,8 @@ def carpeta_consulta(raiz, consulta, empresa="AA"):
         # Una carpeta por empresa: "Tesoreria A detalle" (la usa también el cruce) y
         # "Tesoreria AA detalle". Nunca se mezclan, igual que las de comprobantes.
         return os.path.join(raiz, "Tesoreria %s detalle" % empresa)
+    if consulta == "ventas":
+        return os.path.join(raiz, "Ventas %s detalle" % empresa)
     if consulta != "movimientos_tesoreria":
         return os.path.join(raiz, DESTINO[consulta][0])
     if empresa == "A":
@@ -545,7 +608,7 @@ def carpeta_consulta(raiz, consulta, empresa="AA"):
     return sin_tilde
 
 
-def _resumir_error_parte(error, tok):
+def _resumir_error_parte(error, tok, largo=200):
     """Deja sólo un motivo corto; nunca copia el token ni filas descargadas.
 
     La dirección completa de Live ocupaba casi todo el espacio y el motivo que da Tango
@@ -561,22 +624,24 @@ def _resumir_error_parte(error, tok):
         return "(proceso %s)" % proceso.group(1) if proceso else "(Live)"
 
     texto = re.sub(r"en https?://\S+?(?=:\s|$)", _achicar, texto)
-    return texto[:200]
+    return texto[:largo]
 
 
-def _escribir_parte_tango(raiz, ok, total, fallas, tok="", ahora=None):
-    """Publica de una vez el resultado que leerá el aviso de las 09:00."""
+def _escribir_parte_tango(raiz, ok, total, fallas, tok="", ahora=None, parte=PARTE_DIARIO):
+    """Publica de una vez el resultado que leerá el aviso de las 09:00 (o el parte de ventas)."""
     carpeta = os.path.join(raiz, "_para la Sheet")
     os.makedirs(carpeta, exist_ok=True)
-    destino = os.path.join(carpeta, "tango_ultima_bajada.txt")
-    temporal = os.path.join(carpeta, ".tango_ultima_bajada.%d.tmp" % os.getpid())
+    destino = os.path.join(carpeta, parte)
+    temporal = os.path.join(carpeta, ".%s.%d.tmp" % (os.path.splitext(parte)[0], os.getpid()))
     marca = ahora or datetime.datetime.now(datetime.timezone.utc)
     if marca.tzinfo is None:
         marca = marca.replace(tzinfo=datetime.timezone.utc)
     marca = marca.astimezone(datetime.timezone.utc).replace(microsecond=0)
     lineas = [marca.isoformat(), "%d de %d" % (ok, total)]
+    # En el de ventas entra el error entero: si Live nombra distinto una columna, ahí se ve cuál.
+    largo = 200 if parte == PARTE_DIARIO else 900
     for nombre, error in fallas:
-        lineas.append("%s: %s" % (nombre, _resumir_error_parte(error, tok)))
+        lineas.append("%s: %s" % (nombre, _resumir_error_parte(error, tok, largo)))
     try:
         with open(temporal, "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(lineas) + "\n")
@@ -586,9 +651,9 @@ def _escribir_parte_tango(raiz, ok, total, fallas, tok="", ahora=None):
             os.unlink(temporal)
 
 
-def _bajada_completa_hoy(raiz, hoy):
+def _bajada_completa_hoy(raiz, hoy, parte=PARTE_DIARIO, esperadas=TOTAL_BAJADAS_DIARIAS, que="bajó hoy completo"):
     """Sólo evitamos la bajada cuando el parte confirma todas las fotos del día."""
-    ruta = os.path.join(raiz, "_para la Sheet", "tango_ultima_bajada.txt")
+    ruta = os.path.join(raiz, "_para la Sheet", parte)
     try:
         with open(ruta, encoding="utf-8") as f:
             lineas = f.read().splitlines()
@@ -605,9 +670,9 @@ def _bajada_completa_hoy(raiz, hoy):
     except (OSError, UnicodeError, ValueError, IndexError, OverflowError):
         log("AVISO: parte de Tango ilegible; vuelvo a intentar la bajada completa")
         return False
-    if (local.date() == hoy and ok == total == TOTAL_BAJADAS_DIARIAS
+    if (local.date() == hoy and ok == total == esperadas
             and not any(linea.strip() for linea in lineas[2:])):
-        log("ya bajó hoy completo a las %s; no hago nada" % local.strftime("%H:%M"))
+        log("ya %s a las %s; no hago nada" % (que, local.strftime("%H:%M")))
         return True
     return False
 
@@ -617,7 +682,35 @@ def pendientes(cfg):
     return [(empresa, consulta, proceso)
             for empresa, empresa_id in cfg.get("empresas", {}).items() if empresa_id
             for consulta, proceso in cfg.get("consultas", {}).items() if proceso
-            if not (empresa != "A" and consulta in SOLO_A)]
+            if not (empresa != "A" and consulta in SOLO_A) and consulta not in APARTE]
+
+
+def pendientes_aparte(cfg):
+    """Las que van por separado y no cuentan para el aviso diario: las ventas de cada empresa."""
+    return [(empresa, consulta, proceso)
+            for empresa, empresa_id in cfg.get("empresas", {}).items() if empresa_id
+            for consulta, proceso in cfg.get("consultas", {}).items() if proceso and consulta in APARTE]
+
+
+def _bajar_grupo(cfg, tok, raiz, hoy, trabajos):
+    """Baja una tanda; lo que falla no frena al resto. Devuelve (cuántas bien, [(archivo, error)])."""
+    ok, fallas = 0, []
+    for empresa, consulta, proceso in trabajos:
+        nombre = DESTINO[consulta][1] % (empresa, hoy.isoformat())
+        ruta = os.path.join(carpeta_consulta(raiz, consulta, empresa), nombre)
+        try:
+            desde, hasta = rango_fechas(cfg, hoy, consulta, empresa)
+            recibidas, escritas = bajar_y_escribir(
+                cfg, tok, empresa, consulta, proceso, ruta, desde, hasta)
+            detalle = "%d filas" % escritas
+            if escritas != recibidas:
+                detalle += " (%d recibidas antes del filtro)" % recibidas
+            log("%s: %s → %s" % (nombre, detalle, os.path.relpath(ruta, raiz)))
+            ok += 1
+        except Exception as ex:
+            log("%s: FALLÓ: %s" % (nombre, ex))
+            fallas.append((nombre, ex))
+    return ok, fallas
 
 
 def _mostrar_prueba(cfg, tok, consulta, empresa, proceso, desde, hasta):
@@ -673,13 +766,14 @@ def main(argv=None):
         raise SystemExit("no encuentro la carpeta de Drive montada; pasá --destino o fijá FINAUTO_DRIVE")
 
     trabajos = pendientes(cfg)
+    aparte = pendientes_aparte(cfg)
     faltan = [c for c, p in cfg.get("consultas", {}).items() if not p]
     faltan += [e for e, eid in cfg.get("empresas", {}).items() if not eid]
     if faltan:
         log("sin número todavía (se saltean): %s" % ", ".join(faltan))
 
     if a.simular:
-        for empresa, consulta, proceso in trabajos:
+        for empresa, consulta, proceso in trabajos + aparte:
             carpeta = carpeta_consulta(raiz, consulta, empresa)
             nombre = DESTINO[consulta][1] % (empresa, a.hoy)
             try:
@@ -691,37 +785,30 @@ def main(argv=None):
                 return 1
         return 0
 
-    if a.si_falta and _bajada_completa_hoy(raiz, hoy):
-        return 0
-
-    tok = token(a.cliente)
-    ok = 0
-    fallas = []
-    for empresa, consulta, proceso in trabajos:
-        carpeta = carpeta_consulta(raiz, consulta, empresa)
-        nombre = DESTINO[consulta][1] % (empresa, a.hoy)
-        ruta = os.path.join(carpeta, nombre)
+    tok = None
+    bien = True
+    # Primero las once de siempre, con su parte ya escrito. Las ventas esperan a que esas estén
+    # completas: ni una consulta lenta ni un archivo trabado de ventas pueden demorar lo del aviso.
+    for grupo, total, parte, que in (
+            (trabajos, TOTAL_BAJADAS_DIARIAS, PARTE_DIARIO, "bajó hoy completo"),
+            (aparte, 2, PARTE_VENTAS, "bajaron hoy las ventas")):
+        if not grupo or (a.si_falta and _bajada_completa_hoy(raiz, hoy, parte, total, que)):
+            continue
+        if parte == PARTE_VENTAS and not bien:
+            log("las ventas esperan a que estén completas las once de siempre")
+            break
+        tok = tok or token(a.cliente)
+        ok, fallas = _bajar_grupo(cfg, tok, raiz, hoy, grupo)
+        bien = ok == len(grupo)
+        log("listo: %d de %d" % (ok, len(grupo)))
         try:
-            desde, hasta = rango_fechas(cfg, hoy, consulta, empresa)
-            recibidas, escritas = bajar_y_escribir(
-                cfg, tok, empresa, consulta, proceso, ruta, desde, hasta)
-            detalle = "%d filas" % escritas
-            if escritas != recibidas:
-                detalle += " (%d recibidas antes del filtro)" % recibidas
-            log("%s: %s → %s" % (nombre, detalle, os.path.relpath(ruta, raiz)))
-            ok += 1
+            _escribir_parte_tango(raiz, ok, total, fallas, tok, parte=parte)
+            log("parte: _para la Sheet/%s" % parte)
         except Exception as ex:
-            log("%s: FALLÓ: %s" % (nombre, ex))
-            fallas.append((nombre, ex))
-    log("listo: %d de %d" % (ok, len(trabajos)))
-    try:
-        _escribir_parte_tango(raiz, ok, TOTAL_BAJADAS_DIARIAS, fallas, tok)
-        log("parte para el aviso diario: _para la Sheet/tango_ultima_bajada.txt")
-    except Exception as ex:
-        # Drive puede demorarse o no estar montado: se avisa, pero no se convierte
-        # una bajada que terminó bien en una corrida fallida.
-        log("AVISO: no pude escribir el parte de Tango para el mail diario: %s" % ex)
-    return 0 if ok == len(trabajos) else 1
+            # Drive puede demorarse o no estar montado: se avisa, pero no se convierte
+            # una bajada que terminó bien en una corrida fallida.
+            log("AVISO: no pude escribir el parte de Tango (%s): %s" % (parte, ex))
+    return 0 if bien else 1
 
 
 if __name__ == "__main__":

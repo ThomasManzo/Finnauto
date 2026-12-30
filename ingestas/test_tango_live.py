@@ -48,6 +48,146 @@ def cuerpo(filas, total=None, sigue=False, pagina=0, succeeded=True, exception=N
     })
 
 
+def venta(**cambios):
+    fila = {"FECHA_DE_EMISION": "2026-09-01T00:00:00", "TIPO_COMPROBANTE": "FAC", "NRO_COMPROBANTE": "A0001",
+            "COD_CLIENTE": "C1", "RAZON_SOCIAL": "Cliente inventado", "COD_VENDEDOR": "7",
+            "NOMBRE_VENDEDOR": "Vendedor inventado", "COD_ARTICULO": "P1", "DESCRIPCION": "Producto inventado",
+            "NOMBRE_PROVINCIA_CLIENTE": "Chaco", "CANTIDAD": 2, "TOTAL": 1000, "TOTAL_BONIFICADO": 100}
+    fila.update(cambios)
+    return fila
+
+
+class VentasTest(unittest.TestCase):
+    """Tarea 189: las ventas bajan aparte de las once y nunca les cambian el resultado."""
+
+    HOY = "2026-09-28"
+
+    def setUp(self):
+        self.cfg = live.perfil("navar")
+        self.pedidas = []
+
+    def correr(self, raiz, args=(), ventas=None, resto=None, hora=None):
+        """Corre la bajada entera con una Live inventada. Devuelve (código, partes, log)."""
+        def bajar(cfg, tok, empresa, consulta, *_):
+            self.pedidas.append((empresa, consulta))
+            respuesta = ventas if consulta == "ventas" else resto
+            if isinstance(respuesta, Exception):
+                raise respuesta
+            return list(respuesta or [])
+        real = live._escribir_parte_tango
+
+        def escribir(*a, **k):
+            k["ahora"] = datetime.datetime(2026, 9, 28, 10, 31).astimezone()
+            return real(*a, **k)
+        with mock.patch.object(live, "token", return_value="ficticio"), \
+                mock.patch.object(live, "bajar", side_effect=bajar), \
+                mock.patch.object(live, "_escribir_parte_tango", side_effect=escribir), \
+                redirect_stdout(io.StringIO()) as salida:
+            rc = live.main(["--destino", raiz, "--hoy", self.HOY] + list(args))
+        partes = {}
+        for parte in (live.PARTE_DIARIO, live.PARTE_VENTAS):
+            ruta = os.path.join(raiz, "_para la Sheet", parte)
+            if os.path.exists(ruta):
+                with open(ruta, encoding="utf-8") as f:
+                    partes[parte] = f.read().splitlines()[1:]
+        return rc, partes, salida.getvalue()
+
+    def test_baja_las_dos_despues_de_las_once_y_con_los_nombres_del_export(self):
+        with tempfile.TemporaryDirectory() as raiz:
+            rc, partes, _ = self.correr(raiz, ventas=[venta(), venta(ID_GVA12=5)])
+            self.assertEqual(0, rc)
+            self.assertEqual({live.PARTE_DIARIO: ["11 de 11"], live.PARTE_VENTAS: ["2 de 2"]}, partes)
+            self.assertEqual([("A", "ventas"), ("AA", "ventas")], self.pedidas[-2:])
+            self.assertEqual(13, len(self.pedidas))
+            import openpyxl
+            for empresa in ("A", "AA"):
+                ruta = os.path.join(raiz, "Ventas %s detalle" % empresa, "%s ventas detalle %s.xlsx" % (empresa, self.HOY))
+                libro = openpyxl.load_workbook(ruta)
+                filas = list(libro.active.iter_rows(values_only=True))
+                libro.close()
+                self.assertEqual([c for c, _, _ in live.COLUMNAS_EXPORT["ventas"]] + ["ID_GVA12"], list(filas[0]))
+                self.assertEqual(datetime.datetime(2026, 9, 1), filas[1][0])
+                self.assertEqual(3, len(filas))
+
+    def test_si_fallan_las_ventas_el_parte_del_aviso_no_cambia(self):
+        with tempfile.TemporaryDirectory() as raiz:
+            rc, partes, _ = self.correr(raiz, ventas=RuntimeError("se cortó ficticio"))
+            self.assertEqual(1, rc)
+            self.assertEqual(["11 de 11"], partes[live.PARTE_DIARIO])
+            self.assertEqual("0 de 2", partes[live.PARTE_VENTAS][0])
+            self.assertNotIn("ficticio", " ".join(partes[live.PARTE_VENTAS]))
+
+    def test_cada_tanda_se_reintenta_sola(self):
+        with tempfile.TemporaryDirectory() as raiz:
+            self.correr(raiz, ventas=RuntimeError("se cortó"))
+            self.pedidas.clear()
+            _, partes, _ = self.correr(raiz, ["--si-falta"], ventas=[venta()])
+            self.assertEqual([("A", "ventas"), ("AA", "ventas")], self.pedidas)
+            self.assertEqual({live.PARTE_DIARIO: ["11 de 11"], live.PARTE_VENTAS: ["2 de 2"]}, partes)
+            self.pedidas.clear()
+            self.assertEqual(0, self.correr(raiz, ["--si-falta"])[0])
+            self.assertEqual([], self.pedidas)
+
+    def test_las_ventas_esperan_a_las_once(self):
+        with tempfile.TemporaryDirectory() as raiz:
+            rc, partes, _ = self.correr(raiz, ventas=[venta()], resto=RuntimeError("se cortó"))
+            self.assertEqual((1, 11), (rc, len(self.pedidas)))
+            self.assertEqual([live.PARTE_DIARIO], list(partes))
+            self.pedidas.clear()
+            with mock.patch.object(live, "_bajada_completa_hoy", wraps=live._bajada_completa_hoy) as mirar:
+                rc, partes, _ = self.correr(raiz, ["--si-falta"], ventas=[venta()])
+            self.assertEqual((0, 13), (rc, len(self.pedidas)))
+            self.assertEqual([live.PARTE_DIARIO, live.PARTE_VENTAS], [x.args[2] for x in mirar.call_args_list])
+
+    def test_si_en_el_perfil_falta_una_empresa_no_se_da_por_completa(self):
+        with tempfile.TemporaryDirectory() as raiz:
+            with mock.patch.object(live, "pendientes_aparte", return_value=[("A", "ventas", 1)]):
+                _, partes, _ = self.correr(raiz, ventas=[venta()])
+                self.assertEqual(["1 de 2"], partes[live.PARTE_VENTAS])
+                self.pedidas.clear()
+                self.correr(raiz, ["--si-falta"], ventas=[venta()])
+                self.assertEqual([("A", "ventas")], self.pedidas)
+
+    def test_acepta_otros_nombres_y_dice_cuales_faltan(self):
+        fila = venta()
+        fila["NOMBRE_PROVINCIA"] = fila.pop("NOMBRE_PROVINCIA_CLIENTE")
+        fila["DESCRIPCION_ARTICULO"] = fila.pop("DESCRIPCION")
+        filas, columnas, _, _ = live.preparar_filas("ventas", "A", [fila])
+        self.assertEqual([c for c, _, _ in live.COLUMNAS_EXPORT["ventas"]], columnas)
+        self.assertEqual(("Chaco", "Producto inventado"), (filas[0]["Nombre provincia (cliente)"], filas[0]["Descripción"]))
+        del fila["TOTAL"]
+        fila["IMPORTE_RARO"] = 1
+        with self.assertRaisesRegex(RuntimeError, r"faltan columnas \(TOTAL\).*IMPORTE_RARO"):
+            live.preparar_filas("ventas", "A", [fila])
+        with self.assertRaisesRegex(RuntimeError, r"faltan columnas \(TOTAL\)"):       # falta en un solo renglón
+            live.preparar_filas("ventas", "A", [venta(), fila])
+        mezcla = venta(DESCRIPCION_ARTICULO="Cheque inventado")
+        del mezcla["DESCRIPCION"]
+        self.assertEqual(["Producto inventado", "Cheque inventado"],
+                         [f["Descripción"] for f in live.preparar_filas("ventas", "A", [venta(), mezcla])[0]])
+        with self.assertRaisesRegex(RuntimeError, "dos columnas"):
+            live.preparar_filas("ventas", "A", [dict(mezcla, DESC_ARTICULO="Otra")])
+        with self.assertRaisesRegex(RuntimeError, "vacías"):
+            live.preparar_filas("ventas", "A", [])
+
+    def test_el_error_de_columnas_entra_entero_en_su_parte_y_sin_datos(self):
+        fila = venta(RAZON_SOCIAL="NOMBRE QUE NO DEBE SALIR")
+        del fila["TOTAL_BONIFICADO"]
+        with tempfile.TemporaryDirectory() as raiz:
+            _, partes, _ = self.correr(raiz, ventas=[fila])
+        renglon = partes[live.PARTE_VENTAS][1]
+        self.assertIn("faltan columnas (TOTAL_BONIFICADO)", renglon)
+        self.assertTrue(renglon.endswith("CANTIDAD, TOTAL"), renglon)
+        self.assertNotIn("NO DEBE SALIR", renglon)
+
+    def test_la_plataforma_reconoce_los_nombres(self):
+        ruta = os.path.join(live.BASE_REPO, "plataforma", "datos", "adaptadores", "tango_excel.py")
+        with open(ruta, encoding="utf-8") as f:
+            bloque = f.read().split("    'Tango_ventas': {")[1].split("},")[0]
+        self.assertEqual({c for c, _, _ in live.COLUMNAS_EXPORT["ventas"]},
+                         {par.split("': '")[1].rstrip("'") for par in __import__("re").findall(r"'\w+': '[^']+'", bloque)})
+
+
 class TangoLiveTest(unittest.TestCase):
     def setUp(self):
         self.cfg = {
@@ -340,7 +480,7 @@ class TangoLiveTest(unittest.TestCase):
             self.assertEqual(["Cobranza AA", "Proveedores AA"], [m["Categoria"] for m in movimientos])
             self.assertEqual([1000, -600], [m["Importe"] for m in movimientos])
 
-    def test_simular_lista_once_sin_leer_token(self):
+    def test_simular_lista_once_y_ventas_sin_leer_token(self):
         with tempfile.TemporaryDirectory() as carpeta, \
                 mock.patch.object(live, "token", side_effect=AssertionError("no debe leer token")), \
                 redirect_stdout(io.StringIO()) as salida:
@@ -348,11 +488,17 @@ class TangoLiveTest(unittest.TestCase):
                             "--hoy", "2026-09-25"])
         texto = salida.getvalue()
         self.assertEqual(0, rc)
-        self.assertEqual(11, texto.count("bajaría"))
-        self.assertEqual(11, texto.count("/Api/GetApiLiveQueryData?"))
+        self.assertEqual(13, texto.count("bajaría"))
+        self.assertEqual(13, texto.count("/Api/GetApiLiveQueryData?"))
         self.assertEqual(7, texto.count("fromDate=&toDate="))
         self.assertIn("fromDate=27%2F07%2F2026&toDate=", texto)
-        self.assertEqual(11, texto.count("customQuery="))
+        self.assertEqual(13, texto.count("customQuery="))
+        for empresa, consulta in (("A", 32), ("AA", 33)):
+            linea = next(l for l in texto.splitlines() if "Ventas %s detalle/" % empresa in l)
+            self.assertIn("%s ventas detalle 2026-09-25.xlsx" % empresa, linea)
+            self.assertIn("process=17943", linea)
+            self.assertIn("customQuery=%d" % consulta, linea)
+            self.assertIn("fromDate=21%2F08%2F2025&toDate=&", linea)       # 400 días antes del 25/09
         linea_det = next(l for l in texto.splitlines() if "Tesoreria A detalle/" in l)
         self.assertIn("process=12480", linea_det)
         self.assertIn("customQuery=21", linea_det)
@@ -518,7 +664,7 @@ class TangoLiveTest(unittest.TestCase):
         self.assertIn("A pagos 2026-09-28.xlsx:", texto)
         self.assertIn("AA cobranzas 2026-09-28.xlsx: timeout", texto)
         self.assertNotIn(secreto, texto)
-        self.assertLessEqual(len(texto.splitlines()[2].split(": ", 1)[1]), 150)
+        self.assertLessEqual(len(texto.splitlines()[2].split(": ", 1)[1]), 200)
 
     def test_si_falta_completo_no_toca_nada(self):
         with tempfile.TemporaryDirectory() as raiz:
