@@ -553,7 +553,7 @@ Se guarda todo como vino; qué suma y qué hay que revisar se decide al mostrar 
 También trae el detalle de Tesorería (`A tesoreria detalle 2026-01-31.xlsx`): lo que Tango registró en cada cuenta, por comprobante. Es la única lista de Tango que no es una foto completa: trae los últimos meses, y lo anterior queda guardado.
 
 Y las ventas (`A ventas detalle 2026-01-31.xlsx`): un renglón por comprobante y artículo, con el vendedor de ese comprobante. Son la pantalla «Ventas»: facturado sin IVA, menos
-bonificaciones y notas de crédito; las notas de débito van aparte. El código y nombre del artículo y la provincia pueden faltar: ahí no se ofrecen esos cruces. También trae un tramo.
+bonificaciones y notas de crédito; las notas de débito y los cheques rechazados cargados con factura van aparte. El código y nombre del artículo y la provincia pueden faltar: ahí no se ofrecen esos cruces. También trae un tramo.
 Con eso y los bancos, «Bancos y Tango» (`cruce.py`) compara mes a mes qué está igual, qué falta en Tango y qué no aparece en el banco. Las reglas para emparejar son las de `lector/cruce.py`, el mismo archivo que usa el cruce de los miércoles: si se cambia ahí,
 cambia en los dos lados. Qué cuenta de Tango es cada cuenta del banco sale del bloque `cruce` de `clientes/<cliente>/perfil.json`; sin ese bloque, la pantalla no aparece. Lo de los últimos 7 días va aparte. El resultado de un mes tarda hasta 2 segundos
 la primera vez y queda en memoria hasta que entre otra lista. Si se cambia el perfil, hay que reiniciar el servidor.

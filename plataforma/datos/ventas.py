@@ -11,9 +11,9 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 import re
 
-from django.db.models import DecimalField, Max, Min, Prefetch, Q, Sum
+from django.db.models import DecimalField, Max, Min, Prefetch, Q, Sum, TextField, Value
 from django.db.models.fields.json import KeyTextTransform
-from django.db.models.functions import Cast, Upper
+from django.db.models.functions import Cast, Coalesce, Upper
 from django.http import QueryDict
 from django.utils import timezone
 
@@ -34,6 +34,8 @@ SIGUE = {'vendedor': ('cliente',), 'cliente': ('producto', 'mes'), 'producto': (
          'canal': ('producto',), 'empresa': ('vendedor',), 'mes': ('vendedor', 'producto')}
 LISTA = 'Tango_ventas'
 DIAS_FOTO = 2
+# Un cheque que rebotó se le vuelve a cargar al cliente, a veces con una factura. No es una venta. El gasto que se le cobra por eso sí se factura.
+RECHAZO = r'^ *cheques? +rechazados?'
 MEDIDAS = {'plata': 'Pesos', 'unidades': 'Unidades'}
 COLUMNAS = 6            # Más columnas no se leen: el resto va en «Los demás». Los meses se muestran todos, hasta 12.
 MESES_MAXIMO = 12
@@ -112,13 +114,23 @@ def fichas(cliente):
     return claves, nombres, codigos
 
 
+def es_rechazo(datos):
+    return bool(re.search(RECHAZO, datos.get('articulo') or '', re.I))
+
+
 def renglones_tango(cliente, desde, hasta, de=None):
-    """[renglones, {clave: nombre}, aparte]. En «aparte» va lo que no es una venta: notas de débito y lo que no se reconoce, con su importe."""
+    """[renglones, {clave: nombre}, aparte]. En «aparte» va lo que no es una venta: notas de débito, cheques rechazados y lo que no se reconoce, con su importe."""
     (claves, nombres, _), filas, aparte, comprobantes = de or fichas(cliente), [], defaultdict(lambda: CERO), defaultdict(list)
     for d in m.Carga.objects.filter(cliente=cliente, solapa=LISTA, fecha__gte=desde, fecha__lte=hasta).order_by('fecha', 'pk').values_list('datos', flat=True):
         comprobantes[d['empresa'], d['tipo'].upper(), d['comprobante']].append((d, Decimal(d['total']) - Decimal(d['bonificado'])))
     for quien, partes in comprobantes.items():
-        tipo, total = quien[1], sum(plata for _, plata in partes)
+        tipo = quien[1]
+        if not tipo.startswith('ND') and (rebotados := [p for p in partes if es_rechazo(p[0])]):
+            aparte['rechazo'] += sum(plata for _, plata in rebotados)
+            partes = [p for p in partes if not es_rechazo(p[0])]
+            if not partes:
+                continue
+        total = sum(plata for _, plata in partes)
         # El signo se mira en el comprobante entero: una factura puede traer un renglón en negativo, que es un descuento.
         # Una nota de crédito en positivo, o una factura en negativo, está mal cargada: se muestra aparte y no se adivina.
         if not (tipo.startswith('FAC') and total >= 0 or tipo.startswith('NC') and total <= 0):
@@ -136,7 +148,8 @@ def renglones_tango(cliente, desde, hasta, de=None):
 def total_de_la_base(cliente, desde, hasta):
     """La misma cuenta, hecha por la base y sin pasar por los renglones: suma cada comprobante y deja los que tienen el signo que corresponde."""
     numero = lambda campo: Cast(KeyTextTransform(campo, 'datos'), DecimalField(max_digits=24, decimal_places=6))
-    q = m.Carga.objects.filter(cliente=cliente, solapa=LISTA, fecha__gte=desde, fecha__lte=hasta).order_by().annotate(tipo=Upper(KeyTextTransform('tipo', 'datos')))
+    q = m.Carga.objects.filter(cliente=cliente, solapa=LISTA, fecha__gte=desde, fecha__lte=hasta).order_by().annotate(
+        tipo=Upper(KeyTextTransform('tipo', 'datos')), articulo=Coalesce(KeyTextTransform('articulo', 'datos'), Value(''), output_field=TextField())).exclude(articulo__iregex=RECHAZO)
     q = q.values('datos__empresa', 'tipo', 'datos__comprobante').annotate(neto=Sum(numero('total') - numero('bonificado')))
     return q.filter(Q(tipo__startswith='FAC', neto__gte=0) | Q(tipo__startswith='NC', neto__lte=0)).aggregate(t=Sum('neto'))['t'] or CERO
 
@@ -348,6 +361,7 @@ def pantalla_ventas(cliente, datos):
         sin_unidades=plata_de(lambda f: f['unidades'] is None) if tango and hay_unidades else '', hasta_empresa=hasta_empresa,
         origenes=[('Venta online', enlace_a(''), not tango), ('Facturado en Tango', enlace_a('tango'), tango)] if ambas else [],
         tango=tango, faltan=faltan, debitos=texto(aparte['debito'], 'plata') if aparte.get('debito') else '', raros=texto(aparte['raro'], 'plata') if aparte.get('raro') else '',
+        rechazos=texto(aparte['rechazo'], 'plata') if aparte.get('rechazo') else '',
         viejas=[(e, f) for e, f in sorted(fotos.items()) if (hoy - f).days > DIAS_FOTO],
         sin_vendedor=plata_de(lambda f: f['vendedor'] == VACIO) if 'vendedor' in cruces else '',
         atrasadas=[] if tango else [(c, d) for c, d in ventas_atrasadas(cliente, hoy, 1, desde) if d < hasta], otras=otras, varios=por == 'producto' and not cruce)

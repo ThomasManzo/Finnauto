@@ -48,7 +48,7 @@ COLUMNAS = {
         'cliente': 'Razón social (encab.)', 'proveedor': 'Proveedor (encab.)', 'cuit_cliente': 'CUIT cliente (encab.)', 'cuit_proveedor': 'CUIT proveedor (encab.)',
         'leyenda': 'Leyenda', 'renglon': 'Renglón', 'numero_interno': 'ID_SBA04'},
     'Tango_ventas': {'fecha': 'Fecha de emisión', 'tipo': 'Tipo comprobante', 'comprobante': 'Nro. comprobante', 'codigo_cliente': 'Cód. cliente', 'cliente': 'Razón social',
-        'codigo_vendedor': 'Cód. vendedor', 'vendedor': 'Nombre vendedor', 'codigo_articulo': 'Cód. artículo', 'articulo': 'Descripción artículo', 'provincia': 'Provincia',
+        'codigo_vendedor': 'Cód. vendedor', 'vendedor': 'Nombre vendedor', 'codigo_articulo': 'Cód. artículo', 'articulo': 'Descripción', 'provincia': 'Nombre provincia (cliente)',
         'cantidad': 'Cantidad', 'total': 'Total', 'bonificado': 'Total bonificado'},
 }
 

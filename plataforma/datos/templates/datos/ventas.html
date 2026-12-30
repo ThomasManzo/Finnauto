@@ -36,11 +36,12 @@
 </table></div>{% endif %}
 </section>
 {% endif %}
-{% if sin_provincia or sin_detalle or atrasadas or primera or otras or faltan or debitos or raros or viejas or sin_vendedor or sin_unidades %}<section><h2>A revisar</h2><ul class="lista">
+{% if sin_provincia or sin_detalle or atrasadas or primera or otras or faltan or debitos or rechazos or raros or viejas or sin_vendedor or sin_unidades %}<section><h2>A revisar</h2><ul class="lista">
   {% for canal, dia in atrasadas %}<li>Las ventas de {{ canal }} llegan hasta el {{ dia|date:'d/m/Y' }}: puede faltar lo vendido después.</li>{% endfor %}
   {% if faltan %}<li>Faltan las ventas de {{ faltan|join:' y ' }}: esto no es todo lo facturado.</li>{% endif %}
   {% for e, dia in viejas %}<li>Las ventas de {{ e }} llegan hasta el {{ dia|date:'d/m/Y' }}.</li>{% endfor %}
   {% if debitos %}<li>Hay notas de débito por <span class="plata">{{ debitos }}</span> en el período, de todos los clientes. No están sumadas: suelen ser cheques rechazados o recargos, no ventas.</li>{% endif %}
+  {% if rechazos %}<li>Hay cheques rechazados cargados con factura por <span class="plata">{{ rechazos }}</span> en el período, de todos los clientes. No están sumados.</li>{% endif %}
   {% if raros %}<li>Hay comprobantes por <span class="plata">{{ raros }}</span> que no se reconocen como factura ni nota de crédito. No están sumados: hay que mirarlos.</li>{% endif %}
   {% if sin_unidades %}<li><span class="plata">{{ sin_unidades }}</span> no dicen qué cantidad fue: no entran en Unidades ni en el precio promedio.</li>{% endif %}
   {% if sin_vendedor %}<li><span class="plata">{{ sin_vendedor }}</span> no tienen vendedor en Tango.</li>{% endif %}

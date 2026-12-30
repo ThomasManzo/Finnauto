@@ -290,6 +290,8 @@ def de_ventas(cliente, pedido, hoy):
         avisos.append(f"{plata(sum((f['plata'] for f in sin), CERO))} no dicen cuántas unidades fueron: no entran en esta cuenta.")
     if tango and leido['aparte'].get('debito') and not elegidos:
         avisos.append(f"Aparte hay notas de débito por {plata(leido['aparte']['debito'])}: no se cuentan como venta.")
+    if tango and leido['aparte'].get('rechazo') and not elegidos:
+        avisos.append(f"Aparte hay cheques rechazados facturados por {plata(leido['aparte']['rechazo'])}: no se cuentan como venta.")
     if tango and leido['aparte'].get('raro'):
         avisos.append(f"Hay comprobantes por {plata(leido['aparte']['raro'])} con un tipo o un signo que no se reconoce: no están sumados.")
 
@@ -462,7 +464,7 @@ def notas(cliente, pedido, hoy):
     suma = -sum((f['plata'] for f in leido['filas'] if f['venta'] is None), CERO)
     comprobantes = defaultdict(lambda: CERO)
     for d in m.Carga.objects.filter(cliente=cliente, solapa=v.LISTA, fecha__gte=periodo.desde, fecha__lte=periodo.hasta).values_list('datos', flat=True):
-        if d['tipo'].upper().startswith('NC'):
+        if d['tipo'].upper().startswith('NC') and not v.es_rechazo(d):
             comprobantes[d['empresa'], d['tipo'].upper(), d['comprobante']] += Decimal(d['total']) - Decimal(d['bonificado'])
     # Una nota de crédito en positivo está mal cargada: «Ventas» no la resta, así que acá tampoco se cuenta.
     buenas, malas = [x for x in comprobantes.values() if x <= 0], [x for x in comprobantes.values() if x > 0]
