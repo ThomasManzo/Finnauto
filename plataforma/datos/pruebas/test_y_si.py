@@ -124,6 +124,29 @@ class YSiPrueba(Base):
         self.assertEqual(entra('clientes', cuando='7'), [(self.en(9), 100), (self.en(17), 100)])
         self.assertEqual(entra(cuando='no'), [(self.en(2), 100)])
 
+    def test_no_mueve_lo_que_pagan_los_socios(self):
+        self.dolar(1)
+        self.contenedor(5, '100')
+        self.contenedor(6, '300', id='y', pagado_por='socios')
+        quien = self.caja().context['a_pagar'][0]['filas'][0]['clave']
+        self.assertEqual(self.queda(self.probar(que='pago', quien=quien, cuando='no', si='socios')), '$ 700,00')
+
+    def test_no_sigue_sobre_una_prueba_que_ya_no_esta(self):
+        for datos in (dict(que='nuevo', signo='entra', importe='100', dia=str(HOY)), dict(sacar='0')):
+            r = self.probar(p='no-existe', **datos)
+            self.assertContains(r, 'Esa prueba ya no está')
+            self.assertEqual(self.queda(r), '$ 1.000,00')
+
+    def test_los_que_ya_no_corresponden_no_ocupan_lugar(self):
+        for n in range(10):
+            self.deuda(self.en(5), importe='10', acreedor=f'Proveedor {n}')
+        p = ''
+        for f in [f for g in self.caja().context['a_pagar'] for f in g['filas']]:
+            p = self.probar(que='pago', quien=f['clave'], cuando='no', p=p).context['prueba']
+        m.Carga.objects.filter(cliente=self.a, solapa='Deudas').delete()
+        r = self.probar(que='nuevo', signo='sale', importe='1', dia=str(HOY), p=p)
+        self.assertEqual((self.queda(r), len(r.context['cambios'])), ('$ 999,00', 1))
+
     def test_hasta_diez_cambios(self):
         p = ''
         for _ in range(11):

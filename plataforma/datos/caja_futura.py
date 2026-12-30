@@ -193,8 +193,9 @@ def proyectar(inicial, eventos, tasa, hoy, casos=(), cambios=()):
     afuera = defaultdict(list)
     for e in eventos:
         fecha, valor = e['fecha'], e['importe']
-        # Lo vencido que está aparte tiene sus propias pruebas: acá se mueve solo lo que ya cuenta.
-        cambio = de_quien.get(clave(e)) if de_quien and fecha and not e.get('impago') else None
+        # Se mueve solo lo que ya cuenta: lo que está aparte (vencido, de los socios) tiene sus propias pruebas, aunque sea del mismo proveedor.
+        aparte = e.get('impago') or e.get('vencido') or e.get('socios')
+        cambio = de_quien.get(clave(e)) if de_quien and fecha and not aparte else None
         if e['moneda'] != MONEDA:
             valor = (valor * tasa).quantize(CENTAVO, ROUND_HALF_UP) if e['moneda'] == 'USD' and tasa else None
         if fecha and e['tipo'] == 'mp' and 'mp' in casos:

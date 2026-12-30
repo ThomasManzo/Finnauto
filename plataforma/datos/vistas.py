@@ -203,19 +203,25 @@ def prueba_armada(request, cliente, p):
 
 def probar_caja(request, cliente, acceso):
     """Suma o saca un cambio y vuelve a Cash flow. No toca ningún dato."""
-    cambios = list(prueba_armada(request, cliente, request.POST.get('p', '')) or ())
+    p, fijas = request.POST.get('p', ''), [('si', c) for c in request.POST.getlist('si')]
+    cambios = prueba_armada(request, cliente, p)
+    if p and cambios is None:
+        # Seguir sin los cambios de antes daría otro número sin que se note: la pantalla avisa que hay que armarla de nuevo.
+        return redirect(reverse('caja', args=[cliente.codigo]) + '?' + urlencode([*fijas, ('p', p)]))
+    cambios = cambios or []
     sacar = request.POST.get('sacar', '')
     if sacar:
         cambios = [c for n, c in enumerate(cambios) if str(n) != sacar]
     else:
-        esta = pantalla_caja(cliente)
+        esta = pantalla_caja(cliente, armados=cambios)
         if 'error' in esta:
             return redirect('caja', codigo=cliente.codigo)
         try:
-            cambios = sumar(cambios, leer(request.POST, esta['cobros'], esta['a_pagar'], esta['hoy'], esta['hasta']))
+            # Los que ya no corresponden no se ven: tampoco cuentan para el máximo.
+            cambios = sumar([c['cambio'] for c in esta['cambios']], leer(request.POST, esta['cobros'], esta['a_pagar'], esta['hoy'], esta['hasta']))
         except ValidationError as error:
             return ver_caja(request, cliente, acceso, request.POST, error_prueba=error.messages[0], puesto=request.POST)
-    filtros = [('si', c) for c in request.POST.getlist('si')]
+    filtros = fijas
     if cambios:
         p = secrets.token_hex(4)
         guardadas = list(request.session.get('pruebas_caja', {}).items())[1 - BUSQUEDAS:]
