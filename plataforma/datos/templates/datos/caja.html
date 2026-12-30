@@ -1,6 +1,6 @@
 {% extends 'datos/base.html' %}
 {% block titulo %}Cash flow{% endblock %}
-{% block cabecera %}<h1>Cash flow</h1>{% if not error %}<span class="al">{{ hoy|date:'j M'|lower }} al {{ hasta_corto }}</span>{% endif %}{% endblock %}
+{% block cabecera %}<h1>Cash flow</h1>{% if not error %}<span class="al">{{ hoy|date:'j M'|lower }} al {{ hasta_corto }}</span>{% if hay_casos %}<span class="chip">Prueba</span><a class="lk" href="{% url 'caja' cliente.codigo %}">Volver a como está</a>{% endif %}{% endif %}{% endblock %}
 {% block contenido %}
 {% if error %}<p role="alert">{{ error }}</p>{% if con_tango %}<p><a class="lk" href="{% url 'cuentas' cliente.codigo %}">Ver lo que falta cobrar y pagar en Tango</a></p>{% endif %}{% else %}
 {% if ojo %}<details class="alerta"><summary>{{ ojo|length }} dato{{ ojo|length|pluralize }} a revisar</summary><ul>{% for a in ojo %}<li>{{ a }}</li>{% endfor %}</ul></details>{% endif %}
@@ -11,17 +11,34 @@
   <article class="kpi"><h2>Saldo al {{ hasta_corto }}</h2>{% include 'datos/importe.html' with i=queda clase='gr' %}</article>
 </div>
 <section><div class="sh"><h2>Próximos 30 días</h2><p class="chip{% if justo.negativo %} rojo{% endif %}">Peor día: {{ justo.cuando }}, <span class="plata">{{ justo.corto }}</span></p></div>
-  {% if comparacion %}<p class="suave">{{ comparacion }}</p><p class="ley"><span><i class="lin"></i>Con los cambios</span><span><i class="lin sin"></i>Sin los cambios</span></p>{% endif %}
+  {% if comparacion %}<table class="angosta antes"><thead><tr><th><span class="saltar">Caja</span></th><th class="num">Peor día</th><th class="num">Al {{ hasta_corto }}</th></tr></thead><tbody>{% for c in comparacion %}<tr><th scope="row">{{ c.nombre }}</th><td class="num{% if c.justo.negativo %} rojo{% endif %}" title="{{ c.justo.exacto }}">{{ c.justo.corto }}<small>{{ c.dia }}</small></td><td class="num{% if c.queda.negativo %} rojo{% endif %}" title="{{ c.queda.exacto }}">{{ c.queda.corto }}</td></tr>{% endfor %}</tbody></table><p class="ley"><span><i class="lin"></i>Con los cambios</span><span><i class="lin sin"></i>Sin los cambios</span></p>{% endif %}
   <div class="cg" data-grafico="barras" data-datos="semanas"></div>{{ grafico|json_script:'semanas' }}</section>
+<section id="y-si"><div class="sh"><h2>¿Y si…?</h2></div>
+  {% if vencida %}<p class="suave">Esa prueba ya no está. Podés armarla de nuevo.</p>{% endif %}
+  {% if error_prueba %}<p role="alert">{{ error_prueba }}</p>{% endif %}
+  {% if cambios %}<ul class="cambios">{% for c in cambios %}<li><span class="dato">{{ c.texto }}</span><form method="post" action="{% url 'probar_caja' cliente.codigo %}">{% include 'datos/prueba.html' %}<button name="sacar" value="{{ c.n }}" aria-label="Sacar: {{ c.texto }}">×</button></form></li>{% endfor %}</ul>{% endif %}
+  {% if casos %}<form method="get" action="{% url 'caja' cliente.codigo %}" class="sola casos">{% if prueba %}<input type="hidden" name="p" value="{{ prueba }}">{% endif %}
+  {% for c in casos %}<label{% if c.detalle %} title="{{ c.detalle|striptags }}"{% endif %}><input type="checkbox" name="si" value="{{ c.codigo }}"{% if c.elegido %} checked{% endif %}><span>{{ c.nombre }}</span></label>{% endfor %}
+  <button class="bt">Probar</button></form>{% endif %}
+  <div class="armar">
+  {% if cobros %}<details class="paso" name="paso"{% if puesto.que == 'cobro' %} open{% endif %}><summary>Un cobro</summary><form method="post" action="{% url 'probar_caja' cliente.codigo %}" class="datos">{% include 'datos/prueba.html' %}<input type="hidden" name="que" value="cobro">
+    <label class="ancho">De quién<select name="quien" class="campo dato" required><option value="">Elegir</option>{% for g in cobros %}<optgroup label="{{ g.nombre }}">{% for f in g.filas %}<option value="{{ f.clave }}"{% if f.clave == puesto.quien %} selected{% endif %}>{{ f.quien }} · {{ f.suma }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
+    <label class="ancho">Qué pasa<select name="cuando" class="campo">{% for v, n in cuando %}<option value="{{ v }}"{% if v == puesto.cuando %} selected{% endif %}>Paga {{ n }}</option>{% endfor %}<option value="{{ no_va }}"{% if puesto.cuando == no_va %} selected{% endif %}>No paga</option></select></label><button class="bt p">Probar</button></form></details>{% endif %}
+  {% if a_pagar %}<details class="paso" name="paso"{% if puesto.que == 'pago' %} open{% endif %}><summary>Un pago</summary><form method="post" action="{% url 'probar_caja' cliente.codigo %}" class="datos">{% include 'datos/prueba.html' %}<input type="hidden" name="que" value="pago">
+    <label class="ancho">A quién<select name="quien" class="campo dato" required><option value="">Elegir</option>{% for g in a_pagar %}<optgroup label="{{ g.nombre }}">{% for f in g.filas %}<option value="{{ f.clave }}"{% if f.clave == puesto.quien %} selected{% endif %}>{{ f.quien }} · {{ f.suma }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
+    <label class="ancho">Qué pasa<select name="cuando" class="campo">{% for v, n in cuando %}<option value="{{ v }}"{% if v == puesto.cuando %} selected{% endif %}>Se le paga {{ n }}</option>{% endfor %}<option value="{{ no_va }}"{% if puesto.cuando == no_va %} selected{% endif %}>No se le paga</option></select></label><button class="bt p">Probar</button></form></details>{% endif %}
+  <details class="paso" name="paso"{% if puesto.que == 'nuevo' %} open{% endif %}><summary>Algo nuevo</summary><form method="post" action="{% url 'probar_caja' cliente.codigo %}" class="datos">{% include 'datos/prueba.html' %}<input type="hidden" name="que" value="nuevo">
+    <label>Qué es<select name="signo" class="campo"><option value="sale">Un gasto o una compra</option><option value="entra"{% if puesto.signo == 'entra' %} selected{% endif %}>Un ingreso</option></select></label>
+    <label>Importe<input name="importe" class="campo dato" inputmode="decimal" required autocomplete="off" value="{{ puesto.importe }}"></label>
+    <label>Qué día<input type="date" name="dia" class="campo" required min="{{ hoy|date:'Y-m-d' }}" max="{{ hasta|date:'Y-m-d' }}" value="{{ puesto.dia }}"></label>
+    <label>Cada cuánto<select name="veces" class="campo"><option value="una">Una vez</option><option value="mes"{% if puesto.veces == 'mes' %} selected{% endif %}>Todos los meses</option></select></label><button class="bt p">Probar</button></form></details>
+  </div></section>
 <section><div class="rec" tabindex="0" aria-label="Semana por semana"><table class="semanas"><thead><tr><th><span class="saltar">Concepto</span></th>{% for s in semanas %}<th class="num">{{ s.nombre }}</th>{% endfor %}<th class="num">Total</th></tr></thead>
   <tbody><tr><th scope="row">Saldo inicial</th>{% for s in semanas %}<td class="num{% if s.empieza < 0 %} rojo{% endif %}">{{ s.empieza_texto }}</td>{% endfor %}<td class="num{% if saldo.negativo %} rojo{% endif %}">{{ semanas.0.empieza_texto }}</td></tr></tbody>
   {% for g in renglones %}<tbody class="grupo" data-grupo="{{ g.clave }}"><tr class="cabeza"><th scope="row">{{ g.nombre }}</th>{% for v in g.valores %}<td class="num">{{ v }}</td>{% endfor %}<td class="num">{{ g.total }}</td></tr>
   {% for h in g.hijos %}<tr class="hijo"><th scope="row">{{ h.nombre }}{% if h.estimado %} <span class="chip">estimado</span>{% endif %}</th>{% for v in h.valores %}<td class="num">{{ v }}</td>{% endfor %}<td class="num">{{ h.total }}</td></tr>{% endfor %}</tbody>{% endfor %}
   <tfoot><tr><th scope="row">Saldo final</th>{% for s in semanas %}<td class="num{% if s.termina < 0 %} rojo{% endif %}">{{ s.termina_texto }}</td>{% endfor %}<td class="num{% if queda.negativo %} rojo{% endif %}">{% with s=semanas|last %}{{ s.termina_texto }}{% endwith %}</td></tr></tfoot></table></div>
   <p class="pie">No incluye ventas nuevas{% if no_estan %}, {{ no_estan }}{% endif %}.</p></section>
-{% if casos %}<section><div class="sh"><h2>¿Y si…?</h2>{% if hay_casos %}<a class="lk" href="?">Volver a como está</a>{% endif %}</div><form method="get" class="sola casos">
-  {% for c in casos %}<label{% if c.detalle %} title="{{ c.detalle|striptags }}"{% endif %}><input type="checkbox" name="si" value="{{ c.codigo }}"{% if c.elegido %} checked{% endif %}><span>{{ c.nombre }}</span></label>{% endfor %}
-  <button class="bt">Probar</button></form></section>{% endif %}
 {% if afuera %}<section id="aparte"><h2>Aparte</h2><div class="afuera">{% for a in afuera %}<details class="serie"><summary>{{ a.titulo }} <span class="cuantos">{{ a.filas|length }}</span></summary><table>{% for f in a.filas %}<tr><td>{{ f.quien }}<small>{{ f.concepto|capfirst }}{% if f.fecha %}, {{ f.fecha|date:'d/m/Y' }}{% endif %}</small></td><td class="num">{{ f.texto }}</td></tr>{% endfor %}</table></details>{% endfor %}</div></section>{% endif %}
 <details class="como"><summary>Día por día</summary><div class="rec"><table class="angosta">
   {% for d in detalle %}<tbody><tr class="dia"><th scope="rowgroup">{{ d.fecha|date:'l j \d\e F'|capfirst }}</th><td class="num{% if d.negativo %} rojo{% endif %}">{{ d.termina }}</td></tr>

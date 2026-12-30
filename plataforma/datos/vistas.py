@@ -5,6 +5,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 import secrets
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.management.base import CommandError
 from django.core.paginator import Paginator
 from django.db.models import Max
@@ -21,6 +22,7 @@ from .caja_mensual import caja_mes_a_mes
 from .extractos import vigentes
 from .mes_categorias import FUENTES, meses_con_movimientos, movimientos, pantalla_categorias
 from .caja_futura import pantalla_caja
+from .y_si import leer, sumar
 from .cruce import pantalla_cruce, tiene_cruce
 from .cuentas import pantalla_cuentas, tiene_tango
 from .stock import hay_productos, pantalla_stock
@@ -181,9 +183,48 @@ def inicio(request, cliente, acceso):
 
 @pantalla('caja')
 def caja(request, cliente, acceso):
-    contexto = dict(menu(request, cliente, 'caja'), **pantalla_caja(cliente, request.GET.getlist('si')))
+    return ver_caja(request, cliente, acceso, request.GET)
+
+
+def ver_caja(request, cliente, acceso, datos, **extra):
+    armados = prueba_armada(request, cliente, datos.get('p', ''))
+    contexto = dict(menu(request, cliente, 'caja'), **pantalla_caja(cliente, datos.getlist('si'), armados or ()), **extra)
+    contexto['prueba'] = datos.get('p', '') if armados else ''
+    contexto['vencida'] = 'p' in datos and armados is None
     anotar(acceso, cliente, Cliente, len(contexto.get('detalle', [])))
     return render(request, 'datos/caja.html', contexto)
+
+
+def prueba_armada(request, cliente, p):
+    """Los cambios de un «¿Y si…?». Viven en la sesión de quien los armó: en la dirección solo va con qué palabra encontrarlos. None si ya no están."""
+    guardada = request.session.get('pruebas_caja', {}).get(p)
+    return guardada['cambios'] if guardada and guardada['cliente'] == cliente.codigo else None
+
+
+def probar_caja(request, cliente, acceso):
+    """Suma o saca un cambio y vuelve a Cash flow. No toca ningún dato."""
+    cambios = list(prueba_armada(request, cliente, request.POST.get('p', '')) or ())
+    sacar = request.POST.get('sacar', '')
+    if sacar:
+        cambios = [c for n, c in enumerate(cambios) if str(n) != sacar]
+    else:
+        esta = pantalla_caja(cliente)
+        if 'error' in esta:
+            return redirect('caja', codigo=cliente.codigo)
+        try:
+            cambios = sumar(cambios, leer(request.POST, esta['cobros'], esta['a_pagar'], esta['hoy'], esta['hasta']))
+        except ValidationError as error:
+            return ver_caja(request, cliente, acceso, request.POST, error_prueba=error.messages[0], puesto=request.POST)
+    filtros = [('si', c) for c in request.POST.getlist('si')]
+    if cambios:
+        p = secrets.token_hex(4)
+        guardadas = list(request.session.get('pruebas_caja', {}).items())[1 - BUSQUEDAS:]
+        request.session['pruebas_caja'] = dict(guardadas, **{p: dict(cliente=cliente.codigo, cambios=cambios)})
+        filtros.append(('p', p))
+    return redirect(reverse('caja', args=[cliente.codigo]) + ('?' + urlencode(filtros) if filtros else ''))
+
+
+probar_caja = con_cliente(lambda acceso, codigo: acceso.cliente_en_pantalla(codigo, 'caja'), require_POST)(probar_caja)
 
 
 @pantalla('cuentas')
