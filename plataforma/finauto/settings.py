@@ -95,6 +95,10 @@ def lista_entorno(nombre):
 
 ALLOWED_HOSTS = ['127.0.0.1', 'localhost'] if DEBUG else lista_entorno('FINAUTO_ALLOWED_HOSTS')
 CSRF_TRUSTED_ORIGINS = lista_entorno('FINAUTO_CSRF_TRUSTED_ORIGINS')
+# La dirección que Render le pone a la web. Sirve para probar antes de conectar el dominio propio; la escribe Render, no quien entra.
+if not DEBUG and (de_render := os.environ.get('RENDER_EXTERNAL_HOSTNAME', '').strip()):
+    ALLOWED_HOSTS.append(de_render)
+    CSRF_TRUSTED_ORIGINS.append('https://' + de_render)
 if not DEBUG and (not ALLOWED_HOSTS or not CSRF_TRUSTED_ORIGINS):
     raise ImproperlyConfigured('Definí FINAUTO_ALLOWED_HOSTS y FINAUTO_CSRF_TRUSTED_ORIGINS.')
 FINAUTO_DETRAS_DE_PROXY = os.environ.get('FINAUTO_DETRAS_DE_PROXY') == '1'

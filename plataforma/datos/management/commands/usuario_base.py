@@ -29,12 +29,15 @@ class Command(BaseCommand):
     help = ('Crea o ajusta el usuario de Postgres con el que trabaja la plataforma: no puede vaciar tablas, cambiar su estructura '
             'ni tocar el historial. Correrlo con el usuario dueño, y de nuevo después de cada migración.')
 
+    stealth_options = ('clave',)  # Solo desde el programa: no es una opción de la consola.
+
     def add_arguments(self, parser):
         parser.add_argument('--nombre', required=True)
         parser.add_argument('--cambiar-clave', action='store_true')
 
     @sensitive_variables()
-    def handle(self, nombre, cambiar_clave, **opciones):
+    def handle(self, nombre, cambiar_clave, clave=None, **opciones):
+        # `clave` llega solo desde «instalar»: por la consola se pide, para que no quede escrita en ningún lado.
         if not re.fullmatch(r'[a-z][a-z0-9_]{2,40}', nombre):
             raise CommandError('Usá un nombre en minúsculas, con letras, números y guion bajo.')
         with connection.cursor() as c:
@@ -46,7 +49,8 @@ class Command(BaseCommand):
             fila = c.fetchone()
         if fila and fila[0]:
             raise CommandError('Ese usuario ya existe y tiene más permisos de los que corresponden. Usá otro nombre.')
-        clave = self.pedir_clave() if not fila or cambiar_clave else None
+        if not clave and (not fila or cambiar_clave):
+            clave = self.pedir_clave()
         try:
             with transaction.atomic(), connection.cursor() as c:
                 self.ajustar(c, nombre, clave, nuevo=not fila)

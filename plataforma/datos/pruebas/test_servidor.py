@@ -306,6 +306,23 @@ class ArranquePrueba(TransactionTestCase):
             self.assertIn('FINAUTO_DB_URL', resultado.stderr)
             self.assertEqual(os.listdir(casa), [])
 
+    def test_direccion_que_pone_render(self):
+        ver = 'from django.conf import settings as s; print(s.ALLOWED_HOSTS, s.CSRF_TRUSTED_ORIGINS)'
+        salida = self.manage('shell', '-v0', '-c', ver, RENDER_EXTERNAL_HOSTNAME='ejemplo.onrender.com').stdout
+        self.assertIn("['plataforma.example.test', 'ejemplo.onrender.com'] ['https://plataforma.example.test', 'https://ejemplo.onrender.com']", salida)
+        # En la Mac no se suma nada, aunque la variable exista.
+        self.assertNotIn('onrender', self.manage('shell', '-v0', '-c', ver, FINAUTO_DEBUG='1', RENDER_EXTERNAL_HOSTNAME='ejemplo.onrender.com').stdout)
+
+    def test_la_receta_del_servidor_no_trae_claves(self):
+        """render.yaml es público: lo secreto va marcado para cargarse aparte, la base queda cerrada y nada se publica solo."""
+        receta = (RAIZ / 'render.yaml').read_text()
+        for clave in ('SECRET_KEY', 'CLAVES_CIFRADO', 'CLAVE_RESPALDO', 'RESPALDO_USUARIO', 'RESPALDO_SECRETO', 'MAIL_CLAVE', 'URL_LATIDO', 'DB_CLAVE_APP'):
+            for sigue in re.findall(rf'- key: FINAUTO_{clave}\b[^\n]*\n\s+([^\n]+)', receta):
+                self.assertIn(sigue, ('sync: false', 'generateValue: true'), clave)
+        self.assertIn('ipAllowList: []', receta)
+        self.assertEqual(receta.count("autoDeployTrigger: 'off'"), receta.count('  - type: '))
+        self.assertEqual(receta.count('connectionString'), 1)  # El usuario dueño lo conoce uno solo.
+
     def test_claves_repetidas_no_arrancan(self):
         for repetida in (dict(FINAUTO_CLAVE_RESPALDO=CLAVE, FINAUTO_CLAVES_CIFRADO=Fernet.generate_key().decode() + ',' + CLAVE),
                          dict(FINAUTO_SECRET_KEY=CLAVE, FINAUTO_CLAVE_RESPALDO=CLAVE)):

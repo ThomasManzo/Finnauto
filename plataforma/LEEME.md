@@ -291,6 +291,20 @@ Que dé `ok` dice que la plataforma está prendida, no que las bajadas estén al
 **Al contratar el servidor hay que comprobar** desde qué direcciones llega el proxy y qué valor deja último en `X-Forwarded-For`. Si
 fuera la dirección del proveedor y no la de la persona, 20 claves equivocadas de cualquiera frenarían el ingreso de todos.
 
+### Arrancar en Render
+
+`render.yaml` dice qué se crea: la base (cerrada a internet), la web, la tanda cada 5 minutos y `finauto-instalar`. No tiene claves. Las que dicen
+`sync: false` se cargan una vez, sin mostrarlas. Solo `finauto-instalar` conoce al usuario dueño de la base; la web y la tanda entran con el limitado.
+
+Nada se publica solo al subir a GitHub. Para cada versión, en este orden:
+
+1. Un respaldo comprobado (`respaldo afuera`).
+2. Publicar y correr `finauto-instalar` (`manage.py instalar`: pone la base al día y ajusta el usuario limitado).
+3. Publicar la web y la tanda. Si se saltea el paso 2, la web no se publica y sigue andando la anterior (`migrate --check`).
+
+Antes de que entre un cliente: comprobar las direcciones del proxy como dice arriba, recuperar un respaldo entero en una base nueva, y correr
+`finauto-instalar` de nuevo si se restauró algo.
+
 ## Respaldos
 
 Un respaldo es la base entera en un archivo cifrado: datos, originales, historial, usuarios y secretos (que además siguen cifrados

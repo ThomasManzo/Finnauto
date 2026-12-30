@@ -1,0 +1,109 @@
+# Cómo se arma el servidor en Render. No tiene claves: las que dicen "sync: false" se cargan aparte, por un canal privado.
+# En Render el archivo se elige con «Blueprint Path»: plataforma/render.yaml
+# Nada se publica solo al subir a GitHub ("off"): cada versión se instala a propósito y con respaldo previo.
+databases:
+  - name: finauto-base
+    region: frankfurt
+    plan: 0.5c-1g
+    postgresMajorVersion: '18'  # La misma versión que los programas de respaldo.
+    databaseName: finauto
+    user: finauto_dueno
+    diskSizeGB: 5
+    ipAllowList: []  # Cerrada a internet: solo la ven los servicios de acá abajo.
+
+services:
+  - type: web
+    name: finauto-plataforma
+    runtime: python
+    region: frankfurt
+    plan: 1c-2g
+    branch: main
+    rootDir: plataforma
+    autoDeployTrigger: 'off'
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
+    preDeployCommand: python manage.py migrate --check  # Si falta correr «finauto-instalar», sigue andando la versión anterior.
+    startCommand: gunicorn finauto.wsgi
+    healthCheckPath: /salud/
+    envVars: &comunes
+      - key: PYTHON_VERSION
+        value: 3.13.15
+      - key: FINAUTO_ALLOWED_HOSTS
+        value: app.finauto.com.ar
+      - key: FINAUTO_CSRF_TRUSTED_ORIGINS
+        value: https://app.finauto.com.ar
+      - key: FINAUTO_DETRAS_DE_PROXY
+        value: '1'
+      - key: FINAUTO_PROXIES_CONFIABLES
+        value: 10.0.0.0/8  # Se confirma al prenderlo: ver «Arrancar en Render» en LEEME.md.
+      - key: FINAUTO_NOTICIAS
+        value: '1'
+      - key: FINAUTO_DB_URL  # Con el usuario limitado (finauto_app), nunca con el dueño.
+        sync: false
+      - key: FINAUTO_SECRET_KEY  # La misma en los dos: la tanda arma direcciones que abre la web.
+        sync: false
+      - key: FINAUTO_CLAVES_CIFRADO
+        sync: false
+      - key: FINAUTO_CLAVE_RESPALDO
+        sync: false
+      - key: FINAUTO_RESPALDO_URL
+        sync: false
+      - key: FINAUTO_RESPALDO_USUARIO
+        sync: false
+      - key: FINAUTO_RESPALDO_SECRETO
+        sync: false
+      - key: FINAUTO_MAIL_SERVIDOR
+        sync: false
+      - key: FINAUTO_MAIL_PUERTO
+        sync: false
+      - key: FINAUTO_MAIL_USUARIO
+        sync: false
+      - key: FINAUTO_MAIL_CLAVE
+        sync: false
+      - key: FINAUTO_MAIL_DE
+        sync: false
+      - key: FINAUTO_AVISOS_PARA
+        sync: false
+      - key: FINAUTO_URL_LATIDO
+        sync: false
+
+  # Bajadas, respaldo del día, avisos y señal de vida.
+  - type: cron
+    name: finauto-tanda
+    runtime: python
+    region: frankfurt
+    plan: 1c-2g
+    branch: main
+    rootDir: plataforma
+    autoDeployTrigger: 'off'
+    schedule: '*/5 * * * *'
+    buildCommand: pip install -r requirements.txt
+    startCommand: python manage.py tanda
+    envVars: *comunes
+
+  # Prepara la base antes de cada versión nueva. Es el único que conoce al usuario dueño. Se corre a mano; la fecha es solo porque Render pide una.
+  - type: cron
+    name: finauto-instalar
+    runtime: python
+    region: frankfurt
+    plan: 1c-2g
+    branch: main
+    rootDir: plataforma
+    autoDeployTrigger: 'off'
+    schedule: '0 7 1 1 *'
+    buildCommand: pip install -r requirements.txt
+    startCommand: python manage.py instalar
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.15
+      - key: FINAUTO_ALLOWED_HOSTS
+        value: app.finauto.com.ar
+      - key: FINAUTO_CSRF_TRUSTED_ORIGINS
+        value: https://app.finauto.com.ar
+      - key: FINAUTO_SECRET_KEY
+        generateValue: true
+      - key: FINAUTO_DB_URL
+        fromDatabase:
+          name: finauto-base
+          property: connectionString
+      - key: FINAUTO_DB_CLAVE_APP  # La contraseña que va a tener finauto_app.
+        sync: false

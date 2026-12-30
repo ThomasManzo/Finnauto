@@ -340,6 +340,28 @@ class UsuarioBase(TransactionTestCase):
             ruta, _ = respaldo.crear(parametros, carpeta)
             self.assertEqual(respaldo.probar(ruta)[1], [])
 
+    def test_instalar(self):
+        """Lo que corre el servidor antes de cada versión: base al día y usuario limitado, sin preguntar nada."""
+        salida = io.StringIO()
+        with patch.dict(os.environ, FINAUTO_DB_CLAVE_APP=self.CLAVE), patch('sys.stdin', io.StringIO('')):
+            for _ in range(2):  # Repetirlo no cambia nada.
+                call_command('instalar', nombre=self.NOMBRE, stdout=salida)
+        self.assertNotIn(self.CLAVE, salida.getvalue())
+        with connection.cursor() as c:
+            c.execute('SELECT rolpassword IS NOT NULL, NOT (rolsuper OR rolcreatedb OR rolcreaterole) FROM pg_authid WHERE rolname = %s', [self.NOMBRE])
+            self.assertEqual(c.fetchone(), (True, True))
+            c.execute(f'SET ROLE {self.NOMBRE}')
+            call_command('migrate', check_unapplied=True, stdout=io.StringIO())  # El control previo de la web, con el usuario limitado.
+            c.execute('RESET ROLE')
+            c.execute('SELECT rolpassword FROM pg_authid WHERE rolname = %s', [self.NOMBRE])
+            antes = c.fetchone()
+        for corta in ('', 'corta'):
+            with patch.dict(os.environ, FINAUTO_DB_CLAVE_APP=corta), self.assertRaisesMessage(CommandError, 'No se cambió nada'):
+                call_command('instalar', nombre=self.NOMBRE, stdout=salida)
+        with connection.cursor() as c:
+            c.execute('SELECT rolpassword FROM pg_authid WHERE rolname = %s', [self.NOMBRE])
+            self.assertEqual(c.fetchone(), antes)
+
     def test_rechazos(self):
         with self.assertRaisesMessage(CommandError, '20 caracteres'):
             self.crear('corta')
