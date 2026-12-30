@@ -9,6 +9,8 @@ from datos.vistas_descubiertos import descubiertos
 from datos.vistas_contador import clasificar, contador
 from datos.vistas_facturas import empresa, factura, factura_cargar, facturas
 from datos.vistas_gastos import gastos
+from datos.vistas_iva import archivo as archivo_arca
+from datos.vistas_iva import iva
 from datos.vistas_extractos import archivo, extracto, extractos
 from datos.vistas_pagos import adjunto, cargar, cargar_cobro, cobros, pago, pagos
 from datos.vistas import estado, portada, inicio, caja, probar_caja, cuentas, cruce, stock, margenes, ventas, mes, buscador, nueva_busqueda, tablas, tabla, historial
@@ -35,6 +37,8 @@ urlpatterns = [
     path("c/<slug:codigo>/facturas/<int:pk>/", factura, name="factura"),
     path("c/<slug:codigo>/facturas/<int:pk>/cambiar/", factura_cargar, name="factura_editar"),
     path("c/<slug:codigo>/gastos/", gastos, name="gastos"),
+    path("c/<slug:codigo>/iva/", iva, name="iva"),
+    path("c/<slug:codigo>/iva/<int:pk>/archivo/", archivo_arca, name="iva_archivo"),
     path("c/<slug:codigo>/extractos/", extractos, name="extractos"),
     path("c/<slug:codigo>/extractos/<int:pk>/", extracto, name="extracto"),
     path("c/<slug:codigo>/extractos/<int:pk>/archivo/", archivo, name="extracto_archivo"),

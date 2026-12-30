@@ -74,6 +74,8 @@ class SeguridadPrueba(TransactionTestCase):
         m.Emisor.objects.create(cliente=cliente, cuit='20000000001', nombre='Ejemplo', condicion='monotributo', domicilio='Calle 1', inicio='2020-01-01', punto=1)
         m.Factura.objects.create(cliente=cliente, tipo=11, punto=1, fecha='2026-12-01', concepto=1, receptor_condicion=5, documento_tipo=99, con_iva=True, renglones=[], neto=1, exento=0, iva=0, total=1, envio='00000000-0000-0000-0000-000000000001')
         m.Gasto.objects.create(cliente=cliente, tipo='gasto', concepto='Ejemplo', importe=1, moneda='ARS', dia='2026-12-01', cuenta='otra', envio='00000000-0000-0000-0000-000000000001')
+        m.LibroArca.objects.create(cliente=cliente, lado='ventas', nombre='ejemplo.csv', sha256='0' * 64, contenido=b'x', desde='2026-12-01', hasta='2026-12-01', datos=[])
+        m.IvaMes.objects.create(cliente=cliente, mes='2026-12-01')
         m.Bajada.objects.create(cliente=cliente, fuente='dolar')
         m.Comprobante.objects.create(cliente=cliente, quien='Ejemplo', importe=1, moneda='ARS', fecha='2026-11-01', vence='2026-11-01')
         m.Adjunto.objects.create(cliente=cliente, nombre='ejemplo.pdf', tipo='application/pdf', sha256='0', contenido=b'%PDF-')
