@@ -152,3 +152,17 @@ class Asientos(test_bancos.Base):
         url = '/c/a/mes/clasificar/'
         self.assertNotContains(self.client.get(url), 'name="cuenta"')
         self.assertEqual(self.client.post(url, dict(clave=['X'], entra=[''], cuenta=['x'])).status_code, 403)
+
+    def test_por_categoria_da_lo_mismo_que_la_caja(self):
+        self.conectados()
+        self.gasto('2026-11-08', 33)
+        m.Gasto.objects.update(concepto='Almuerzo')
+        r = self.client.get('/c/a/mes/?mes=2026-11')
+        tabla, = r.context['por_categoria']['tablas']
+        filas = {(t, f['nombre']): f['valores'][-1]['texto'] for t, fs in tabla['bloques'] for f in fs}
+        self.assertEqual(filas, {('Ingresos', 'Cobros de Mercado Pago'): '$ 1.500,00', ('Egresos', 'A clasificar'): '-$ 207,00', ('Egresos', 'Pagos con Mercado Pago'): '-$ 90,00', ('Egresos', 'Devoluciones a compradores'): '-$ 40,00',
+                                 ('Egresos', 'Comida'): '-$ 33,00', ('Egresos', 'Impuesto al cheque'): '-$ 30,00'})
+        caja = next(i['valor_calculado'] for i in r.context['indicadores'] if i['tecnico'] == 'caja_consolidada_neto')
+        self.assertEqual((tabla['neto'][-1]['texto'], caja), ('$ 1.100,00', '$ 1.133,00'))  # Los 33 de efectivo no están en ningún banco.
+        self.assertContains(r, 'Clasificar 2')
+        self.assertContains(r, 'Almuerzo')

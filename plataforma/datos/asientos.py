@@ -54,6 +54,24 @@ def del_banco(texto):
     return next((nombre for patron, nombre in DEL_BANCO if patron.search(limpio)), SIN_CLASIFICAR)
 
 
+def a_mano(cliente, desde, hasta):
+    """Lo cargado en la plataforma que no va a venir con ningún banco: el efectivo y lo que salió de una cuenta que no se ve. Lo pagado desde un banco ya viene con el banco."""
+    filas, cajas = [], {f'{moneda} {EFECTIVO}': 'Caja en efectivo' for moneda in m.Moneda.values if lleva_caja(cliente, moneda)} | {OTRA: 'Otras cuentas'}
+    for g in gastos_vigentes(cliente).filter(dia__gte=desde, dia__lt=hasta).exclude(tipo=CONTEO).order_by('dia', 'pk'):
+        for cuenta, valor in patas(g):
+            if cuenta in cajas:
+                contra = PASES if g.tipo == PASE else SIN_CLASIFICAR if g.categoria in ('', OTROS) else g.categoria
+                filas.append((g.dia, cajas[cuenta], valor, g.moneda, contra, g.concepto))
+    for x in m.Marca.objects.filter(cliente=cliente, deshecha_en=None, tipo=m.Marca.Tipo.PAGO, repetida=False, cuenta__in=cajas, dia__gte=desde, dia__lt=hasta).order_by('dia', 'pk'):
+        cobro, en_dolares = es_cobro(x.origen), x.cuenta.startswith('USD')
+        moneda = 'USD' if en_dolares or x.cuenta == OTRA and x.moneda == 'USD' and x.pesos is None else 'ARS'
+        filas.append((x.dia, cajas[x.cuenta], (x.pesos or x.importe) * (1 if cobro else -1), moneda, DEUDORES if cobro else PROVEEDORES, ' · '.join(filter(None, (x.quien, x.concepto)))))
+    for moneda in m.Moneda.values:
+        if lleva_caja(cliente, moneda):
+            filas += [(c['conteo'].dia, 'Caja en efectivo', c['diferencia'], moneda, DIFERENCIA, 'Conteo de caja') for c in arqueos(cliente, moneda)[0] if desde <= c['conteo'].dia < hasta and c['diferencia']]
+    return filas
+
+
 def reunir(cliente, desde, hasta):
     """Todo lo que se movió entre esos días (el último no entra)."""
     filas = []
@@ -95,22 +113,9 @@ def reunir(cliente, desde, hasta):
                 categoria = ' '.join((d.get('categoria') or '').split())
                 contra = IGUALES.get(normalizar(categoria), categoria)
                 anotar(dia, cuenta, Decimal(d['importe']), 'ARS', del_banco(d.get('concepto')) if contra == SIN_CLASIFICAR and solapa == 'Banco_movimientos' else contra, d.get('concepto') or d.get('leyenda'))
-    # 3. Lo cargado a mano. Lo que se pagó desde un banco ya vino con el banco: acá entra solo el efectivo y lo que salió de una cuenta que no se ve.
-    a_mano = {f'{moneda} {EFECTIVO}': 'Caja en efectivo' for moneda in m.Moneda.values if lleva_caja(cliente, moneda)} | {OTRA: 'Otras cuentas'}
-    for g in gastos_vigentes(cliente).filter(dia__gte=desde, dia__lt=hasta).exclude(tipo=CONTEO).order_by('dia', 'pk'):
-        for cuenta, valor in patas(g):
-            if cuenta in a_mano:
-                contra = PASES if g.tipo == PASE else SIN_CLASIFICAR if g.categoria in ('', OTROS) else g.categoria
-                anotar(g.dia, a_mano[cuenta], valor, g.moneda, contra, g.concepto)
-    for x in m.Marca.objects.filter(cliente=cliente, deshecha_en=None, tipo=m.Marca.Tipo.PAGO, repetida=False, cuenta__in=a_mano, dia__gte=desde, dia__lt=hasta).order_by('dia', 'pk'):
-        cobro, en_dolares = es_cobro(x.origen), x.cuenta.startswith('USD')
-        moneda = 'USD' if en_dolares or x.cuenta == OTRA and x.moneda == 'USD' and x.pesos is None else 'ARS'
-        anotar(x.dia, a_mano[x.cuenta], (x.pesos or x.importe) * (1 if cobro else -1), moneda, DEUDORES if cobro else PROVEEDORES, ' · '.join(filter(None, (x.quien, x.concepto))))
-    for moneda in m.Moneda.values:
-        if lleva_caja(cliente, moneda):
-            for c in arqueos(cliente, moneda)[0]:
-                if desde <= c['conteo'].dia < hasta:
-                    anotar(c['conteo'].dia, 'Caja en efectivo', c['diferencia'] or Decimal(0), moneda, DIFERENCIA, 'Conteo de caja')
+    # 3. Lo cargado a mano.
+    for fila in a_mano(cliente, desde, hasta):
+        anotar(*fila)
     # 4. Lo que alguien ya dijo de qué era.
     recordado = reglas(cliente)
     for f in filas:

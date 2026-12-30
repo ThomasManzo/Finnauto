@@ -20,7 +20,7 @@ from .resumen import limites_mes, meses_disponibles, nombre_mes, pantalla_mes
 from .buscador import MAXIMO, buscar, mirar, se_puede_buscar
 from .caja_mensual import caja_mes_a_mes
 from .extractos import vigentes
-from .mes_categorias import FUENTES, meses_con_movimientos, movimientos, pantalla_categorias
+from .mes_categorias import FUENTES, meses_con_movimientos, movimientos, pantalla_asientos, pantalla_categorias
 from .caja_futura import pantalla_caja
 from .y_si import leer, sumar
 from .cruce import pantalla_cruce, tiene_cruce
@@ -300,6 +300,8 @@ def mes(request, cliente, acceso):
                     contexto['en_curso'] = contexto['categorias']['en_curso']
                 if online:
                     contexto.update(pantalla_mes(cliente, elegido), caja_meses=caja_mes_a_mes(cliente, elegido, meses))
+                    if 'categorias' not in contexto:
+                        contexto['por_categoria'] = pantalla_asientos(cliente, elegido, hoy)
         else:
             tiene_otros = any(t.modelo.objects.filter(cliente=cliente, **t.propio).exists() for t in CATALOGO)
             contexto['error'] = ('Todavía no hay datos con fecha para elegir un mes. Lo cargado está en Tablas.' if tiene_otros

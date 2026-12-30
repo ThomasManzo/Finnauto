@@ -200,7 +200,7 @@ tbody tr:hover > * { background: #F1EEE5; }
 /* El mes y sus tablas por mes: el primer renglón queda fijo al desplazar */
 .meses :is(th, td):first-child, .cruzada :is(th, td):first-child { position: sticky; left: 0; background: var(--fondo); }
 .meses .num { padding-right: 12px; } .meses .elegido { background: var(--panel); } .meses thead .elegido { color: var(--tinta); }
-.meses .diferencia > * { color: var(--rojo); }
+.meses .diferencia > * { color: var(--rojo); } .meses .grupo th { font: 600 17px var(--serif); color: var(--tinta); padding-top: 22px; }
 .serie > summary { padding: 11px 0; border-bottom: 1px solid var(--linea); } .serie .cuantos { vertical-align: 0; } .serie[open] { margin-bottom: 18px; } .serie .rec { margin-top: 6px; }
 .fuentes { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px 24px; color: var(--suave); } .fuentes strong { display: block; color: var(--tinta); }
 .valor { font: 600 24px/1.2 var(--serif); }
