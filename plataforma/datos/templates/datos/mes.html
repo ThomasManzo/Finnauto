@@ -1,7 +1,7 @@
 {% extends 'datos/base.html' %}
 {% load colores %}
 {% block titulo %}El mes{% endblock %}
-{% block cabecera %}<h1>{{ nombre_mes|default:'El mes' }}</h1>{% if en_curso %}<span class="chip">Mes en curso</span>{% endif %}{% include 'datos/pasar_mes.html' %}{% endblock %}
+{% block cabecera %}<h1>{{ nombre_mes|default:'El mes' }}</h1>{% if en_curso %}<span class="chip">Mes en curso</span>{% endif %}{% include 'datos/pasar_mes.html' %}<a class="bt c" href="{% url 'contador' cliente.codigo %}{% if mes %}?mes={{ mes }}{% endif %}">Para el contador</a>{% endblock %}
 {% block contenido %}
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
 {% if categorias %}{% include 'datos/mes_categorias.html' with c=categorias %}{% endif %}

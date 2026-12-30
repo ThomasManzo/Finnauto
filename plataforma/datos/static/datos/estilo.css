@@ -315,3 +315,29 @@ dialog::backdrop { background: rgba(27, 26, 23, .35); } dialog .ficha { padding:
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 .datos fieldset { border: 0; padding: 0; margin: 0; } .datos legend { padding: 0 0 6px; color: var(--suave); font-size: 14px; }
+
+/* Gastos: un renglón grande para escribir, la caja y en qué se fue */
+.renglon { display: flex; gap: 10px; max-width: 760px; } .renglon .campo { flex: 1; height: 52px; font-size: 19px; padding: 0 18px; } .renglon .bt { min-height: 52px; padding: 0 26px; font-size: 15px; }
+.gasto { max-width: 620px; margin-top: 26px; padding-left: 22px; border-left: 3px solid var(--bordo); } .gasto input[type="file"] { display: block; margin-top: 7px; color: var(--tinta); max-width: 100%; }
+.gasto:has(option[value="pase"]:checked) [data-gasto="gasto"], .gasto:has(option[value="ingreso"]:checked) [data-gasto="gasto"], .gasto:not(:has(option[value="pase"]:checked)) [data-gasto="pase"] { display: none; }
+.efectivo { max-width: 560px; } .efectivo .gr { margin: 0 0 6px; } .efectivo .paso .datos { align-items: end; }
+.angosta.vendido .cubre { width: 100%; } .angosta.vendido { width: 100%; } .en-que { max-width: 760px; } .gasto .lk { margin-left: 12px; }
+@media (max-width: 700px) { .renglon .campo { height: 50px; font-size: 17px; padding: 0 14px; } .gasto { padding-left: 16px; } }
+
+.asientos { max-width: 980px; } .asientos .campo { width: 130px; min-height: 34px; } .contador .bt { margin-top: 18px; } .contador td.num { font-variant-numeric: tabular-nums; }
+
+.filtros .cuanto { width: 92px; }
+
+/* Facturas: el formulario y el comprobante como sale impreso */
+.factura-cargar { max-width: 860px; } .factura-cargar:not(:has([name="concepto"] option:not([value="1"]):checked)) [data-servicio] { display: none; }
+.renglones.de-factura > div { grid-template-columns: 1fr 100px 150px 120px; } .renglones.de-factura.sin-iva > div { grid-template-columns: 1fr 100px 150px; }
+.factura-cargar > .bt { margin-top: 24px; } .datos .de-factura { margin-top: 30px; } .de-factura > div + div { margin-top: 8px; } .datos .de-factura legend { color: var(--tinta); } .factura-cargar .lk, .datos .bt + .lk { margin-left: 12px; } .campos > p small { display: block; color: var(--suave); }
+.hacer-factura { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 6px 0 26px; }
+.papel { position: relative; max-width: 800px; background: #fff; color: #16150f; padding: 34px 38px; border: 1px solid var(--linea); font-size: 13.5px; overflow-wrap: anywhere; }
+.papel h2 { font-size: 19px; margin: 0 0 6px; } .papel p { margin: 0 0 14px; } .papel > header { display: grid; grid-template-columns: 1fr 64px 1fr; gap: 20px; border-bottom: 1px solid #16150f; margin-bottom: 18px; padding-bottom: 8px; }
+.papel .letra { text-align: center; border: 1px solid #16150f; height: 64px; } .papel .letra b { display: block; font-size: 32px; line-height: 40px; } .papel .letra small { font-size: 10px; color: inherit; }
+.papel table { width: 100%; border-collapse: collapse; margin: 18px 0; } .papel th, .papel td { padding: 8px 6px; border-bottom: 1px solid #d9d6cc; color: inherit; background: none; } .papel th { font-weight: 600; text-align: left; } .papel .num { text-align: right; }
+.papel dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 26px; margin: 0 0 20px auto; width: max-content; min-width: 260px; } .papel dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; } .papel .total { font-weight: 700; font-size: 17px; }
+.papel footer { display: flex; gap: 18px; align-items: center; } .papel footer svg { width: 110px; height: 110px; } .papel .sello-prueba { font-weight: 700; color: #7f1d2d; text-align: center; letter-spacing: .06em; text-transform: uppercase; font-size: 12px; }
+@media (max-width: 700px) { .papel { padding: 20px 16px; } .papel table { font-size: 12px; } .papel :is(th, td) { padding: 7px 3px; } .papel :is(th, td):nth-last-child(n+3):nth-child(3), .papel tr:not(:has(:nth-child(5))) > :nth-child(3) { display: none; } .papel dl { min-width: 0; width: auto; } .de-factura .titulos { display: none !important; } .renglones.de-factura > div { padding-bottom: 12px; } .papel > header { grid-template-columns: 1fr 52px; } .papel > header > div:last-child { grid-column: 1 / -1; } .renglones.de-factura > div, .renglones.de-factura.sin-iva > div { grid-template-columns: 1fr 1fr 1fr; } .renglones.de-factura > div > :first-child { grid-column: 1 / -1; } }
+@media print { @page { size: A4; margin: 14mm; } body:has(.papel) :is(.lado, .corre, .cab, .hecho, .hacer-factura, .no-papel, .saltar, [role="alert"]) { display: none !important; } body:has(.papel) :is(.app, .hoja, main) { display: block; margin: 0; padding: 0; background: #fff; } .papel { border: 0; padding: 0; max-width: none; } }

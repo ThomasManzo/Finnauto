@@ -10,6 +10,7 @@
 {% endfor %}</tbody></table>{% elif not sumar %}<p>Todavía no hay datos conectados.</p>{% endif %}
 {% if puede %}<section><h2>Sumar</h2><ul class="sumar">
 {% for f in sumar %}<li><a href="{% url 'conexion' cliente.codigo f.sistema %}" data-ficha>{% include 'datos/logo.html' with c=f.c %}<b>{{ f.nombre }}</b><span class="lk">Conectar</span></a></li>
-{% endfor %}<li><a href="{% url 'extractos' cliente.codigo %}"><i class="marca" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 9l8-5 8 5M5 9v9M10 9v9M14 9v9M19 9v9M3 20h18"/></svg></i><b>Banco</b><span class="lk">Cargar extracto</span></a></li>{% if interno %}
+{% endfor %}<li><a href="{% url 'extractos' cliente.codigo %}"><i class="marca" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 9l8-5 8 5M5 9v9M10 9v9M14 9v9M19 9v9M3 20h18"/></svg></i><b>Banco</b><span class="lk">Cargar extracto</span></a></li>{% if interno and not menu_facturas %}
+<li><a href="{% url 'facturas' cliente.codigo %}"><i class="marca" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM15 3v4h4M9.5 12h6M9.5 16h6"/></svg></i><b>Facturas</b><span class="lk">Probar</span></a></li>{% endif %}{% if interno %}
 <li><a href="{% url 'computadoras' cliente.codigo %}"><i class="marca" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5h14v10H5zM2 19h20"/></svg></i><b>Computadoras</b><span class="lk">Ver</span></a></li>{% endif %}</ul></section>{% endif %}
 {% endblock %}

@@ -1,0 +1,11 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Facturas{% endblock %}
+{% block cabecera %}<h1>Facturas</h1><span class="chip ambar">Modo prueba</span>{% if emisor and puede %}<a class="bt p" href="{% url 'factura_cargar' cliente.codigo %}">Nueva factura</a>{% endif %}{% endblock %}
+{% block contenido %}
+{% include 'datos/hecho.html' %}
+{% if not emisor %}{% if puede %}<a class="bt p" href="{% url 'factura_empresa' cliente.codigo %}">Cargar los datos de la empresa</a>{% endif %}
+{% else %}{% if filas %}<table class="pagos"><thead class="saltar"><tr><th>Día</th><th>Factura</th><th>Total</th></tr></thead><tbody>{% for f in filas %}<tr>
+  <td class="cuando">{{ f.fecha|date:'j M'|lower }}</td><th scope="row"><a href="{% url 'factura' cliente.codigo f.pk %}">{{ f.quien }}</a><small>{{ f.titulo }}</small>{% if f.color %}<span class="chip {% if f.fallo %}rojo{% else %}{{ f.color }}{% endif %}">{% if f.fallo %}No salió{% else %}{{ f.estado }}{% endif %}</span>{% endif %}</th>
+  <td class="num">{% if f.resta %}− {% endif %}{{ f.total }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="suave">Todavía no hay facturas.</p>{% endif %}
+<p class="arriba">{% if puede %}<a class="lk" href="{% url 'factura_empresa' cliente.codigo %}">Datos de la empresa</a>{% endif %}</p>{% endif %}
+{% endblock %}

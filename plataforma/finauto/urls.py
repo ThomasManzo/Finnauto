@@ -6,9 +6,12 @@ from datos.seguridad import ElegirClave
 from datos.vistas_conexiones import computadoras, conexion, conexiones
 from datos.vistas_compras import cargar_compra, compra, compras
 from datos.vistas_descubiertos import descubiertos
+from datos.vistas_contador import contador
+from datos.vistas_facturas import empresa, factura, factura_cargar, facturas
+from datos.vistas_gastos import gastos
 from datos.vistas_extractos import archivo, extracto, extractos
 from datos.vistas_pagos import adjunto, cargar, cargar_cobro, cobros, pago, pagos
-from datos.vistas import estado, portada, inicio, caja, probar_caja, cuentas, cruce, stock, ventas, mes, buscador, nueva_busqueda, tablas, tabla, historial
+from datos.vistas import estado, portada, inicio, caja, probar_caja, cuentas, cruce, stock, margenes, ventas, mes, buscador, nueva_busqueda, tablas, tabla, historial
 
 urlpatterns = [
     path("", portada, name="portada"),
@@ -24,6 +27,13 @@ urlpatterns = [
     path("c/<slug:codigo>/cobros/", cobros, name="cobros"),
     path("c/<slug:codigo>/cobros/cargar/", cargar_cobro, name="cargar_cobro"),
     path("c/<slug:codigo>/cobros/corregir/<slug:clave>/", cargar_cobro, name="corregir_cobro"),
+    path("c/<slug:codigo>/mes/contador/", contador, name="contador"),
+    path("c/<slug:codigo>/facturas/", facturas, name="facturas"),
+    path("c/<slug:codigo>/facturas/empresa/", empresa, name="factura_empresa"),
+    path("c/<slug:codigo>/facturas/nueva/", factura_cargar, name="factura_cargar"),
+    path("c/<slug:codigo>/facturas/<int:pk>/", factura, name="factura"),
+    path("c/<slug:codigo>/facturas/<int:pk>/cambiar/", factura_cargar, name="factura_editar"),
+    path("c/<slug:codigo>/gastos/", gastos, name="gastos"),
     path("c/<slug:codigo>/extractos/", extractos, name="extractos"),
     path("c/<slug:codigo>/extractos/<int:pk>/", extracto, name="extracto"),
     path("c/<slug:codigo>/extractos/<int:pk>/archivo/", archivo, name="extracto_archivo"),
@@ -33,6 +43,7 @@ urlpatterns = [
     path("c/<slug:codigo>/cuentas/", cuentas, name="cuentas"),
     path("c/<slug:codigo>/cruce/", cruce, name="cruce"),
     path("c/<slug:codigo>/stock/", stock, name="stock"),
+    path("c/<slug:codigo>/stock/margenes/", margenes, name="margenes"),
     path("c/<slug:codigo>/compras/", compras, name="compras"),
     path("c/<slug:codigo>/compras/cargar/", cargar_compra, name="cargar_compra"),
     path("c/<slug:codigo>/compras/<int:pk>/", compra, name="compra"),

@@ -3,7 +3,7 @@
 Lo marcado se anota encima de lo que llegó y nunca lo cambia: el importe pendiente se calcula juntando las dos cosas cada vez.
 Así, cuando después aparece en Tango o en el banco, no se cuenta dos veces.
 """
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 import hashlib
@@ -45,7 +45,7 @@ NUMERO = re.compile(r'(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?|\d+\.\d{1,2}', re
 def cuentas_de_pago(cliente, hoy):
     """Las cuentas que se ven en Inicio y hasta qué día llega el saldo de cada una."""
     from .inicio import cajas  # Esa pantalla usa funciones de esta.
-    return {f"{g['moneda']} {c['ids'][0]}": dict(nombre=c['nombre'], moneda=g['moneda'], hasta=c['hasta'], ids=[f"{g['moneda']} {i}" for i in c['ids']]) for g in cajas(cliente, hoy) for c in g['cuentas']}
+    return {f"{g['moneda']} {c['ids'][0]}": dict(nombre=c['nombre'], moneda=g['moneda'], hasta=c['hasta'], aca=c['aca'], ids=[f"{g['moneda']} {i}" for i in c['ids']]) for g in cajas(cliente, hoy) for c in g['cuentas']}
 
 
 def la_cuenta(cuentas, clave):
@@ -67,11 +67,17 @@ def origen_de(comprobante):
 
 def en_el_saldo(marca, cuentas, hoy):
     """¿El saldo de esa cuenta ya tiene este pago o este cobro? El de hoy todavía puede ser de antes."""
-    if marca.cuenta in SIN_CAJA or marca.dia >= hoy:
+    return marca.cuenta not in SIN_CAJA and ya_figura(marca.cuenta, marca.dia, cuentas, hoy)
+
+
+def ya_figura(clave, dia, cuentas, hoy):
+    cuenta = la_cuenta(cuentas, clave)
+    if cuenta and cuenta['aca']:
+        return True  # La caja en efectivo se lleva en la plataforma: se mueve en el momento.
+    if dia >= hoy:
         return False
-    cuenta = la_cuenta(cuentas, marca.cuenta)
     # Si esa cuenta ya no está, no se sabe: se sigue restando y en «Pagado» dice que falta verlo.
-    return cuenta is not None and cuenta['hasta'] >= marca.dia
+    return cuenta is not None and cuenta['hasta'] >= dia
 
 
 class Marcas:
@@ -150,23 +156,50 @@ def cheques_usados(cliente, cobros=False):
     return set().union(*cheques_de(cliente, cobros).values())
 
 
+def de_hoy(cliente, hoy):
+    """Lo que los bancos ya muestran hoy: {(cuenta, importe): cuántas veces}. El saldo de hoy ya lo tiene."""
+    from .bancos import datos, normalizar
+    conectados = m.Movimiento.objects.filter(cliente=cliente, fuente='galicia_movimientos.csv', fecha=hoy).values_list('moneda', 'cuenta__entidad', 'cuenta__identificador', 'monto')
+    return Counter((f'{moneda} {entidad} {numero}', monto) for moneda, entidad, numero, monto in conectados) + Counter(
+        (f"ARS {normalizar(d['cuenta'])}", Decimal(d['importe'])) for d in datos(cliente, 'Banco_movimientos') if d['fecha'] == str(hoy))
+
+
 def falta_en_el_saldo(cliente, hoy):
     """Lo marcado que el saldo de la cuenta todavía no muestra. Lo pagado se resta hoy, para no contar plata que ya salió; lo cobrado se suma."""
+    from .gastos import CONTEO, PASE, patas, vigentes  # Usa funciones de acá.
     marcas = list(m.Marca.objects.filter(cliente=cliente, deshecha_en=None, tipo=m.Marca.Tipo.PAGO, repetida=False).exclude(cuenta__in=SIN_CAJA).order_by('pk'))
-    cuentas = cuentas_de_pago(cliente, hoy) if marcas else {}
-    mercado = {f'{moneda} Mercado Pago {i}' for moneda, i in m.Cuenta.objects.filter(cliente=cliente, entidad='Mercado Pago').values_list('moneda', 'identificador')} if marcas else set()
+    gastos = list(vigentes(cliente).exclude(tipo=CONTEO).order_by('pk'))
+    cuentas = cuentas_de_pago(cliente, hoy) if marcas or gastos else {}
+    mercado = {f'{moneda} Mercado Pago {i}' for moneda, i in m.Cuenta.objects.filter(cliente=cliente, entidad='Mercado Pago').values_list('moneda', 'identificador')} if marcas or gastos else set()
     eventos = []
-    for x in marcas:
-        cuenta = la_cuenta(cuentas, x.cuenta)
-        if en_el_saldo(x, cuentas, hoy) or not x.cuenta.startswith('ARS'):
+    vistos = de_hoy(cliente, hoy) if cuentas else Counter()
+
+    def ya_esta(clave, dia, valor):
+        if ya_figura(clave, dia, cuentas, hoy):
+            return True
+        cuenta = la_cuenta(cuentas, clave)
+        ids = cuenta['ids'] if cuenta and dia == hoy <= cuenta['hasta'] else ()  # Sin el saldo de hoy, el movimiento solo no alcanza.
+        este = next(((i, valor) for i in ids if vistos[i, valor] > 0), None)
+        if este:
+            vistos[este] -= 1  # Cada movimiento del banco explica uno solo.
+        return este is not None
+    movio = [(x.cuenta, x.dia, (x.pesos or x.importe) * (1 if es_cobro(x.origen) else -1), 'ARS' if x.pesos else x.moneda, x.quien, False) for x in marcas]
+    movio = [x for x in movio if not ya_esta(*x[:3])]
+    for g in gastos:
+        faltan = [(clave, g.dia, valor, g.moneda, g.concepto, g.tipo == PASE) for clave, valor in patas(g) if clave not in SIN_CAJA and not ya_esta(clave, g.dia, valor)]
+        # Un pase no cambia cuánta plata hay: si ningún saldo lo muestra todavía, no se resta de un lado ni se suma del otro.
+        if len(faltan) < 2 or not all(la_cuenta(cuentas, x[0]) for x in faltan):
+            movio += faltan
+    for clave, dia, valor, moneda, quien, pase in movio:
+        cuenta, entra = la_cuenta(cuentas, clave), valor > 0
+        if not clave.startswith('ARS'):
             continue
-        cobro = es_cobro(x.origen)
         # Ante la duda, menos plata. Un pago se sigue restando aunque la cuenta ya no esté o el saldo sea de hoy: un cobro no se suma.
         # Lo que entra por Mercado Pago ya se cuenta con lo que libera.
-        if cobro and (cuenta is None or cuenta['hasta'] >= x.dia or mercado & set(cuenta['ids'])):
+        if entra and (cuenta is None or cuenta['hasta'] >= dia or not pase and mercado & set(cuenta['ids'])):
             continue
-        eventos.append(dict(fecha=hoy, tipo='cobrados' if cobro else 'pagados', quien=x.quien, concepto=f"{'cobrado' if cobro else 'pagado'} el {x.dia:%d/%m}, falta verlo en {cuenta['nombre'] if cuenta else 'la cuenta'}",
-                            importe=(x.pesos or x.importe) * (1 if cobro else -1), moneda='ARS' if x.pesos else x.moneda))
+        eventos.append(dict(fecha=hoy, tipo='cobrados' if entra else 'pagados', quien=quien, concepto=f"{'cobrado' if entra else 'pagado'} el {dia:%d/%m}, falta verlo en {cuenta['nombre'] if cuenta else 'la cuenta'}",
+                            importe=valor, moneda=moneda))
     return eventos
 
 

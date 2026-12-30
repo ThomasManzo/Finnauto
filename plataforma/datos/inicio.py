@@ -15,6 +15,7 @@ from .bancos import acuerdos_por_vencer, cuentas_propias, normalizar, segun_banc
 from .compromisos import con_fecha, hay_listas
 from .cruce import aviso_guardado, tiene_cruce
 from .cuentas import resumen_inicio, tiene_tango
+from .gastos import efectivo
 from .gestion import COMPROBANTE, Marcas, por_cobrar, por_su_cuenta
 from .estado_bajadas import FUENTES, panel_bajadas
 from .resumen import CANALES, MESES, bajada_entera, cubierto, limite_cobertura, nombre_mes, pantalla_mes, sin_huecos
@@ -82,6 +83,9 @@ def cajas(cliente, hoy):
     dobles = sin_repetir(por_moneda['ARS'], propias) if propias else []
     if propias:
         por_moneda['ARS'] += propias
+    for moneda in m.Moneda.values:
+        if caja := efectivo(cliente, hoy, moneda):
+            por_moneda[moneda].append(caja)
     for moneda, filas in por_moneda.items():
         con_dato = [(f, f['saldos'], sorted(f['saldos'])) for f in filas if f['saldos']]
         grupo = dict(moneda=moneda, faltan=[f['nombre'] for f in filas if not f['saldos']], sueltos=sueltos if moneda == 'ARS' else [], dobles=dobles if moneda == 'ARS' else [], total=None, cuentas=[])
@@ -93,15 +97,17 @@ def cajas(cliente, hoy):
         serie, repite = [], set()
         for dia in dias:
             lugares = [(saldos, fechas, bisect_right(fechas, dia)) for _, saldos, fechas in con_dato]
+            # La caja que se lleva acá, un día sin movimientos está quieta: no le falta el dato.
+            quietas = [bool(c.get('desde') and dia >= c['desde']) for c, _, _ in con_dato]
             # Si una cuenta todavía no tenía saldo, sumar solo las otras mostraría un salto que no existió.
             total = sum((s[f[n - 1]] for s, f, n in lugares), Decimal(0)) if all(n for _, _, n in lugares) else None
-            if total is not None and any(f[n - 1] != dia for _, f, n in lugares):
+            if total is not None and any(f[n - 1] != dia and not quieta for (_, f, n), quieta in zip(lugares, quietas)):
                 repite.add(dia)
             serie.append((dia, total))
         # El primero de la lista es solo para comparar: el gráfico muestra los 30 de después.
         repite.discard(dias[0])
         grupo.update(total=serie[-1][1], ultimo=ultimo, hace_un_mes=serie[0][1], repetidos=len(repite), repite=repite, serie=serie[1:],
-                     cuentas=[dict(nombre=c['nombre'], ids=c['ids'], valor=mostrar(s[f[-1]], 'n', moneda), fecha=f[-1], caja=c.get('caja'), importe=s[f[-1]], cierre=c.get('cierre'),
+                     cuentas=[dict(nombre=c['nombre'], ids=c['ids'], valor=mostrar(s[f[-1]], 'n', moneda), fecha=f[-1], caja=c.get('caja'), aca=c.get('aca', False), importe=s[f[-1]], cierre=c.get('cierre'),
                                    # Contra hoy: si todo se atrasó a la par, comparar entre ellas no lo mostraría.
                                    hasta=max(f[-1], c.get('hasta') or f[-1]), vieja=(hoy - max(f[-1], c.get('hasta') or f[-1])).days > DIAS_AVISO, limite=limite(s[f[-1]], c.get('descubierto'), moneda)) for c, s, f in con_dato])
         grupo['cuentas'] = juntar_efectivo(grupo['cuentas'], moneda)
@@ -117,7 +123,7 @@ def juntar_efectivo(cuentas, moneda):
     fecha = min(c['hasta'] for c in efectivo)
     suma = sum(c['importe'] for c in efectivo)
     juntas = dict(nombre='Cajas en efectivo', ids=['efectivo'], valor=mostrar(suma, 'n', moneda), importe=suma, fecha=fecha, hasta=fecha, caja=True, cierre=min((c['cierre'] for c in efectivo)),
-                  vieja=any(c['vieja'] for c in efectivo), limite=None, partes=[(c['nombre'], c['valor']) for c in efectivo])
+                  vieja=any(c['vieja'] for c in efectivo), aca=False, limite=None, partes=[(c['nombre'], c['valor']) for c in efectivo])
     return [c for c in cuentas if not c['caja']] + [juntas]
 
 

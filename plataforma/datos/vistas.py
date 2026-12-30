@@ -30,6 +30,7 @@ from .ventas import pantalla_ventas, tiene_ventas
 from .excel import exportar
 from .historial import consulta_historial, presentar
 from .inicio import cinta_publica, pantalla_inicio
+from .margenes import pantalla_margenes
 from .noticias import para_la_cinta
 
 from django.contrib.auth.decorators import login_required
@@ -78,6 +79,7 @@ def menu(request, cliente=None, actual='conexiones'):
                 interno=acceso.es_interno(), logo=logo_del_cliente(cliente) if permitidas else '', hoy=hoy,
                 cinta=cinta_publica(cliente, hoy) if permitidas else [], noticias=para_la_cinta(timezone.now()), entrada=entrada(cliente, permitidas) if permitidas else '',
                 menu_ventas='ventas' in permitidas and tiene_ventas(cliente),
+                menu_facturas='facturas' in permitidas and m.Emisor.objects.filter(cliente=cliente).exists(),  # Quien factura en su sistema no la ve.
                 con_tango=tango, con_cruce=bool(permitidas) and tiene_cruce(cliente),
                 menu_stock=bool(permitidas) and (not tango or hay_productos(cliente)))
 
@@ -252,6 +254,15 @@ def stock(request, cliente, acceso):
     contexto = dict(menu(request, cliente, 'stock'), **pantalla_stock(cliente, request.GET.get('ver', ''), request.GET.get('plazo', '')))
     anotar(acceso, cliente, Cliente, len(contexto.get('filas', [])))
     return render(request, 'datos/stock.html', contexto)
+
+
+@pantalla('mes')
+def margenes(request, cliente, acceso):
+    if not hay_productos(cliente):
+        raise Http404
+    contexto = dict(menu(request, cliente, 'stock'), **pantalla_margenes(cliente, request.GET.get('dias', ''), request.GET.get('sube', '')))
+    anotar(acceso, cliente, m.Venta, len(contexto.get('filas', [])))
+    return render(request, 'datos/margenes.html', contexto)
 
 
 @pantalla('ventas')

@@ -1,0 +1,38 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Gastos{% endblock %}
+{% block cabecera %}<h1>Gastos</h1>{% if meses|length > 1 %}<nav class="elegir" aria-label="Qué mes">{% for x in meses %}<a href="?mes={{ x|date:'Y-m' }}"{% if x == mes %} aria-current="true"{% endif %}>{{ x|date:'F'|capfirst }}</a>{% endfor %}</nav>{% endif %}{% endblock %}
+{% block contenido %}
+{% include 'datos/hecho.html' %}
+{% if puede %}<form method="post" class="renglon">{% csrf_token %}<input name="renglon" class="campo" maxlength="200" required autocomplete="off" aria-label="Qué se gastó" placeholder="{{ ejemplo }}"{% if not puesto %} autofocus{% endif %}><button class="bt p" name="accion" value="leer">Cargar</button></form>{% endif %}
+{% if error %}<p role="alert" class="arriba">{{ error }}</p>{% endif %}
+{% if puesto %}<form method="post" enctype="multipart/form-data" class="datos gasto" id="gasto">{% csrf_token %}<input type="hidden" name="envio" value="{{ puesto.envio }}">
+  <div class="campos">
+    <label class="ancho">Concepto<input name="concepto" class="campo" maxlength="200" autocomplete="off" value="{{ puesto.concepto }}"{% if not puesto.concepto %} autofocus{% endif %}></label>
+    <label>Importe<input name="importe" class="campo dato" inputmode="decimal" required autocomplete="off" value="{{ puesto.importe }}"{% if puesto.concepto and not puesto.importe %} autofocus{% endif %}></label>
+    <label>Moneda<select name="moneda" class="campo"><option value="ARS">Pesos</option><option value="USD"{% if puesto.moneda == 'USD' %} selected{% endif %}>Dólares</option></select></label>
+    <label>Tipo<select name="tipo" class="campo">{% for k, nombre in tipos %}<option value="{{ k }}"{% if puesto.tipo == k %} selected{% endif %}>{{ nombre }}</option>{% endfor %}</select></label>
+    <label>Día<input type="date" name="dia" class="campo" required value="{{ puesto.dia }}"></label>
+    <label>Cuenta<select name="cuenta" class="campo"><option value="">Elegir</option>{% for k, nombre in cuentas %}<option value="{{ k }}"{% if puesto.cuenta == k %} selected{% endif %}>{{ nombre }}</option>{% endfor %}<option value="{{ OTRA }}"{% if puesto.cuenta == OTRA %} selected{% endif %}>Otra, que no está acá</option></select></label>
+    <label data-gasto="gasto">Categoría<select name="categoria" class="campo"><option value="">Elegir</option>{% for c in categorias %}<option{% if puesto.categoria == c %} selected{% endif %}>{{ c }}</option>{% endfor %}</select></label>
+    <label data-gasto="pase">A qué cuenta<select name="hacia" class="campo"><option value="">Elegir</option>{% for k, nombre in cuentas %}<option value="{{ k }}"{% if puesto.hacia == k %} selected{% endif %}>{{ nombre }}</option>{% endfor %}<option value="{{ OTRA }}"{% if puesto.hacia == OTRA %} selected{% endif %}>Otra, que no está acá</option></select></label>
+    <label class="ancho">Ticket<input type="file" name="ticket" accept=".pdf,.jpg,.jpeg,.png"></label>
+    {% if iguales or mismo %}<div class="ancho aviso" role="alert"><h2>Parece que ya está</h2>
+      {% for f in iguales %}<p>{{ f.quien }}, <span class="plata">{{ f.texto }}</span><small>{{ f.concepto|capfirst }}{% if f.cuando %} · {{ f.cuando|date:'d/m/Y' }}{% endif %}</small><a class="bt c" href="{% url 'pago' cliente.codigo f.origen f.clave %}">{% if puesto.tipo == 'ingreso' %}Marcarlo cobrado{% else %}Marcarlo pagado{% endif %}</a></p>{% endfor %}
+      {% if mismo %}<p>{{ mismo.concepto }}<small>Cargado el {{ mismo.creado|date:'d/m/Y H:i' }}</small></p>{% endif %}
+      <button class="bt p" name="igual" value="si">Es otro, guardar igual</button><input type="hidden" name="accion" value="guardar"></div>
+    {% else %}<div class="ancho"><button class="bt p" name="accion" value="guardar">Guardar</button> <a class="lk" href="{% url 'gastos' cliente.codigo %}">Cancelar</a></div>{% endif %}
+  </div></form>{% endif %}
+{% for c in cajas %}{% if c.moneda == 'ARS' or c.hay or puede %}<{% if c.hay or c.moneda == 'ARS' %}section{% else %}div{% endif %} class="efectivo">
+  {% if c.hay or c.moneda == 'ARS' %}<h2>{{ c.nombre }}</h2>{% endif %}{% if c.hay %}<p class="gr plata{% if c.negativo %} rojo{% endif %}" title="{{ c.hay.exacto }}">{{ c.hay.corto }}</p>{% if c.diferencia %}<span class="chip {% if c.diferencia.falta %}rojo{% else %}ambar{% endif %}">{% if c.diferencia.falta %}Faltan{% else %}Sobran{% endif %} <span class="plata">{{ c.diferencia.texto }}</span></span> {% endif %}<span class="suave">Contada {% if c.dias == 0 %}hoy{% elif c.dias == 1 %}ayer{% else %}hace {{ c.dias }} días{% endif %}</span>{% endif %}
+  {% if puede %}<details class="paso"{% if contando == c.moneda %} open{% endif %}><summary>{% if c.hay %}Contar la caja{% elif c.moneda == 'ARS' %}Abrir la caja{% else %}Abrir una caja en dólares{% endif %}</summary><form method="post" class="datos">{% csrf_token %}<input type="hidden" name="envio" value="{{ c.envio }}"><input type="hidden" name="moneda" value="{{ c.moneda }}"><label>Cuánto hay<input name="importe" class="campo dato" inputmode="decimal" required autocomplete="off"></label><button class="bt p" name="accion" value="contar">Guardar</button></form></details>{% endif %}
+</{% if c.hay or c.moneda == 'ARS' %}section{% else %}div{% endif %}>{% endif %}{% endfor %}
+{% for g in por_categoria %}<section class="en-que"><div class="sh"><h2>En qué se fue{% if g.moneda == 'USD' %}, en dólares{% endif %}</h2><span class="gr plata">{{ g.total }}</span></div>
+  <table class="angosta vendido"><thead class="saltar"><tr><th>Categoría</th><th>Importe</th></tr></thead><tbody>{% for f in g.filas %}<tr><th scope="row">{{ f.nombre }}<span class="cubre" aria-hidden="true"><i style="width:{{ f.ancho }}%"></i></span></th><td class="num">{{ f.texto }}</td></tr>{% endfor %}</tbody></table></section>{% endfor %}
+<section><h2>{{ mes|date:'F'|capfirst }}</h2>
+{% if lista %}<table class="pagos"><thead class="saltar"><tr><th>Día</th><th>Concepto</th><th>Importe</th>{% if puede %}<th>Acciones</th>{% endif %}</tr></thead><tbody>{% for f in lista %}<tr>
+  <td class="cuando">{{ f.dia|date:'j M'|lower }}</td>
+  <th scope="row">{{ f.concepto }}<small>{% if f.categoria %}{{ f.categoria }} · {% endif %}{{ f.cuenta }}{% if f.hacia %} → {{ f.hacia }}{% endif %}{% if f.por %} · {{ f.por.get_username }}{% endif %}{% if f.ticket %} · <a class="lk" href="{% url 'adjunto' cliente.codigo f.ticket %}">Ver ticket</a>{% endif %}</small>{% if f.espera %}<span class="chip gris">Falta verlo en el banco</span>{% endif %}</th>
+  <td class="num{% if f.tipo == 'ingreso' %} verde{% endif %}">{% if f.tipo == 'ingreso' %}+ {% endif %}{{ f.texto }}</td>
+  {% if puede %}<td class="hacer"><form method="post">{% csrf_token %}<input type="hidden" name="gasto" value="{{ f.pk }}"><button class="bt c" name="accion" value="quitar">Quitar<span class="saltar"> {{ f.concepto }}</span></button></form></td>{% endif %}</tr>{% endfor %}</tbody></table>
+{% else %}<p class="suave">Nada cargado.</p>{% endif %}</section>
+{% endblock %}
