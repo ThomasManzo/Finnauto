@@ -10,3 +10,10 @@
 
 ## Qué no
 - Nada cambia en la Mac ni para los clientes. No se suben datos reales en esta tarea.
+
+## Qué hice (Claude, 30/12/2026)
+- Ensayo completo en la Mac con una base vacía y un dueño sin superusuario: instalar dos veces, control previo, web, tanda, respaldo, restauración en otra base.
+- Astra marcó 8 puntos. Corregidos: la web ya no recibe las claves de respaldos ni de mail, fecha del preparador, mensaje cuando queda a medias, guía para cambios
+  incompatibles y las dos pruebas. Las claves iguales en web y tanda las carga un mismo programa. El de `pg_dump` no aplica: los programas de Postgres 18
+  vienen con `embedded-postgres`; se confirma en el servidor.
+- Falta: la cuenta de Render (Thomas) y probar en el servidor de verdad.

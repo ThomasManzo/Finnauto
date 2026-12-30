@@ -11,6 +11,22 @@ databases:
     diskSizeGB: 5
     ipAllowList: []  # Cerrada a internet: solo la ven los servicios de acá abajo.
 
+envVarGroups:
+  - name: finauto-comun  # Nada de esto es secreto.
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.15
+      - key: FINAUTO_ALLOWED_HOSTS
+        value: app.finauto.com.ar
+      - key: FINAUTO_CSRF_TRUSTED_ORIGINS
+        value: https://app.finauto.com.ar
+      - key: FINAUTO_DETRAS_DE_PROXY
+        value: '1'
+      - key: FINAUTO_PROXIES_CONFIABLES
+        value: 10.0.0.0/8  # Se confirma al prenderlo: ver «Arrancar en Render» en LEEME.md.
+      - key: FINAUTO_NOTICIAS
+        value: '1'
+
 services:
   - type: web
     name: finauto-plataforma
@@ -24,32 +40,44 @@ services:
     preDeployCommand: python manage.py migrate --check  # Si falta correr «finauto-instalar», sigue andando la versión anterior.
     startCommand: gunicorn finauto.wsgi
     healthCheckPath: /salud/
-    envVars: &comunes
-      - key: PYTHON_VERSION
-        value: 3.13.15
-      - key: FINAUTO_ALLOWED_HOSTS
-        value: app.finauto.com.ar
-      - key: FINAUTO_CSRF_TRUSTED_ORIGINS
-        value: https://app.finauto.com.ar
-      - key: FINAUTO_DETRAS_DE_PROXY
-        value: '1'
-      - key: FINAUTO_PROXIES_CONFIABLES
-        value: 10.0.0.0/8  # Se confirma al prenderlo: ver «Arrancar en Render» en LEEME.md.
-      - key: FINAUTO_NOTICIAS
-        value: '1'
+    # Lo mínimo: si alguien lograra entrar por la web, no encuentra ni la clave de los respaldos ni la del mail.
+    envVars:
+      - fromGroup: finauto-comun
       - key: FINAUTO_DB_URL  # Con el usuario limitado (finauto_app), nunca con el dueño.
         sync: false
-      - key: FINAUTO_SECRET_KEY  # La misma en los dos: la tanda arma direcciones que abre la web.
+      - key: FINAUTO_SECRET_KEY
         sync: false
       - key: FINAUTO_CLAVES_CIFRADO
         sync: false
-      - key: FINAUTO_CLAVE_RESPALDO
+
+  # Bajadas, respaldo del día, avisos y señal de vida.
+  - type: cron
+    name: finauto-tanda
+    runtime: python
+    region: frankfurt
+    plan: 1c-2g
+    branch: main
+    rootDir: plataforma
+    autoDeployTrigger: 'off'
+    schedule: '*/5 * * * *'
+    buildCommand: pip install -r requirements.txt
+    startCommand: python manage.py tanda
+    # DB_URL, SECRET_KEY y CLAVES_CIFRADO tienen que ser iguales a las de la web: las carga el mismo programa en los dos lugares.
+    envVars:
+      - fromGroup: finauto-comun
+      - key: FINAUTO_DB_URL
+        sync: false
+      - key: FINAUTO_SECRET_KEY
+        sync: false
+      - key: FINAUTO_CLAVES_CIFRADO
         sync: false
       - key: FINAUTO_RESPALDO_URL
         sync: false
       - key: FINAUTO_RESPALDO_USUARIO
         sync: false
       - key: FINAUTO_RESPALDO_SECRETO
+        sync: false
+      - key: FINAUTO_CLAVE_RESPALDO
         sync: false
       - key: FINAUTO_MAIL_SERVIDOR
         sync: false
@@ -66,21 +94,8 @@ services:
       - key: FINAUTO_URL_LATIDO
         sync: false
 
-  # Bajadas, respaldo del día, avisos y señal de vida.
-  - type: cron
-    name: finauto-tanda
-    runtime: python
-    region: frankfurt
-    plan: 1c-2g
-    branch: main
-    rootDir: plataforma
-    autoDeployTrigger: 'off'
-    schedule: '*/5 * * * *'
-    buildCommand: pip install -r requirements.txt
-    startCommand: python manage.py tanda
-    envVars: *comunes
-
-  # Prepara la base antes de cada versión nueva. Es el único que conoce al usuario dueño. Se corre a mano; la fecha es solo porque Render pide una.
+  # Prepara la base antes de cada versión nueva. Es el único que conoce al usuario dueño. Se corre a mano. Render pide una fecha sí o sí:
+  # 29 de febrero. Si llegara a correr solo, no cambia nada, porque la base ya está al día.
   - type: cron
     name: finauto-instalar
     runtime: python
@@ -89,16 +104,11 @@ services:
     branch: main
     rootDir: plataforma
     autoDeployTrigger: 'off'
-    schedule: '0 7 1 1 *'
+    schedule: '0 7 29 2 *'
     buildCommand: pip install -r requirements.txt
     startCommand: python manage.py instalar
     envVars:
-      - key: PYTHON_VERSION
-        value: 3.13.15
-      - key: FINAUTO_ALLOWED_HOSTS
-        value: app.finauto.com.ar
-      - key: FINAUTO_CSRF_TRUSTED_ORIGINS
-        value: https://app.finauto.com.ar
+      - fromGroup: finauto-comun
       - key: FINAUTO_SECRET_KEY
         generateValue: true
       - key: FINAUTO_DB_URL

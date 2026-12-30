@@ -316,9 +316,15 @@ class ArranquePrueba(TransactionTestCase):
     def test_la_receta_del_servidor_no_trae_claves(self):
         """render.yaml es público: lo secreto va marcado para cargarse aparte, la base queda cerrada y nada se publica solo."""
         receta = (RAIZ / 'render.yaml').read_text()
-        for clave in ('SECRET_KEY', 'CLAVES_CIFRADO', 'CLAVE_RESPALDO', 'RESPALDO_USUARIO', 'RESPALDO_SECRETO', 'MAIL_CLAVE', 'URL_LATIDO', 'DB_CLAVE_APP'):
-            for sigue in re.findall(rf'- key: FINAUTO_{clave}\b[^\n]*\n\s+([^\n]+)', receta):
-                self.assertIn(sigue, ('sync: false', 'generateValue: true'), clave)
+        # {servicio: {variable: de dónde sale}}
+        partes = re.split(r'^  - (?:type: \w+\n    )?name: ([\w-]+).*$', receta, flags=re.M)
+        tiene = {n: dict(re.findall(r'- key: (?:FINAUTO_)?(\w+)[^\n]*\n\s+([^\n#]+?)\s*(?:#.*)?$', t, re.M)) for n, t in zip(partes[1::2], partes[2::2])}
+        cargar, web = 'sync: false', {'DB_URL', 'SECRET_KEY', 'CLAVES_CIFRADO'}
+        self.assertEqual(tiene['finauto-plataforma'], dict.fromkeys(web, cargar))  # Ni respaldos ni mail.
+        self.assertEqual(tiene['finauto-tanda'], dict.fromkeys(web | {'RESPALDO_URL', 'RESPALDO_USUARIO', 'RESPALDO_SECRETO', 'CLAVE_RESPALDO', 'MAIL_SERVIDOR',
+                                                                      'MAIL_PUERTO', 'MAIL_USUARIO', 'MAIL_CLAVE', 'MAIL_DE', 'AVISOS_PARA', 'URL_LATIDO'}, cargar))
+        self.assertEqual(tiene['finauto-instalar'], {'SECRET_KEY': 'generateValue: true', 'DB_URL': 'fromDatabase:', 'DB_CLAVE_APP': cargar})
+        self.assertEqual(set(tiene['finauto-comun']), {'PYTHON_VERSION', 'ALLOWED_HOSTS', 'CSRF_TRUSTED_ORIGINS', 'DETRAS_DE_PROXY', 'PROXIES_CONFIABLES', 'NOTICIAS'})
         self.assertIn('ipAllowList: []', receta)
         self.assertEqual(receta.count("autoDeployTrigger: 'off'"), receta.count('  - type: '))
         self.assertEqual(receta.count('connectionString'), 1)  # El usuario dueño lo conoce uno solo.

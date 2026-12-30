@@ -302,6 +302,12 @@ Nada se publica solo al subir a GitHub. Para cada versión, en este orden:
 2. Publicar y correr `finauto-instalar` (`manage.py instalar`: pone la base al día y ajusta el usuario limitado).
 3. Publicar la web y la tanda. Si se saltea el paso 2, la web no se publica y sigue andando la anterior (`migrate --check`).
 
+Entre los pasos 2 y 3 la versión anterior trabaja con la base nueva. Agregar tablas o campos no la molesta. Si una versión **saca o cambia** algo que
+la anterior usa, va en dos publicaciones, o se frenan antes la web y la tanda. Para cambiar la contraseña del usuario limitado, igual: se frenan las dos,
+se corre `finauto-instalar` y se carga la nueva en ambas.
+
+La web no recibe la clave de los respaldos ni la del mail: eso lo tiene solo la tanda.
+
 Antes de que entre un cliente: comprobar las direcciones del proxy como dice arriba, recuperar un respaldo entero en una base nueva, y correr
 `finauto-instalar` de nuevo si se restauró algo.
 
