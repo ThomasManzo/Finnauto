@@ -195,6 +195,7 @@
     }); });
     unaVez(document); resto(document);
     // Mientras se actualiza un sistema, la lista se vuelve a mirar sola. Con una ficha abierta no: se perdería lo escrito.
+    document.querySelectorAll('[data-imprimir]').forEach(function (b) { b.addEventListener('click', function () { window.print(); }); });
     if (document.querySelector('[data-refresca]')) setInterval(function () { if (!document.querySelector('dialog')) location.reload(); }, 15000);
     // Buscar dentro de la lista, sin ir al servidor: abre los tramos que tienen algo.
     var filtrar = document.getElementById('filtrar');

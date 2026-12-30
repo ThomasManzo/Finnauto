@@ -626,6 +626,74 @@ class Gasto(HechoAca):
         indexes = [models.Index(fields=('cliente', 'dia'), name='gasto_dia')]
 
 
+class Emisor(HechoAca):
+    """Con qué datos factura el cliente desde acá. Si no hay, el cliente factura en su sistema y «Facturas» no aparece."""
+    class Condicion(models.TextChoices):
+        INSCRIPTO = "inscripto", "Responsable inscripto"
+        MONOTRIBUTO = "monotributo", "Monotributo"
+        EXENTO = "exento", "IVA exento"
+
+    cuit = models.CharField(max_length=11)
+    nombre = models.CharField(max_length=120)
+    condicion = models.CharField(max_length=11, choices=Condicion.choices)
+    domicilio = models.CharField(max_length=200)
+    ingresos_brutos = models.CharField(max_length=30, blank=True)
+    inicio = models.DateField()
+    punto = models.PositiveIntegerField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("cliente",), name="emisor_unico")]
+
+
+class Factura(HechoAca):
+    """Una factura o nota hecha acá. Autorizada no se toca más: se corrige con una nota de crédito."""
+    class Estado(models.TextChoices):
+        BORRADOR = "borrador", "Borrador"
+        ENVIANDO = "enviando", "Falta confirmar"
+        AUTORIZADA = "autorizada", "Autorizada"
+
+    ambiente = models.CharField(max_length=6, default="prueba")
+    estado = models.CharField(max_length=10, choices=Estado.choices, default=Estado.BORRADOR)
+    tipo = models.PositiveSmallIntegerField()  # El código de ARCA: 1 es factura A, 6 es B, 11 es C.
+    punto = models.PositiveIntegerField()
+    numero = models.PositiveIntegerField(null=True)
+    fecha = models.DateField()
+    concepto = models.PositiveSmallIntegerField()  # 1 productos, 2 servicios, 3 las dos cosas.
+    desde = models.DateField(null=True)
+    hasta = models.DateField(null=True)
+    vence = models.DateField(null=True)
+    receptor = models.CharField(max_length=120, blank=True)
+    receptor_condicion = models.PositiveSmallIntegerField()
+    receptor_domicilio = models.CharField(max_length=200, blank=True)
+    documento_tipo = models.PositiveSmallIntegerField()
+    documento = models.CharField(max_length=11, blank=True)
+    con_iva = models.BooleanField()  # Si los precios se cargaron con el IVA adentro.
+    renglones = models.JSONField()
+    neto = dinero()
+    exento = dinero()
+    iva = dinero()
+    total = dinero()
+    alicuotas = models.JSONField(default=list)
+    asociada = models.ForeignKey("self", null=True, on_delete=models.PROTECT, related_name="notas")
+    emisor = models.JSONField(default=dict)  # Con qué datos salió, aunque después cambien.
+    cae = models.CharField(max_length=14, blank=True)
+    cae_vence = models.DateField(null=True)
+    enviada_en = models.DateTimeField(null=True)
+    motivo = models.TextField(blank=True)  # Lo último que dijo ARCA.
+    borrado_en = models.DateTimeField(null=True)
+    envio = models.UUIDField()
+
+    vinculos_cliente = ("asociada",)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("cliente", "envio"), name="factura_envio"),
+            # Dos comprobantes nunca llevan el mismo número, aunque algo falle en el medio.
+            models.UniqueConstraint(fields=("cliente", "ambiente", "tipo", "punto", "numero"), name="factura_numero"),
+            models.CheckConstraint(condition=~models.Q(estado="autorizada") | (models.Q(numero__isnull=False, borrado_en__isnull=True) & ~models.Q(cae="")), name="factura_autorizada_completa"),
+        ]
+
+
 class SobrePago(HechoAca):
     """Dice de qué pago pendiente se trata: de dónde viene y su clave, que es la misma de una bajada a otra."""
     origen = models.CharField(max_length=100, blank=True)

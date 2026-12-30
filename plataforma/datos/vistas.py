@@ -78,6 +78,7 @@ def menu(request, cliente=None, actual='conexiones'):
                 interno=acceso.es_interno(), logo=logo_del_cliente(cliente) if permitidas else '', hoy=hoy,
                 cinta=cinta_publica(cliente, hoy) if permitidas else [], noticias=para_la_cinta(timezone.now()), entrada=entrada(cliente, permitidas) if permitidas else '',
                 menu_ventas='ventas' in permitidas and tiene_ventas(cliente),
+                menu_facturas='facturas' in permitidas and m.Emisor.objects.filter(cliente=cliente).exists(),  # Quien factura en su sistema no la ve.
                 con_tango=tango, con_cruce=bool(permitidas) and tiene_cruce(cliente),
                 menu_stock=bool(permitidas) and (not tango or hay_productos(cliente)))
 

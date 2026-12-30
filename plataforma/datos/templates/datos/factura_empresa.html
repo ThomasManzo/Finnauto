@@ -1,0 +1,14 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Datos de la empresa{% endblock %}
+{% block cabecera %}<h1>Datos de la empresa</h1>{% endblock %}
+{% block contenido %}{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<form method="post" class="datos">{% csrf_token %}<div class="campos">
+  <label class="ancho">Razón social<input name="nombre" class="campo" maxlength="120" required value="{{ puesto.nombre }}"></label>
+  <label>CUIT<input name="cuit" class="campo dato" inputmode="numeric" required autocomplete="off" value="{{ puesto.cuit }}"></label>
+  <label>IVA<select name="condicion" class="campo" required><option value="">Elegir</option>{% for k, nombre in condiciones %}<option value="{{ k }}"{% if puesto.condicion == k %} selected{% endif %}>{{ nombre }}</option>{% endfor %}</select></label>
+  <label class="ancho">Domicilio comercial<input name="domicilio" class="campo" maxlength="200" required value="{{ puesto.domicilio }}"></label>
+  <label>Ingresos brutos<input name="ingresos_brutos" class="campo dato" maxlength="30" autocomplete="off" value="{{ puesto.ingresos_brutos }}"></label>
+  <label>Inicio de actividades<input type="date" name="inicio" class="campo" required value="{{ puesto.inicio }}"></label>
+  <label>Punto de venta<input name="punto" class="campo dato" inputmode="numeric" maxlength="5" required autocomplete="off" value="{{ puesto.punto }}"></label>
+  <div class="ancho"><button class="bt p">Guardar</button> <a class="lk" href="{% url 'facturas' cliente.codigo %}">Cancelar</a></div></div></form>
+{% endblock %}
