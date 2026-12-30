@@ -694,6 +694,15 @@ class Factura(HechoAca):
         ]
 
 
+class CuentaContable(HechoAca):
+    """El número que le pone el contador a cada cuenta de los asientos."""
+    nombre = models.CharField(max_length=200)
+    codigo = models.CharField(max_length=40, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('cliente', 'nombre'), name='cuenta_contable_nombre')]
+
+
 class SobrePago(HechoAca):
     """Dice de qué pago pendiente se trata: de dónde viene y su clave, que es la misma de una bajada a otra."""
     origen = models.CharField(max_length=100, blank=True)
