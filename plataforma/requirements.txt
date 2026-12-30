@@ -8,7 +8,7 @@ platformdirs==4.15.1
 psutil==7.2.2
 openpyxl==3.1.5
 et-xmlfile==2.0.0
-pypdf==6.19.0
+pypdf==7.4.2
 xlrd==2.0.2
 tzdata==2026.2; sys_platform == "win32"
 cryptography==51.0.1

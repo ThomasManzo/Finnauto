@@ -70,6 +70,8 @@ def lo_que_da(cuentas, hoy):
         ultimo, da = lecturas[-1]
         antes = [d for d, v in lecturas if abs(v - da) > 1]
         racha = [d for d, _ in lecturas if not antes or d > antes[-1]]
+        # Con muchos días sin leer en el medio no se sabe qué pasó: la racha empieza después.
+        racha = racha[max((n for n in range(1, len(racha)) if racha[n] - racha[n - 1] > VIEJO), default=0):]
         if len(racha) >= LECTURAS and ultimo - racha[0] >= FIRME and hoy - ultimo <= VIEJO and any(v > 1 for _, v in lecturas):
             firmes[cuenta] = dict(da=max(da, Decimal(0)), desde=racha[0] if antes else None)
     return firmes

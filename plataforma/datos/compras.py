@@ -70,13 +70,15 @@ def pagos_reemplazados(cliente):
         return set()
     suyos, listos = {c.pk: c for c in m.Comprobante.objects.filter(cliente=cliente, pk__in=[pk for c in suyas for pk in c.pagos])}, set()
     for c in suyas:
-        for importe, concepto, fecha in alla[normalizar(c.nombre)]:
+        for pago in list(alla[normalizar(c.nombre)]):
+            importe, concepto, fecha = pago
             dice = [q for q in map(normalizar, PARTES) if q in concepto]  # Con anticipo y saldo iguales, el nombre dice cuál es.
             iguales = [p for pk in c.pagos if pk not in listos and (p := suyos.get(pk)) and abs(importe - p.importe) <= max(1, p.importe / 100)
                        and (len(dice) != 1 or normalizar(p.concepto).startswith(dice[0]))]
             cual = min(iguales, key=lambda p: abs((date.fromisoformat(fecha[:10]) - p.vence).days) if fecha else 0, default=None)
             if cual:
                 listos.add(cual.pk)
+                alla[normalizar(c.nombre)].remove(pago)  # Otra compra con el mismo nombre no lo puede usar de nuevo.
     return listos
 
 

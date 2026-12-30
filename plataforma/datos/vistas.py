@@ -287,8 +287,8 @@ def mes(request, cliente, acceso):
         con_movs = []  # Un extracto suelto no es todo el mes: sus otras cuentas entran por otro lado.
     meses, ultimo = meses_disponibles(cliente) if online else (con_movs, meses_con_movimientos(movs)[0])
     # Un mes que por ahora solo tiene gastos cargados también se puede ver.
-    meses = sorted({*meses, *con_movs, *(x for v in a_mano if meses and (x := f"{v['fecha']:%Y-%m}") > meses[-1])}, reverse=True)
-    elegido = request.GET.get('mes') or ultimo
+    meses = sorted({*meses, *con_movs, *(x for v in a_mano if (x := f"{v['fecha']:%Y-%m}") > (meses[-1] if meses else ''))}, reverse=True)
+    elegido = request.GET.get('mes') or ultimo or next(iter(meses), None)
     contexto.update(meses=[(m, nombre_mes(m)) for m in meses], mes=elegido, nombre_mes=nombre_mes(elegido))
     try:
         if elegido:

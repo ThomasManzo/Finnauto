@@ -193,6 +193,12 @@ conservan el usuario del sistema operativo. Consultar la auditoría también dej
 Las fechas incluyen el día completo en Buenos Aires. Por defecto muestra los 50 más recientes
 y avisa si hay más. El registro es privado: no subir su salida a git.
 
+Cuando alguien de finauto entra desde un navegador que no había usado, queda anotado (`equipo_nuevo`) y la tanda manda un mail a
+`FINAUTO_AVISOS_PARA`. No le pide nada más a la persona. El navegador guarda una marca firmada que solo viaja a la pantalla de ingreso.
+
+Cada página sale con una regla (`PaginaCerrada`) que le dice al navegador que solo corra nuestros archivos y no mande nada a otro sitio.
+Por eso no hay programas escritos adentro de las plantillas: van en `static/datos/pantalla.js`.
+
 Después de 3 fallos por nombre de usuario o 20 por IP en 15 minutos, el ingreso queda bloqueado
 hasta 15 minutos después del último fallo. Los intentos bloqueados no estiran ese plazo.
 Los pedidos simultáneos esperan por usuario e IP antes de comprobar el límite. La sesión rota

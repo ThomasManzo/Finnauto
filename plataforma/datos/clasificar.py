@@ -25,12 +25,13 @@ SIN_NOMBRE = re.compile(r'(?:COMPRA|CREDITO|DEBITO|TRANSF\w*|TRF|INMED\w*|PROVEE
 def clave(detalle, dia, cuenta, importe, moneda='ARS'):
     texto = normalizar(detalle)
     cuit = next((n for n in re.findall(r'(?<!\d)\d{11}(?!\d)', texto) if cuit_valido(n)), None)
+    otra = f' {moneda}' * (moneda != 'ARS')  # Lo que se dice de los pesos no se aplica solo a los dólares.
     if cuit:
-        return cuit
+        return cuit + otra
     texto = ' '.join(re.sub(r'\d[\d.,/-]{2,}', ' ', texto).split())
     if SIN_NOMBRE.fullmatch(texto) or not texto:
-        return f'{texto[:120]}|{dia}|{normalizar(cuenta)[:40]}|{abs(Decimal(importe)):.2f}' + f' {moneda}' * (moneda != 'ARS')
-    return texto[:200]
+        return f'{texto[:120]}|{dia}|{normalizar(cuenta)[:40]}|{abs(Decimal(importe)):.2f}' + otra
+    return texto[:190] + otra
 
 
 def reglas(cliente):

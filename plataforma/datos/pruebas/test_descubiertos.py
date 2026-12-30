@@ -141,6 +141,11 @@ class Descubiertos(BancosPrueba):
         self.assertEqual(self.dice(), [])
         self.assertEqual(lo_que_da(leer_lecturas(self.a), HOY + timedelta(days=30)), {})  # Una lectura vieja tampoco dice nada.
 
+    def test_lecturas_sueltas_en_el_ano_no_son_firmes(self):
+        self.poner(('GALICIA', 1000, None))
+        self.pantalla((-300, 700), (-150, 700), (0, 700))
+        self.assertEqual(self.dice(), [])
+
     def test_un_banco_que_nunca_lo_sumo_no_se_da_por_caido(self):
         self.poner(('GALICIA', 1000, None))
         self.pantalla((-21, -500), *((n, 0) for n in range(-20, 1)))  # El primer día había un cheque retenido.

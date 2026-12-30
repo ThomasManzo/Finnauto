@@ -1,6 +1,8 @@
 """Gastos y caja en efectivo. Todo inventado y un «hoy» fijo: martes 22 de diciembre de 2026."""
+from collections import Counter
 from datetime import date, timedelta
 from decimal import Decimal
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
@@ -194,6 +196,14 @@ class Gastos(BancosPrueba):
         self.assertEqual([e['importe'] for e in falta_en_el_saldo(self.a, HOY)], [-100])
         m.SaldoDiario.objects.update(fecha=HOY - timedelta(days=1))  # Sin el saldo de hoy no alcanza.
         self.assertEqual(len(falta_en_el_saldo(self.a, HOY)), 2)
+
+    def test_el_mismo_movimiento_por_dos_lados_explica_uno_solo(self):
+        ids = ['ARS Galicia 1', 'ARS GALICIA 1']
+        self.guardar(importe='100', cuenta=self.banco(900, HOY))
+        self.guardar('Otra cosa', importe='100', cuenta='ARS Galicia 1')
+        cuentas = {ids[0]: dict(nombre='Galicia', moneda='ARS', hasta=HOY, aca=False, ids=ids)}
+        with patch('datos.gestion.cuentas_de_pago', return_value=cuentas), patch('datos.gestion.de_hoy', return_value=(Counter({(ids[0], -100): 1}), Counter({(ids[1], -100): 1}))):
+            self.assertEqual(len(falta_en_el_saldo(self.a, HOY)), 1)
 
     def test_otra_cuenta_no_toca_la_caja(self):
         self.contar('500')

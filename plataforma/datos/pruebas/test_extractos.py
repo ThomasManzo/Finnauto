@@ -185,6 +185,15 @@ class ExtractosPrueba(TestCase):
         # Con el mismo número pero sin el pago del otro lado, es una cobranza.
         self.assertEqual({d['importe']: d['categoria'] == 'Transferencia Interna' for d in datos(self.a, BANCO)}, {'-300': True, '300.00': True, '45.00': False})
 
+    def test_cada_pago_de_enfrente_explica_un_solo_pase(self):
+        self.bancos([fila(SALDOS, -2, banco='GALICIA', cuenta='0007777-1 070-1')], [fila(BANCO, -2, cuenta='GALICIA 0007777-1 070-1', importe=-300, categoria='Proveedores MP y Logist.')])
+        self.cargar(galicia([(-2, 'TRANSFERENCI 77771070 1', 300), (-1, 'TRANSFERENCI 77771070 1', 300)]), otra=GALICIA)
+        self.assertEqual(sorted(d['categoria'] == 'Transferencia Interna' for d in datos(self.a, BANCO) if d['importe'] == '300.00'), [False, True])
+
+    def test_el_mismo_cierre_con_otros_movimientos_no_alcanza(self):
+        self.lista([(-1, 700, 'Otros')], [(-1, 1000)])
+        self.assertIn('no coinciden', self.cargar(self.subir(galicia([(-1, 'x', 45)], 1000)), GALICIA, bien=False))
+
     def test_un_saldo_que_coincide_de_casualidad_no_alcanza(self):
         x = self.subir(macro([(-3, 'a', 500), (-2, 'b', 8000), (-1, 'c', -1000)], 500))
         self.bancos([fila(SALDOS, n, banco='MACRO', cuenta='3-033-0000012345-1', saldo=s) for n, s in ((-3, 1000), (-2, 2000), (-1, 3000))], [fila(BANCO, -9)])

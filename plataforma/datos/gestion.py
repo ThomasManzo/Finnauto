@@ -157,10 +157,10 @@ def cheques_usados(cliente, cobros=False):
 
 
 def de_hoy(cliente, hoy):
-    """Lo que los bancos ya muestran hoy: {(cuenta, importe): cuántas veces}. El saldo de hoy ya lo tiene."""
+    """Lo que los bancos ya muestran hoy, por donde llega: el banco conectado y la planilla. Cada una es {(cuenta, importe): cuántas veces}. El saldo de hoy ya lo tiene."""
     from .bancos import datos, normalizar
     conectados = m.Movimiento.objects.filter(cliente=cliente, fuente='galicia_movimientos.csv', fecha=hoy).values_list('moneda', 'cuenta__entidad', 'cuenta__identificador', 'monto')
-    return Counter((f'{moneda} {entidad} {numero}', monto) for moneda, entidad, numero, monto in conectados) + Counter(
+    return Counter((f'{moneda} {entidad} {numero}', monto) for moneda, entidad, numero, monto in conectados), Counter(
         (f"ARS {normalizar(d['cuenta'])}", Decimal(d['importe'])) for d in datos(cliente, 'Banco_movimientos') if d['fecha'] == str(hoy))
 
 
@@ -172,17 +172,17 @@ def falta_en_el_saldo(cliente, hoy):
     cuentas = cuentas_de_pago(cliente, hoy) if marcas or gastos else {}
     mercado = {f'{moneda} Mercado Pago {i}' for moneda, i in m.Cuenta.objects.filter(cliente=cliente, entidad='Mercado Pago').values_list('moneda', 'identificador')} if marcas or gastos else set()
     eventos = []
-    vistos = de_hoy(cliente, hoy) if cuentas else Counter()
+    vistos, usados = de_hoy(cliente, hoy) if cuentas else (), Counter()
 
     def ya_esta(clave, dia, valor):
         if ya_figura(clave, dia, cuentas, hoy):
             return True
         cuenta = la_cuenta(cuentas, clave)
         ids = cuenta['ids'] if cuenta and dia == hoy <= cuenta['hasta'] else ()  # Sin el saldo de hoy, el movimiento solo no alcanza.
-        este = next(((i, valor) for i in ids if vistos[i, valor] > 0), None)
-        if este:
-            vistos[este] -= 1  # Cada movimiento del banco explica uno solo.
-        return este is not None
+        # El mismo movimiento puede llegar por los dos lados: vale el que trae más. Cada uno explica uno solo.
+        hay = max((sum(v[i, valor] for i in ids) for v in vistos), default=0) > usados[tuple(ids), valor]
+        usados[tuple(ids), valor] += hay
+        return hay
     movio = [(x.cuenta, x.dia, (x.pesos or x.importe) * (1 if es_cobro(x.origen) else -1), 'ARS' if x.pesos else x.moneda, x.quien, False) for x in marcas]
     movio = [x for x in movio if not ya_esta(*x[:3])]
     for g in gastos:

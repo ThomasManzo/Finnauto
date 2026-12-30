@@ -89,6 +89,14 @@ def reunir(cliente, desde, hasta):
         del_mismo[x.entidad].add(x.identificador)
     nombre = lambda c: f'{c.entidad} {c.identificador}' if len(del_mismo[c.entidad]) > 1 else c.entidad
     recibidos = set(pases.values())
+    vinieron, con_algo = defaultdict(set), set()
+    for x in banco:
+        vinieron[nombre(x.cuenta), x.monto].add(x.fecha)
+        con_algo.add((nombre(x.cuenta), x.fecha))
+
+    def ya_vino(cuenta, dia, importe):
+        """El banco conectado trajo ese día, o el mismo importe muy cerca. Un día que no trajo se completa con lo de la planilla o el extracto."""
+        return (cuenta, dia) in con_algo or any(abs((x - dia).days) <= 3 for x in vinieron.get((cuenta, importe), ()))
     for x in banco:
         if desde <= x.fecha < hasta:
             anotar(x.fecha, nombre(x.cuenta), x.monto, x.moneda, PASES if x in recibidos else del_banco(x.descripcion), x.descripcion)
@@ -109,7 +117,7 @@ def reunir(cliente, desde, hasta):
         for d in datos(cliente, solapa):
             dia = date.fromisoformat(d['fecha'])
             cuenta, dias = iguales.get(normalizar(d['cuenta']), (' '.join(d['cuenta'].split()), None))
-            if desde <= dia < hasta and not (dias and dias['a'] <= dia <= dias['b']):
+            if desde <= dia < hasta and not (dias and dias['a'] <= dia <= dias['b'] and ya_vino(cuenta, dia, Decimal(d['importe']))):
                 categoria = ' '.join((d.get('categoria') or '').split())
                 contra = IGUALES.get(normalizar(categoria), categoria)
                 anotar(dia, cuenta, Decimal(d['importe']), 'ARS', del_banco(d.get('concepto')) if contra == SIN_CLASIFICAR and solapa == 'Banco_movimientos' else contra, d.get('concepto') or d.get('leyenda'))

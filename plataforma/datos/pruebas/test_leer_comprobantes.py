@@ -78,6 +78,7 @@ class LectorPrueba(SimpleTestCase):
             r = self.leer(pdf(CORTADA.replace('Moneda: Pesos Argentinos', renglon), [codigo or dict(cortado=56)]))
             return r.get('importe'), r.get('moneda')
         self.assertEqual((plata('Moneda: Dólares'), plata('Son U$S'), plata('Condición: contado')), (('1000000.75', 'USD'), (None, None), ('1000000.75', 'ARS')))
+        self.assertEqual((plata('Moneda: EUR'), plata('Moneda: BRL')), ((None, None), (None, None)))
         self.assertEqual(plata('', moneda='060'), (None, None))  # Euros.
 
     def test_el_numero_de_un_remito_no_es_el_de_la_factura(self):
@@ -90,6 +91,7 @@ class LectorPrueba(SimpleTestCase):
             return r and str(r)
         self.assertEqual(vence('Vencimiento CAE: 20/12/2026\nVto. CAE: 20/12/2026\nCAE Vencimiento: 20/12/2026\nFecha de Vto. de CAE: 20/12/2026'), None)
         self.assertEqual((vence('CAE: 86000000000001\nVencimiento: 20/12/2026'), vence('Vencimiento: 20/12/2026\nCAE: 1')), (None, None))
+        self.assertEqual(vence('CAE 12345678901234 Vencimiento: 20/12/2026'), None)
         self.assertEqual(vence('Vencimiento: 30/12/2026\nVencimiento: 31/12/2026'), None)      # Dos distintos: no se elige.
         self.assertEqual(vence('Vencimiento: 30/12/2025'), None)                                # Antes de la factura.
         self.assertEqual(vence('Condición de venta: Contado'), '2026-12-10')
@@ -215,10 +217,13 @@ class CargarLeyendoPrueba(TestCase):
         with patch.object(lectura, 'cuit_propio', return_value=NUESTRO):
             r = self.elegir(foto(cuit=int(NUESTRO), nroDocRec=int(OTRO)), 'f.png')
             self.assertContains(r, 'Pasarla a Por cobrar')
-            self.assertContains(self.elegir(foto(cuit=int(NUESTRO), nroDocRec=int(OTRO)), 'f.png', concepto='Venta feria'), 'name="concepto" value="Venta feria"')
+            self.assertContains(self.elegir(foto(cuit=int(NUESTRO), nroDocRec=int(OTRO)), 'f.png', concepto='Venta feria'), 'autocomplete="off" value="Venta feria"')
             # Con un botón pasa al otro lado, sin subirla de nuevo.
-            r = self.client.post('/c/a/cobros/cargar/', dict(leer='1', moneda='ARS', borrador=r.context['borrador'].pk))
+            r = self.client.post('/c/a/cobros/cargar/', dict(leer='pasar', moneda='ARS', fecha=str(HOY), borrador=r.context['borrador'].pk))
             self.assertEqual(self.ver(r, 'concepto', 'importe', 'fecha'), ('Factura A 0003-00000237', '1.185.800,50', '2026-12-10'))
+            # Lo que ya se corrigió viaja con ella; que estuviera pagada, no.
+            r = self.client.post('/c/a/cobros/cargar/', dict(leer='pasar', moneda='ARS', importe='900', fecha='2026-12-09', pagado='1', borrador=r.context['borrador'].pk))
+            self.assertEqual(self.ver(r, 'importe', 'fecha', 'pagado'), ('900', '2026-12-09', ''))
             r = self.elegir(foto(cuit=int(NUESTRO), nroDocRec=int(OTRO)), 'f.png')
             self.assertEqual(self.ver(r, 'importe'), ('',))
             self.assertContains(self.elegir(foto(), 'f.png', lado='cobros'), 'Pasarla a Por pagar')

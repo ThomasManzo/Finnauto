@@ -165,6 +165,14 @@ class ComprasPrueba(test_stock.StockPrueba):
         self.assertContains(self.hacer('llego', 400, dia=str(HOY)), 'se cambia ahí', status_code=400)
         self.assertContains(self.client.get('/c/a/compras/'), 'En camino, según la planilla')
 
+    def test_dos_compras_con_el_mismo_nombre_no_usan_el_mismo_pago(self):
+        self.cargar()
+        primera = m.Compra.objects.get()
+        self.cargar(nombre='Otra inventada', igual='si')
+        m.Compra.objects.exclude(pk=primera.pk).update(nombre=primera.nombre)
+        self.carga('Contenedor_pagos', contenedor=primera.nombre, fecha='2027-01-10', concepto='saldo', moneda='USD', importe='175', estado='previsto')
+        self.assertEqual(sorted(p[1] for p in self.pagos()), [75, 75, 175, 175])
+
     def test_anticipo_y_saldo_iguales(self):
         self.cargar(anticipo='125', saldo='125')
         self.carga('Contenedor_pagos', contenedor='Compra uno', fecha='2027-01-10', concepto='Saldo', moneda='USD', importe='125', estado='previsto')

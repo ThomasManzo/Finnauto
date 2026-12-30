@@ -124,11 +124,15 @@ def marcar_pases(filas, nuevas):
     fichas = [{'Fecha': date.fromisoformat(d['fecha']), 'Importe': float(d['importe']), 'Banco / Cuenta': d['cuenta'], 'Categoria': d.get('categoria') or '', 'Observaciones': d.get('notas') or ''} for d in cerca]
     # Entre dos cuentas del mismo banco, a veces lo único que lo dice es el número de la otra cuenta escrito en el concepto.
     numeros = {d['cuenta']: clave_cuenta(d['cuenta'])[1] for d in (*filas, *nuevas)}
+    usadas = set()  # Cada movimiento de enfrente explica un solo pase.
     for d, f in zip(nuevas, fichas[-len(nuevas):]):  # Lo nuevo quedó al final; lo que ya vino clasificado no se toca.
         cifras = re.sub(r'\D', '', d.get('concepto') or '')
         nombradas = {cuenta for cuenta, n in numeros.items() if len(n) >= 7 and n in cifras and cuenta != d['cuenta']}
         # El número solo no alcanza (podría ser el de una factura): del otro lado tiene que estar el mismo importe.
-        if f['Categoria'] in pases().CORREGIBLES and any(o['cuenta'] in nombradas and Decimal(o['importe']) == -Decimal(d['importe']) and abs(date.fromisoformat(o['fecha']) - date.fromisoformat(d['fecha'])) <= CERCA for o in cerca):
+        lejos = lambda n: abs(date.fromisoformat(cerca[n]['fecha']) - date.fromisoformat(d['fecha']))
+        enfrente = min((n for n, o in enumerate(cerca) if n not in usadas and o['cuenta'] in nombradas and Decimal(o['importe']) == -Decimal(d['importe']) and lejos(n) <= CERCA), key=lejos, default=None) if f['Categoria'] in pases().CORREGIBLES else None
+        if enfrente is not None:
+            usadas.add(enfrente)
             f.update({'Categoria': pases().INTERNA, 'Medio de Pago': 'Transferencia', 'Observaciones': ' · '.join(p for p in ('INTERNO (no es ingreso ni gasto)', f['Observaciones']) if p)})
     pases().marcar(fichas)
     for d, f in zip(cerca, fichas):
@@ -206,7 +210,9 @@ def coincide(extracto, saldos, estan):
         otro = saldos[date.fromisoformat(dia)]
         propios, otros = (Counter(Decimal(d['importe']) for d in filas if d['fecha'] == dia) for filas in (extracto.movimientos, estan))
         empieza, empezaba = (cierre - sum(c.elements()) for cierre, c in ((saldo, propios), (otro, otros)))
-        iguales += bool(otro == saldo and saldo) or abs(empieza - empezaba) <= CENTAVOS and (propios <= otros or otros <= propios) and bool(propios & otros or empieza)
+        # Con un solo día en común, el mismo cierre con movimientos todos distintos puede ser casualidad.
+        cierra = otro == saldo and saldo and (len(dias) > 1 or not propios or not otros or propios & otros)
+        iguales += bool(cierra) or abs(empieza - empezaba) <= CENTAVOS and (propios <= otros or otros <= propios) and bool(propios & otros or empieza)
         repetidos, total = repetidos + (propios & otros).total(), total + propios.total()
     return iguales * 2 > len(dias) or repetidos >= 3 and repetidos * 2 > total
 

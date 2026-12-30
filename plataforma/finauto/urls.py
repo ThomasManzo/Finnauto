@@ -1,8 +1,8 @@
-from django.contrib.auth.views import LoginView, LogoutView
+from django.contrib.auth.views import LogoutView
 from django.urls import path
 
 from datos.recepcion import recibir
-from datos.seguridad import ElegirClave
+from datos.seguridad import ElegirClave, Entrar
 from datos.vistas_conexiones import computadoras, conexion, conexiones
 from datos.vistas_compras import cargar_compra, compra, compras
 from datos.vistas_descubiertos import descubiertos
@@ -58,7 +58,7 @@ urlpatterns = [
     path("c/<slug:codigo>/historial/", historial, name="historial"),
     path("recibir/<slug:codigo>/<slug:tipo>/", recibir, name="recibir"),
     path("estado/", estado, name="estado"),
-    path("cuentas/entrar/", LoginView.as_view(), name="login"),
+    path("cuentas/entrar/", Entrar.as_view(), name="login"),
     path("cuentas/clave/", ElegirClave.as_view(), name="clave"),
     path("cuentas/salir/", LogoutView.as_view(), name="logout"),
 ]

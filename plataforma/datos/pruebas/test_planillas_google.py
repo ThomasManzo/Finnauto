@@ -93,6 +93,14 @@ class PlanillasGoogle(Carpetas):
         self.google.pedidos.clear()
         return salida.getvalue()
 
+    def test_una_planilla_vacia_no_reemplaza_a_la_buena(self):
+        self.guardar()
+        self.pasada()
+        buena = self.archivo.read_bytes()
+        self.google.excel, self.google.milesimas = self.google.libro(None), '124'
+        self.assertFalse(self.pasada(forzar=True)[0])
+        self.assertEqual(self.archivo.read_bytes(), buena)
+
     def test_guarda_el_permiso_cifrado_y_solo_si_google_lo_acepta(self):
         self.google.error = {'pase': 401}
         for malo in (self.permiso, '{}', 'x', '[]', self.permiso.replace('service_account', 'authorized_user'), self.permiso.replace('gserviceaccount', 'ejemplo')):

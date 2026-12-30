@@ -10,14 +10,16 @@ from pathlib import Path
 from smtplib import SMTPAuthenticationError
 from unittest.mock import patch
 
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.core import mail
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import connection
-from django.test import SimpleTestCase, TestCase, TransactionTestCase, override_settings
+from django.test import Client, SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
-from datos import avisos, bajadas as b, models as m, tanda
+from datos import avisos, bajadas as b, models as m, seguridad, tanda
 from datos.pruebas.test_bajadas_propias import respuesta
 
 CON_MAIL = dict(EMAIL_HOST='mail.ejemplo.test', DEFAULT_FROM_EMAIL='finauto@ejemplo.test',
@@ -189,6 +191,108 @@ class TandaPrueba(TestCase):
             salida = self.tanda(falla=True)
         self.assertIn('ejemplo-b · dolar: Bajada publicada.', salida)
         self.assertNotIn('privado', str(log.output))
+
+
+@override_settings(**CON_MAIL)
+class EquipoNuevoPrueba(TestCase):
+    CLAVE = 'clave-inventada-larga-1'
+
+    def setUp(self):
+        self.jefe = self.persona('jefe-inventado', equipo=True)
+
+    def persona(self, nombre, equipo=False):
+        p = get_user_model().objects.create_user(nombre, password=self.CLAVE)
+        if equipo:
+            p.user_permissions.add(Permission.objects.get(codename='ver_todos_los_clientes'))
+        return p
+
+    def entrar(self, donde, nombre='jefe-inventado', clave=None):
+        return donde.post('/cuentas/entrar/', {'username': nombre, 'password': clave or self.CLAVE}, headers={'user-agent': 'Mozilla (Macintosh) Chrome/1 <b>x</b>'})
+
+    def nuevos(self):
+        return m.RegistroAcceso.objects.filter(accion='equipo_nuevo').count()
+
+    def test_avisa_una_vez_por_equipo(self):
+        casa, otro = Client(), Client()
+        self.assertEqual(self.entrar(casa, clave='mal').status_code, 200)
+        self.assertEqual(self.nuevos(), 0)
+        self.assertEqual(self.entrar(casa).status_code, 302)
+        marca = casa.cookies['finauto_equipo']
+        self.assertEqual((marca['path'], marca['httponly'], marca['samesite']), ('/cuentas/entrar/', True, 'Strict'))
+        self.entrar(casa)
+        self.assertEqual(self.nuevos(), 1)
+        self.assertEqual(avisos.avisar_equipos_nuevos(timezone.now())[1], True)
+        self.assertEqual(avisos.avisar_equipos_nuevos(timezone.now()), ('', True))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn('Chrome en Mac', mail.outbox[0].body)
+        self.assertNotIn('<b>', mail.outbox[0].body)
+        self.entrar(otro)
+        self.assertEqual(self.nuevos(), 2)
+
+    def test_una_marca_inventada_no_sirve(self):
+        c = Client()
+        c.cookies['finauto_equipo'] = f'[{self.jefe.pk}]:inventada'
+        self.entrar(c)
+        self.assertEqual(self.nuevos(), 1)
+
+    def test_la_marca_de_uno_no_vale_para_otro_y_el_cliente_no_avisa(self):
+        c = Client()
+        self.persona('cliente-inventado')
+        self.persona('otro-del-equipo', equipo=True)
+        self.entrar(c, 'cliente-inventado')
+        self.assertEqual(self.nuevos(), 0)
+        self.entrar(c)
+        self.entrar(c, 'otro-del-equipo')
+        self.assertEqual(self.nuevos(), 2)
+        self.entrar(c)
+        self.assertEqual(self.nuevos(), 2)
+
+    def test_cambiar_la_clave_vuelve_a_avisar_y_cada_marca_vence_sola(self):
+        c = Client()
+        self.persona('otro-del-equipo', equipo=True)
+        self.entrar(c)
+        self.entrar(c, 'otro-del-equipo')
+        self.jefe.set_password('otra-clave-inventada-2')
+        self.jefe.save()
+        self.entrar(c, clave='otra-clave-inventada-2')
+        self.assertEqual(self.nuevos(), 3)
+        with patch.object(seguridad.Entrar, 'DURA', -1):
+            self.entrar(c, 'otro-del-equipo')
+        self.assertEqual(self.nuevos(), 4)
+
+    def test_un_cliente_que_pasa_al_equipo_avisa(self):
+        c, p = Client(), self.persona('cliente-inventado')
+        self.entrar(c, 'cliente-inventado')
+        self.assertNotIn('finauto_equipo', c.cookies)
+        p.user_permissions.add(Permission.objects.get(codename='ver_todos_los_clientes'))
+        self.entrar(c, 'cliente-inventado')
+        self.assertEqual(self.nuevos(), 1)
+
+    def test_uno_viejo_sin_avisar_no_se_pierde(self):
+        self.entrar(Client())
+        self.assertTrue(avisos.avisar_equipos_nuevos(timezone.now() + timedelta(days=40))[1])
+        self.assertEqual(len(mail.outbox), 1)
+
+    @override_settings(FINAUTO_AVISOS_PARA=['uno@ejemplo.test', 'dos@ejemplo.test'])
+    def test_si_a_uno_no_le_llega_se_insiste_solo_con_ese(self):
+        self.entrar(Client())
+        with patch.object(avisos, 'mandar_mail', side_effect=lambda a, t, para: para == ['uno@ejemplo.test']):
+            self.assertFalse(avisos.avisar_equipos_nuevos(timezone.now())[1])
+        self.assertTrue(avisos.avisar_equipos_nuevos(timezone.now())[1])
+        self.assertEqual([c.to for c in mail.outbox], [['dos@ejemplo.test']])
+
+    @override_settings(EMAIL_HOST='')
+    def test_sin_mail_lo_dice(self):
+        self.entrar(Client())
+        mensaje, bien = avisos.avisar_equipos_nuevos(timezone.now())
+        self.assertIn('Falta configurar el mail', mensaje)
+        self.assertFalse(bien)
+
+    def test_las_paginas_solo_corren_lo_nuestro(self):
+        regla = self.client.get('/cuentas/entrar/')['Content-Security-Policy']
+        self.assertIn("script-src 'self';", regla)
+        self.assertIn("default-src 'none'", regla)
+        self.assertNotIn('Content-Security-Policy', self.client.get('/salud/'))
 
 
 class SenalPrueba(SimpleTestCase):
