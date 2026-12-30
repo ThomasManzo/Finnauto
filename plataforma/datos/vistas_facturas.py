@@ -12,6 +12,7 @@ from django.utils import timezone
 from django.utils.safestring import mark_safe
 
 from . import arca, models as m
+from .acceso import es_del_equipo
 from .facturas import A_MONOTRIBUTO, CLASES, CONCEPTOS, CONDICIONES, CREDITO, CUIT, DE_TIPO, DNI, FACTURA, FINAL, IVA, MONOTRIBUTO, PRODUCTOS, RENGLONES, SIN_IVA, Facturador, titulo
 from .lectura import con_guiones
 from .tablas import mostrar
@@ -24,6 +25,12 @@ BASICOS = 2
 
 def plata(n):
     return mostrar(Decimal(n), 'n', 'ARS')
+
+
+def cantidad(n):
+    """Con hasta tres decimales: cortarla en dos cambiaría el importe al volver a guardar."""
+    entero, _, resto = f'{Decimal(n):,f}'.partition('.')
+    return entero.replace(',', '.') + (f',{resto}' if (resto := resto.rstrip('0')) else '')
 
 
 def en_lista(f):
@@ -56,7 +63,7 @@ def empresa(request, cliente, acceso):
             return redirect('facturas', codigo=cliente.codigo)
         except ValidationError as x:
             error = x.messages[0]
-    return render(request, 'datos/factura_empresa.html', dict(menu(request, cliente, 'facturas'), puesto=puesto, error=error, condiciones=m.Emisor.Condicion.choices), status=400 if error else 200)
+    return render(request, 'datos/factura_empresa.html', dict(menu(request, cliente, 'facturas'), puesto=puesto, error=error, fijo=e is not None and not es_del_equipo(request.user), condiciones=m.Emisor.Condicion.choices), status=400 if error else 200)
 
 
 def puesto_de(f):
@@ -64,7 +71,7 @@ def puesto_de(f):
     fecha = lambda d: d.isoformat() if d else ''
     n = lambda v: mostrar(Decimal(v), 'n').removesuffix(',00')
     return dict({k: getattr(f, k) for k in ('receptor', 'receptor_domicilio', 'documento')}, receptor_condicion=str(f.receptor_condicion), concepto=str(f.concepto), fecha=fecha(f.fecha), desde=fecha(f.desde), hasta=fecha(f.hasta), vence=fecha(f.vence),
-                con_iva='si' if f.con_iva else 'no', clase=DE_TIPO[f.tipo][1]), [dict(detalle=r['detalle'], cantidad=n(r['cantidad']), precio=n(r['precio']), iva=r['iva']) for r in f.renglones]
+                con_iva='si' if f.con_iva else 'no', clase=DE_TIPO[f.tipo][1]), [dict(detalle=r['detalle'], cantidad=cantidad(r['cantidad']), precio=n(r['precio']), iva=r['iva']) for r in f.renglones]
 
 
 @pantalla_que_guarda('facturas')
@@ -113,7 +120,7 @@ def papel(f, emisor):
     """Todo lo que lleva impreso el comprobante."""
     letra, clase = DE_TIPO[f.tipo]
     e = f.emisor or dict({k: getattr(emisor, k) for k in ('cuit', 'nombre', 'condicion', 'domicilio', 'ingresos_brutos')}, inicio=emisor.inicio.isoformat())
-    filas = [dict(detalle=r['detalle'], cantidad=mostrar(Decimal(r['cantidad']), 'n').removesuffix(',00'), iva=dict(TASAS).get(r['iva'], ''), subtotal=plata(r['neto' if letra == 'A' else 'final']),
+    filas = [dict(detalle=r['detalle'], cantidad=cantidad(r['cantidad']), iva=dict(TASAS).get(r['iva'], ''), subtotal=plata(r['neto' if letra == 'A' else 'final']),
                   unidad=plata((Decimal(r['neto' if letra == 'A' else 'final']) / Decimal(r['cantidad'])).quantize(Decimal('0.01')))) for r in f.renglones]
     qr = ''
     if f.cae:

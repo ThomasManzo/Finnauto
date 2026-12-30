@@ -53,6 +53,17 @@ class Asientos(test_bancos.Base):
         self.assertEqual(self.sumas(), {'Galicia': (1000, 230), 'Mercado Pago': (1500, 1137), PASES: (1000, 1000), 'Impuesto al cheque': (30, 0), SIN_CLASIFICAR: (207, 0), 'Cobros de Mercado Pago': (0, 1500),
                                         'Pagos con Mercado Pago': (90, 0), 'Devoluciones a compradores': (40, 0)})
 
+    def test_la_misma_cuenta_por_dos_caminos_entra_una_vez(self):
+        self.conectados()
+        g = m.Cuenta.objects.get(cliente=self.cliente, entidad='Galicia')
+        for dia in ('2026-11-05', '2026-11-06'):
+            m.SaldoDiario.objects.create(cliente=self.cliente, cuenta=g, moneda='ARS', fuente='galicia_saldo.csv', fecha=dia, saldo=770)
+            self.carga('Banco_saldos', fecha=dia, banco='GALICIA', cuenta='1', saldo='770')
+        self.mov('2026-11-06', -200, 'Proveedores')
+        self.mov('2026-11-02', -50, 'Proveedores')  # De antes de conectarla: solo está acá.
+        r = self.sumas()
+        self.assertEqual((r['Galicia'], r['Proveedores'], 'GALICIA 1' in r), ((1000, 280), (50, 0), False))
+
     def test_lo_que_llega_clasificado(self):
         for dia, importe, categoria, concepto in (('2026-11-02', 500, 'Cobranza', 'x'), ('2026-11-03', -100, 'Impuestos', 'x'), ('2026-11-04', -40, 'IMPUESTOS', 'x'), ('2026-11-05', -60, 'Impuestos', 'x'), ('2026-11-05', -9, 'Otros', 'IMP. DEB. LEY 25413'),
                                                   ('2026-11-06', 50, 'Transferencia Interna', 'x'), ('2026-10-31', 1, 'Cobranza', 'x'), ('2026-12-01', 1, 'Cobranza', 'x')):
@@ -97,6 +108,12 @@ class Asientos(test_bancos.Base):
         self.assertEqual(self.client.post(URL, dict(cuenta=['Sueldos'], codigo=['9' * 41])).status_code, 400)
         self.client.post(URL, dict(cuenta=['Sueldos'], codigo=['']))
         self.assertNotContains(self.client.get(URL), '5.1.01')
+
+    def test_una_cuenta_en_dos_monedas_pide_un_solo_codigo(self):
+        for moneda in ('ARS', 'USD'):
+            g = self.gasto('2026-11-05', 10, cuenta=f'{moneda} efectivo')
+            m.Gasto.objects.filter(pk=g.pk).update(moneda=moneda)
+        self.assertContains(self.client.get(URL), 'name="cuenta" value="Caja en efectivo"', count=1)
 
     def test_sin_datos_y_sin_permiso(self):
         self.assertContains(self.client.get(URL + '?mes=zzz'), 'No hay movimientos')

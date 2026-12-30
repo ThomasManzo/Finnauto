@@ -6,7 +6,7 @@
 {% if f.motivo %}<p{% if f.estado != 'autorizada' %} role="alert"{% endif %}>{{ f.motivo }}</p>{% endif %}
 <div class="hacer-factura">{% if puede %}{% if f.estado == 'borrador' %}<form method="post">{% csrf_token %}<button class="bt p" name="accion" value="emitir"{% if not conectado %} disabled{% endif %}>Autorizar en modo prueba</button>
     <a class="bt c" href="{% url 'factura_editar' cliente.codigo f.pk %}">Cambiar</a> <button class="bt c" name="accion" value="descartar">Descartar</button></form>{% if not conectado %}<span class="chip ambar">Falta conectar ARCA</span>{% endif %}
-  {% elif f.estado == 'enviando' %}<form method="post">{% csrf_token %}<button class="bt p" name="accion" value="comprobar">Preguntarle a ARCA</button></form>
+  {% elif f.estado == 'enviando' %}<form method="post">{% csrf_token %}<button class="bt p" name="accion" value="comprobar">Volver a intentar</button></form>
   {% else %}<button type="button" class="bt p" data-imprimir>Imprimir o guardar PDF</button> {% if es_factura %}<a class="bt c" href="{% url 'factura_cargar' cliente.codigo %}?nota={{ f.pk }}">Hacer una nota</a> <a class="bt c" href="{% url 'factura_cargar' cliente.codigo %}?como={{ f.pk }}">Repetir</a>{% endif %}{% endif %}{% endif %}</div>
 <article class="papel"><p class="sello-prueba">Prueba, sin validez fiscal</p>
   <header><div><h2>{{ papel.e.nombre }}</h2><p>{{ papel.e.domicilio }}<br>{{ papel.e.condicion }}</p></div>

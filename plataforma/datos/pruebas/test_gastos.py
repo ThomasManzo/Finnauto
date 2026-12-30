@@ -178,6 +178,23 @@ class Gastos(BancosPrueba):
         self.assertNotContains(self.client.get(URL), 'En qué se fue')
         self.assertEqual(self.guardar('', '200', tipo='pase', hacia=EFECTIVO).status_code, 400)
 
+    def test_un_pase_entre_dos_bancos_con_saldo_de_hoy(self):
+        uno, otro = self.banco(1000, HOY), self.banco(500, HOY, numero='2')
+        self.guardar('', '200', tipo='pase', cuenta=uno, hacia=otro)
+        self.assertEqual(falta_en_el_saldo(self.a, HOY), [])
+
+    def test_si_el_banco_ya_muestra_el_movimiento_de_hoy_no_se_resta(self):
+        galicia = self.banco(900, HOY)
+        cuenta, ahora = m.Cuenta.objects.get(cliente=self.a, entidad='Galicia'), '2026-12-22T12:00Z'
+        corrida = m.Corrida.objects.create(cliente=self.a, fuente='galicia_movimientos.csv', inicio=ahora, fin=ahora, estado='ok')
+        m.Movimiento.objects.create(cliente=self.a, cuenta=cuenta, fuente='galicia_movimientos.csv', fecha=HOY, moneda='ARS', clave='1', descripcion='x', monto=-100, tipo='otro', corrida=corrida, corrida_alta=corrida, corrida_cambio=corrida)
+        self.guardar(importe='100', cuenta=galicia)
+        self.assertEqual(falta_en_el_saldo(self.a, HOY), [])
+        self.guardar('Otra cosa', importe='100', cuenta=galicia)  # Un movimiento explica uno solo.
+        self.assertEqual([e['importe'] for e in falta_en_el_saldo(self.a, HOY)], [-100])
+        m.SaldoDiario.objects.update(fecha=HOY - timedelta(days=1))  # Sin el saldo de hoy no alcanza.
+        self.assertEqual(len(falta_en_el_saldo(self.a, HOY)), 2)
+
     def test_otra_cuenta_no_toca_la_caja(self):
         self.contar('500')
         self.guardar(cuenta='otra')

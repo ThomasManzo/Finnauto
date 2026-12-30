@@ -8,6 +8,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from . import arca, models as m
+from .acceso import es_del_equipo
 from .gestion import Gestion, leer_dia, leer_importe
 
 INSCRIPTO, EXENTO, FINAL, MONOTRIBUTO = 1, 4, 5, 6
@@ -23,6 +24,7 @@ PRODUCTOS, SERVICIOS, AMBOS = 1, 2, 3
 CONCEPTOS = {PRODUCTOS: 'Productos', SERVICIOS: 'Servicios', AMBOS: 'Productos y servicios'}
 CENTAVO = Decimal('0.01')
 RENGLONES = 40
+CON_DATOS = 10_000_000  # Desde este importe hay que decir quién es el consumidor final (arca.gob.ar/fe/emision-autorizacion/datos-comprobantes.asp).
 ESPERA = timedelta(seconds=90)  # Más que lo que se espera a ARCA: antes de eso, el pedido puede seguir viajando.
 FUERA_DE_ORDEN = 10016
 E_ = m.Factura.Estado
@@ -116,6 +118,9 @@ class Facturador(Gestion):
         nuevo = dict(cuit=cuit, nombre=corto('nombre', 120), condicion=datos['condicion'], domicilio=corto('domicilio', 200), ingresos_brutos=corto('ingresos_brutos', 30), punto=int(punto),
                      inicio=leer_dia(datos.get('inicio'), 'el inicio de actividades', self.hoy.replace(year=1900, day=1), self.hoy, 'Revisá el inicio de actividades.'))
         e = self.emisor()
+        # El permiso de ARCA es uno solo para todos los clientes: si cada uno escribiera su CUIT, uno podría facturar a nombre de otro.
+        if (e is None or e.cuit != cuit) and not es_del_equipo(self.acceso.usuario):
+            raise ValidationError('El CUIT lo carga finauto. Escribinos para cambiarlo.')
         if e is None:
             return self._guardar(m.Emisor, **nuevo)
         for k, v in nuevo.items():
@@ -170,9 +175,10 @@ class Facturador(Gestion):
         numeros = cuentas(lineas, letra, con_iva)
         if numeros['total'] >= Decimal('1e13'):
             raise ValidationError('Revisá los importes.')
-        if clase == CREDITO and numeros['total'] > (queda := self.sin_devolver(asociada, menos=datos.get('pk'))):
-            from .tablas import mostrar
-            raise ValidationError(f"De esa factura quedan {mostrar(queda, 'n', 'ARS')} para devolver.")
+        if quien['receptor_condicion'] == FINAL and numeros['total'] >= CON_DATOS and not all(quien[k] for k in ('receptor', 'receptor_domicilio', 'documento')):
+            raise ValidationError('Desde $ 10.000.000 ARCA pide el nombre, el domicilio y el documento del cliente.')
+        if clase == CREDITO:
+            self._cabe(asociada, numeros['total'], datos.get('pk'))
         return dict(quien, tipo=TIPOS[letra, clase], punto=asociada.punto if asociada else emisor.punto, concepto=concepto, fecha=fecha, desde=plazo.get('desde'), hasta=plazo.get('hasta'), vence=plazo.get('vence'),
                     con_iva=con_iva, asociada=asociada, **numeros)
 
@@ -216,11 +222,20 @@ class Facturador(Gestion):
             queda += -n.total if clase == CREDITO else n.total if n.estado == E_.AUTORIZADA else 0
         return queda
 
+    def _cabe(self, factura, total, menos=None):
+        if total > (queda := self.sin_devolver(factura, menos=menos)):
+            from .tablas import mostrar
+            raise ValidationError(f"De esa factura quedan {mostrar(queda, 'n', 'ARS')} para devolver.")
+
     @transaction.atomic
     def guardar_factura(self, datos, envio, pk=None):
         self._trabar()
+        if pk is None and (ya := m.Factura.objects.filter(cliente=self.cliente, envio=envio).first()):
+            return ya
+        if DE_TIPO[datos['tipo']][1] == CREDITO:  # Otra vez, ya de a uno: dos notas a la par pasaron las dos la primera revisión.
+            self._cabe(datos['asociada'], datos['total'], pk)
         if pk is None:
-            return m.Factura.objects.filter(cliente=self.cliente, envio=envio).first() or self._guardar(m.Factura, envio=envio, ambiente=arca.PRUEBA, **datos)
+            return self._guardar(m.Factura, envio=envio, ambiente=arca.PRUEBA, **datos)
         f = self._borrador(pk)
         for k, v in dict(datos, motivo='').items():
             setattr(f, k, v)
@@ -240,8 +255,8 @@ class Facturador(Gestion):
         return self.acceso.guardar(f)
 
     # --- Autorizarla ---
-    # El número se reserva y se guarda ANTES de pedir la autorización. Si se corta la comunicación, la factura queda en «Falta confirmar» y no se vuelve a pedir nada hasta preguntarle a ARCA
-    # qué hizo con ese número. ARCA tampoco acepta dos veces el mismo: por los dos lados, no puede salir repetida.
+    # El número se reserva y se guarda ANTES de pedir la autorización. Si se corta la comunicación, la factura queda en «Falta confirmar» y no se pide otro número: se le pregunta
+    # a ARCA por ese y, si no lo tiene, se manda de nuevo con el mismo. Como ARCA no acepta dos veces un número, aunque el primer pedido llegue tarde sale una sola.
 
     @transaction.atomic
     def _empezar(self, pk):
@@ -258,6 +273,8 @@ class Facturador(Gestion):
             raise ValidationError('La fecha quedó vieja. Cambiala y guardala de nuevo.')
         if f.asociada and f.asociada.estado != E_.AUTORIZADA:
             raise ValidationError('La factura de esa nota no está autorizada.')
+        if DE_TIPO[f.tipo][1] == CREDITO:
+            self._cabe(f.asociada, f.total, f.pk)
         if DE_TIPO[f.tipo][1] == FACTURA and DE_TIPO[f.tipo][0] != letra_de(emisor.condicion, f.receptor_condicion) or f.asociada and f.asociada.emisor['cuit'] != emisor.cuit:
             raise ValidationError('Cambiaron los datos de la empresa: abrila, revisala y guardala de nuevo.')
         if not f.asociada:
@@ -285,7 +302,10 @@ class Facturador(Gestion):
             numero = arca.ultimo(f.emisor['cuit'], f.punto, f.tipo) + 1
         except arca.ErrorArca as e:
             return self._volver(pk, str(e))  # No se llegó a pedir nada.
-        f = self._anotar(pk, numero=numero, enviada_en=timezone.now())
+        return self._pedir(self._anotar(pk, numero=numero, enviada_en=timezone.now()))
+
+    def _pedir(self, f):
+        pk = f.pk
         try:
             r = arca.autorizar(f.emisor['cuit'], f.punto, f.tipo, detalle_de(f))
         except arca.Rechazo as e:
@@ -303,14 +323,17 @@ class Facturador(Gestion):
             raise ValidationError('Esa factura no está esperando una respuesta.')
         if timezone.now() - f.enviada_en < ESPERA:
             raise ValidationError('Todavía se está esperando a ARCA. Probá en un minuto.')
-        return self._preguntar(f) if f.numero else self._volver(pk, '')
+        return self._preguntar(f, 'Ese número lo usó otro comprobante. Se puede enviar de nuevo.', pedir=True) if f.numero else self._volver(pk, '')
 
-    def _preguntar(self, f, motivo='ARCA no la recibió. Se puede enviar de nuevo.'):
+    def _preguntar(self, f, motivo, pedir=False):
         try:
             hay = arca.consultar(f.emisor['cuit'], f.punto, f.tipo, f.numero)
         except arca.ErrorArca as e:
             return self._anotar(f.pk, motivo=str(e))
-        es_esta = hay and hay['aprobado'] and hay['cae'] and (hay['total'], hay['fecha'], hay['documento']) == (f.total, f.fecha, int(f.documento or 0))
+        if hay is None and pedir:
+            return self._pedir(f)
+        suyo = dict(total=f.total, fecha=f.fecha, documento=int(f.documento or 0), documento_tipo=f.documento_tipo, concepto=f.concepto, neto=f.neto, exento=f.exento, iva=f.iva)
+        es_esta = hay and hay['aprobado'] and hay['cae'] and all(hay[k] in (None, v) for k, v in suyo.items())
         if not es_esta:
             return self._volver(f.pk, motivo)
         return self._anotar(f.pk, estado=E_.AUTORIZADA, cae=hay['cae'], cae_vence=hay['vence'], motivo='')

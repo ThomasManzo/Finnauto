@@ -11,12 +11,15 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import pkcs7
 from django.contrib.auth.models import Permission
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from datos import arca, models as m
-from datos.facturas import cuentas
+from datos.acceso import para_usuario
+from datos.facturas import Facturador, cuentas
 from datos.pruebas.test_inicio import HOY, ZONA, InicioPrueba
+from datos.vistas_facturas import cantidad
 
 URL = '/c/a/facturas/'
 EMPRESA, CLIENTE = '30500000003', '20111111112'
@@ -38,8 +41,9 @@ class ArcaDeMentira:
             return self.responde(f'<CbteNro>{ultimo}</CbteNro>')
         if metodo == 'FECompConsultar':
             f = self.hechas.get((*clave, int(d('CbteNro'))))
+            mas = lambda f: ''.join(f'<{k}>{v}</{k}>' for k, v in f.get('mas', {}).items())
             return self.responde('<Errors><Err><Code>602</Code><Msg>No existen datos</Msg></Err></Errors>' if f is None else
-                                 f'<ResultGet><DocNro>{f["doc"]}</DocNro><CbteFch>{f["fecha"]}</CbteFch><ImpTotal>{f["total"]}</ImpTotal><Resultado>A</Resultado><CodAutorizacion>{f["cae"]}</CodAutorizacion><FchVto>20270101</FchVto></ResultGet>')
+                                 f'<ResultGet><DocNro>{f["doc"]}</DocNro><CbteFch>{f["fecha"]}</CbteFch><ImpTotal>{f["total"]}</ImpTotal>{mas(f)}<Resultado>A</Resultado><CodAutorizacion>{f["cae"]}</CodAutorizacion><FchVto>20270101</FchVto></ResultGet>')
         if self.corte == 'antes':
             raise arca.SinRespuesta('ARCA no contesta.')
         numero = int(d('CbteDesde'))
@@ -47,7 +51,7 @@ class ArcaDeMentira:
         if falla:
             return self.responde(f'<FeDetResp><FECAEDetResponse><Resultado>R</Resultado><CAE></CAE><Observaciones><Obs><Code>{falla[0]}</Code><Msg>{falla[1]}</Msg></Obs></Observaciones></FECAEDetResponse></FeDetResp>')
         cae = f'{70000000000000 + len(self.hechas) + 1}'
-        self.hechas[(*clave, numero)] = dict(doc=d('DocNro'), fecha=d('CbteFch'), total=d('ImpTotal'), cae=cae)
+        self.hechas[(*clave, numero)] = dict(doc=d('DocNro'), fecha=d('CbteFch'), total=d('ImpTotal'), cae=cae, mas={k: d(k) for k in ('Concepto', 'DocTipo', 'ImpNeto', 'ImpOpEx', 'ImpIVA')})
         if self.corte == 'despues':
             raise arca.SinRespuesta('ARCA no contesta.')
         return self.responde(f'<FeDetResp><FECAEDetResponse><Resultado>A</Resultado><CAE>{cae}</CAE><CAEFchVto>20270101</CAEFchVto></FECAEDetResponse></FeDetResp>')
@@ -161,7 +165,7 @@ class Facturas(InicioPrueba):
         self.empresa()
         f, otra = self.una(), self.una()
         self.arca.corte = 'despues'
-        self.assertContains(self.hacer(f), 'Preguntarle a ARCA')
+        self.assertContains(self.hacer(f), 'Volver a intentar')
         self.assertEqual((f.estado, f.numero), ('enviando', 1))
         self.assertEqual(self.client.post(f'{URL}{f.pk}/', dict(accion='emitir')).status_code, 400)     # No se vuelve a pedir.
         self.assertEqual(self.client.post(f'{URL}{otra.pk}/', dict(accion='emitir')).status_code, 400)  # Ni otra del mismo tipo.
@@ -173,7 +177,7 @@ class Facturas(InicioPrueba):
         self.hacer(otra)
         self.assertEqual(otra.numero, 2)
 
-    def test_si_arca_nunca_la_recibio_se_puede_mandar_de_nuevo(self):
+    def test_si_arca_nunca_la_recibio_va_de_nuevo_con_el_mismo_numero(self):
         self.empresa()
         f = self.una()
         self.arca.corte = 'antes'
@@ -182,9 +186,34 @@ class Facturas(InicioPrueba):
         self.arca.corte = None
         with self.esperar():
             self.hacer(f, 'comprobar')
-            self.assertEqual((f.estado, f.numero), ('borrador', None))
-            self.hacer(f)
         self.assertEqual((f.estado, f.numero, len(self.arca.hechas)), ('autorizada', 1, 1))
+
+    def test_si_llega_tarde_entre_la_consulta_y_el_reintento_sale_una_sola(self):
+        self.empresa()
+        f = self.una()
+        self.arca.corte = 'antes'
+        self.hacer(f)
+        self.arca.corte, viejo = None, self.arca.__call__
+
+        def tarde(direccion, cuerpo, accion=''):
+            r = viejo(direccion, cuerpo, accion)
+            if 'FECompConsultar' in cuerpo and not self.arca.hechas:  # Llega justo después de decir que no la tenía.
+                self.arca.hechas[(3, 6, 1)] = dict(doc='0', fecha='20261222', total='121.00', cae='70000000000099')
+            return r
+        with self.esperar(), patch.object(arca, 'mandar', tarde):
+            self.hacer(f, 'comprobar')
+        self.assertEqual((f.estado, f.numero, f.cae, list(self.arca.hechas)), ('autorizada', 1, '70000000000099', [(3, 6, 1)]))
+
+    def test_una_igual_por_fuera_pero_con_otro_iva_no_es_la_misma(self):
+        self.empresa()
+        f = self.una()
+        self.arca.corte = 'antes'
+        self.hacer(f)
+        self.arca.hechas[(3, 6, 1)] = dict(doc='0', fecha='20261222', total='121.00', cae='70000000000050', mas=dict(ImpNeto='0', ImpOpEx='121.00', ImpIVA='0'))
+        self.arca.corte = None
+        with self.esperar():
+            self.hacer(f, 'comprobar')
+        self.assertEqual((f.estado, f.cae, f.numero), ('borrador', '', None))
 
     def test_si_llega_tarde_se_reconoce_por_el_numero(self):
         """La primera entró después de que ARCA dijera que no la tenía: el segundo pedido lleva el mismo número, ARCA lo rechaza y se encuentra la primera."""
@@ -250,6 +279,43 @@ class Facturas(InicioPrueba):
         r = self.cargar(url=ir, clase='credito', renglones=(('Devolución', '1', '22', '21'),))
         self.assertContains(r, 'quedan $ 21,00 para devolver', status_code=400)
         self.assertEqual(self.una(url=ir, clase='debito', renglones=(('Ajuste', '1', '22', '21'),)).tipo, 2)
+
+    def test_dos_notas_a_la_par_no_pasan_del_total(self):
+        self.empresa()
+        f = self.una()
+        self.hacer(f)
+        yo = Facturador(para_usuario(self.usuario), self.a)
+        datos = lambda: yo.leer_factura(dict(clase='credito', concepto='1', fecha=str(HOY), con_iva='si'), [dict(detalle='x', cantidad='1', precio='80', iva='21')], f)
+        una, otra = datos(), datos()  # Las dos se revisaron antes de que se guarde la primera.
+        n = yo.guardar_factura(una, uuid4())
+        with self.assertRaisesMessage(ValidationError, 'quedan $ 41,00'):
+            yo.guardar_factura(otra, uuid4())
+        m.Factura.objects.filter(pk=n.pk).update(total=122)
+        self.assertEqual(self.client.post(f'{URL}{n.pk}/', dict(accion='emitir')).status_code, 400)
+
+    def test_un_dueno_no_puede_poner_el_cuit_de_otro(self):
+        self.empresa()
+        self.usuario.user_permissions.clear()
+        m.Membresia.objects.create(cliente=self.a, usuario=self.usuario, rol='dueno')
+        self.assertContains(self.empresa(cuit=CLIENTE), 'lo carga finauto', status_code=400)
+        self.assertEqual(self.empresa(domicilio='Calle 2').status_code, 302)
+        self.assertEqual(m.Emisor.objects.values_list('cuit', 'domicilio').get(), (EMPRESA, 'Calle 2'))
+        m.Emisor.objects.all().delete()
+        self.assertContains(self.empresa(), 'lo carga finauto', status_code=400)
+
+    def test_desde_diez_millones_hay_que_decir_quien_es(self):
+        self.empresa()
+        grande = (('Máquina', '1', '10000000', '21'),)
+        self.assertContains(self.cargar(grande), 'ARCA pide el nombre', status_code=400)
+        self.assertEqual(self.cargar(grande, receptor='Ana Ejemplo', receptor_domicilio='Calle 3', documento='30111222').status_code, 302)
+        self.assertEqual(self.cargar((('Máquina', '1', '9999999,99', '21'),)).status_code, 302)
+
+    def test_la_cantidad_no_pierde_decimales(self):
+        self.empresa()
+        f = self.una(renglones=(('Tela', '1,234', '1000', '21'),))
+        self.assertContains(self.client.get(f'{URL}{f.pk}/'), '1,234')
+        self.assertContains(self.client.get(f'{URL}{f.pk}/cambiar/'), 'value="1,234"')
+        self.assertEqual([cantidad(x) for x in ('1', '1234.500', '0.05', '10')], ['1', '1.234,5', '0,05', '10'])
 
     # --- La pantalla ---
 

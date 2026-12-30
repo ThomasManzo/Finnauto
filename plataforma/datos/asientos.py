@@ -11,6 +11,8 @@ from io import BytesIO
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Max, Min
+from django.utils import timezone
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
@@ -20,7 +22,7 @@ from . import models as m
 from .bancos import datos, normalizar
 from .gastos import CONTEO, EFECTIVO, OTROS, PASE, arqueos, lleva_caja, patas
 from .gastos import vigentes as gastos_vigentes
-from .gestion import OTRA, Gestion, es_cobro
+from .gestion import OTRA, Gestion, cuentas_de_pago, es_cobro
 from .resumen_caja import DIAS_PASE, pases_propios
 from .tablas import mostrar
 
@@ -79,14 +81,18 @@ def reunir(cliente, desde, hasta):
             suma[1] += 1
     for (dia, cuenta, moneda, contra, detalle), (importe, cuantos) in por_dia.items():
         anotar(dia, cuenta, importe, moneda, contra, detalle or f"{contra} ({cuantos} movimiento{'s' * (cuantos != 1)})")
-    # 2. Los bancos y las cajas que ya llegan clasificados, y los extractos subidos a mano.
+    # 2. Los bancos y las cajas que ya llegan clasificados, y los extractos subidos a mano. Si la misma cuenta también está conectada, esos días ya están arriba.
+    conectadas = {f'{x.entidad} {x.identificador}': (nombre(x), dias) for x in m.Cuenta.objects.filter(cliente=cliente, moneda='ARS')
+                  if (dias := m.Movimiento.objects.filter(cliente=cliente, cuenta=x, fuente='galicia_movimientos.csv').aggregate(a=Min('fecha'), b=Max('fecha')))['a']}
+    iguales = {i: conectadas[x] for c in (cuentas_de_pago(cliente, timezone.localdate()).values() if conectadas else ()) for x in (k.partition(' ')[2] for k in c['ids']) if x in conectadas for i in (k.partition(' ')[2] for k in c['ids'])}
     for solapa in ('Banco_movimientos', 'Caja_movimientos'):
         for d in datos(cliente, solapa):
             dia = date.fromisoformat(d['fecha'])
-            if desde <= dia < hasta:
+            cuenta, dias = iguales.get(normalizar(d['cuenta']), (' '.join(d['cuenta'].split()), None))
+            if desde <= dia < hasta and not (dias and dias['a'] <= dia <= dias['b']):
                 categoria = ' '.join((d.get('categoria') or '').split())
                 contra = IGUALES.get(normalizar(categoria), categoria)
-                anotar(dia, ' '.join(d['cuenta'].split()), Decimal(d['importe']), 'ARS', del_banco(d.get('concepto')) if contra == SIN_CLASIFICAR and solapa == 'Banco_movimientos' else contra, d.get('concepto') or d.get('leyenda'))
+                anotar(dia, cuenta, Decimal(d['importe']), 'ARS', del_banco(d.get('concepto')) if contra == SIN_CLASIFICAR and solapa == 'Banco_movimientos' else contra, d.get('concepto') or d.get('leyenda'))
     # 3. Lo cargado a mano. Lo que se pagó desde un banco ya vino con el banco: acá entra solo el efectivo y lo que salió de una cuenta que no se ve.
     a_mano = {f'{moneda} {EFECTIVO}': 'Caja en efectivo' for moneda in m.Moneda.values if lleva_caja(cliente, moneda)} | {OTRA: 'Otras cuentas'}
     for g in gastos_vigentes(cliente).filter(dia__gte=desde, dia__lt=hasta).exclude(tipo=CONTEO).order_by('dia', 'pk'):
@@ -206,9 +212,10 @@ def excel(libro, codigo):
 
 
 def pantalla(libro, codigo):
-    tablas = []
+    tablas, puestas = [], set()  # Una cuenta en pesos y en dólares lleva un solo código: se escribe donde aparece primero.
     for moneda, filas in sumas(libro).items():
         plata = lambda v: mostrar(v, 'n', moneda) if v else ''
-        tablas.append(dict(moneda=moneda, filas=[dict(nombre=c, codigo=codigo.get(normalizar(c), ''), debe=plata(debe), haber=plata(haber), falta=c == SIN_CLASIFICAR) for c, debe, haber in filas],
+        tablas.append(dict(moneda=moneda, filas=[dict(nombre=c, codigo=codigo.get(normalizar(c), ''), debe=plata(debe), haber=plata(haber), falta=c == SIN_CLASIFICAR, repetida=normalizar(c) in puestas) for c, debe, haber in filas],
                            debe=plata(sum(x[1] for x in filas)), haber=plata(sum(x[2] for x in filas))))
+        puestas |= {normalizar(c) for c, _, _ in filas}
     return tablas

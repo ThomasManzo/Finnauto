@@ -8,7 +8,7 @@
 - **Solo ambiente de prueba.** La dirección del ambiente real no está en el código: no puede salir una factura verdadera. Lo impreso dice «Prueba, sin validez fiscal».
 - **No sale dos veces:** el número se guarda antes de pedir la autorización. Si se corta, queda en «Falta confirmar» y primero se le pregunta a ARCA qué pasó con ese número.
 - Autorizada no se cambia: se corrige con una nota de crédito, hasta el total de la factura.
-- «Facturas» aparece en el menú solo para quien cargó los datos de su empresa. NAVAR y Horizon facturan en su sistema.
+- «Facturas» aparece en el menú solo para quien cargó los datos de su empresa. El que ya factura en otro sistema no la ve.
 
 ## Conectar (una sola vez)
 1. `manage.py arca pedir --cuit <el de la persona> --salida pedido.csr` (crea la clave: con el OK de Thomas).
@@ -17,3 +17,4 @@
 
 ## Falta para facturar de verdad
 Certificado del ambiente real; punto de venta de tipo web service de cada empresa; que un contador revise las leyendas; sumar la factura a «Por cobrar»; dólares; factura de crédito MiPyME (ventas a empresas grandes).
+- **Después de la revisión:** el CUIT lo carga solo el equipo (el permiso de ARCA es uno para todos los clientes); si se corta, se vuelve a mandar con el mismo número, nunca con otro; una factura se reconoce como propia comparando también IVA, neto, concepto y tipo de documento; las notas de crédito se controlan de nuevo al guardar y al enviar; desde $ 10.000.000 pide nombre, domicilio y documento del consumidor final.

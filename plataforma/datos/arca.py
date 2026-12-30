@@ -111,6 +111,7 @@ def conectado():
 
 # --- Hablar con ARCA --------------------------------------------------------------------------
 
+@sensitive_variables()  # El permiso viaja adentro: que no quede en un informe de error.
 def mandar(direccion, cuerpo, accion=''):
     sobre = f'<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>{cuerpo}</s:Body></s:Envelope>'
     pedido = Request(direccion, sobre.encode(), {'Content-Type': 'text/xml; charset=utf-8', 'SOAPAction': f'"{accion}"'})
@@ -128,6 +129,7 @@ def mandar(direccion, cuerpo, accion=''):
         raise SinRespuesta('ARCA no contesta.') from None
 
 
+@sensitive_variables()
 def leer_xml(contenido):
     # Una respuesta de ARCA nunca trae definiciones propias: con eso se podría armar un archivo que se infla al leerlo.
     if b'<!DOCTYPE' in contenido or b'<!ENTITY' in contenido:
@@ -170,6 +172,7 @@ def pase():
     return nuevo
 
 
+@sensitive_variables()
 def armar(datos):
     """De un diccionario a XML, en el orden en que viene: ARCA lo exige."""
     if isinstance(datos, dict):
@@ -234,7 +237,8 @@ def consultar(cuit, punto, tipo, numero):
         raise ErrorArca(' '.join(t for _, t in fallas), [c for c, _ in fallas])
     r = next(iter(todos(raiz, 'ResultGet')), None)
     try:
-        return dict(documento=int(dato(r, 'DocNro')), total=Decimal(dato(r, 'ImpTotal')), fecha=dia(dato(r, 'CbteFch')), cae=dato(r, 'CodAutorizacion') or '', vence=dia(dato(r, 'FchVto')), aprobado=dato(r, 'Resultado') == 'A')
+        entero, plata = (lambda n: None if dato(r, n) is None else int(dato(r, n))), (lambda n: None if dato(r, n) is None else Decimal(dato(r, n)))
+        return dict(documento_tipo=entero('DocTipo'), concepto=entero('Concepto'), neto=plata('ImpNeto'), exento=plata('ImpOpEx'), iva=plata('ImpIVA'), documento=int(dato(r, 'DocNro')), total=Decimal(dato(r, 'ImpTotal')), fecha=dia(dato(r, 'CbteFch')), cae=dato(r, 'CodAutorizacion') or '', vence=dia(dato(r, 'FchVto')), aprobado=dato(r, 'Resultado') == 'A')
     except (TypeError, ValueError, InvalidOperation):
         raise SinRespuesta('No se entiende lo que contestó ARCA.') from None
 

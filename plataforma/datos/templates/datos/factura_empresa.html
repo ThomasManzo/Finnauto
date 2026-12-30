@@ -4,7 +4,7 @@
 {% block contenido %}{% if error %}<p role="alert">{{ error }}</p>{% endif %}
 <form method="post" class="datos">{% csrf_token %}<div class="campos">
   <label class="ancho">Razón social<input name="nombre" class="campo" maxlength="120" required value="{{ puesto.nombre }}"></label>
-  <label>CUIT<input name="cuit" class="campo dato" inputmode="numeric" required autocomplete="off" value="{{ puesto.cuit }}"></label>
+  <label>CUIT<input name="cuit" class="campo dato" inputmode="numeric" required autocomplete="off"{% if fijo %} readonly{% endif %} value="{{ puesto.cuit }}"></label>
   <label>IVA<select name="condicion" class="campo" required><option value="">Elegir</option>{% for k, nombre in condiciones %}<option value="{{ k }}"{% if puesto.condicion == k %} selected{% endif %}>{{ nombre }}</option>{% endfor %}</select></label>
   <label class="ancho">Domicilio comercial<input name="domicilio" class="campo" maxlength="200" required value="{{ puesto.domicilio }}"></label>
   <label>Ingresos brutos<input name="ingresos_brutos" class="campo dato" maxlength="30" autocomplete="off" value="{{ puesto.ingresos_brutos }}"></label>
