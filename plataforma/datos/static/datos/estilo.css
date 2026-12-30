@@ -326,6 +326,8 @@ dialog::backdrop { background: rgba(27, 26, 23, .35); } dialog .ficha { padding:
 
 .asientos { max-width: 980px; } .asientos .campo { width: 130px; min-height: 34px; } .contador .bt { margin-top: 18px; } .contador td.num { font-variant-numeric: tabular-nums; }
 
+.margenes .sube { border-left: 1px solid var(--linea); } .filtros .cuanto { width: 92px; }
+
 /* Facturas: el formulario y el comprobante como sale impreso */
 .factura-cargar { max-width: 860px; } .factura-cargar:not(:has([name="concepto"] option:not([value="1"]):checked)) [data-servicio] { display: none; }
 .renglones.de-factura > div { grid-template-columns: 1fr 100px 150px 120px; } .renglones.de-factura.sin-iva > div { grid-template-columns: 1fr 100px 150px; }

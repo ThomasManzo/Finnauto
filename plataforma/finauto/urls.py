@@ -11,7 +11,7 @@ from datos.vistas_facturas import empresa, factura, factura_cargar, facturas
 from datos.vistas_gastos import gastos
 from datos.vistas_extractos import archivo, extracto, extractos
 from datos.vistas_pagos import adjunto, cargar, cargar_cobro, cobros, pago, pagos
-from datos.vistas import estado, portada, inicio, caja, probar_caja, cuentas, cruce, stock, ventas, mes, buscador, nueva_busqueda, tablas, tabla, historial
+from datos.vistas import estado, portada, inicio, caja, probar_caja, cuentas, cruce, stock, margenes, ventas, mes, buscador, nueva_busqueda, tablas, tabla, historial
 
 urlpatterns = [
     path("", portada, name="portada"),
@@ -43,6 +43,7 @@ urlpatterns = [
     path("c/<slug:codigo>/cuentas/", cuentas, name="cuentas"),
     path("c/<slug:codigo>/cruce/", cruce, name="cruce"),
     path("c/<slug:codigo>/stock/", stock, name="stock"),
+    path("c/<slug:codigo>/stock/margenes/", margenes, name="margenes"),
     path("c/<slug:codigo>/compras/", compras, name="compras"),
     path("c/<slug:codigo>/compras/cargar/", cargar_compra, name="cargar_compra"),
     path("c/<slug:codigo>/compras/<int:pk>/", compra, name="compra"),

@@ -1,0 +1,25 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Márgenes{% endblock %}
+{% block cabecera %}<h1>Márgenes</h1>{% if not error %}<nav class="elegir" aria-label="Qué período">{% for n in periodos %}<a href="?dias={{ n }}{% if sube %}&amp;sube={{ sube|urlencode }}{% endif %}"{% if n == dias %} aria-current="true"{% endif %}>{{ n }} días</a>{% endfor %}</nav>{% endif %}<a class="lk" href="{% url 'stock' cliente.codigo %}">Stock</a>{% endblock %}
+{% block contenido %}
+{% if error %}<p role="alert">{{ error }}</p>{% else %}
+<div class="kpis">
+  <article class="kpi"><h2>Margen</h2>{% include 'datos/importe.html' with i=total clase='gr' %}<small>antes de Flex, publicidad e impuestos</small></article>
+  <article class="kpi"><h2>De cada venta sin IVA</h2><p class="gr">{{ parte|default:'—' }}</p><small>es margen</small></article>
+  <article class="kpi"><h2>Pierden plata</h2><p class="gr{% if pierden %} rojo{% endif %}">{{ pierden }}</p><small>producto{{ pierden|pluralize }}{% if sin_costo %} <span class="chip">{{ sin_costo }} sin costo</span>{% endif %}</small></article>
+  {% if menos %}<article class="kpi"><h2>Si el costo sube {{ sube }} %</h2><p class="gr rojo">−{{ menos.corto|default:menos.exacto }}</p><small>de margen{% if pierden_con_suba %}, {{ pierden_con_suba }} pierde{{ pierden_con_suba|pluralize:',n' }} plata{% endif %}</small></article>{% endif %}
+</div>
+<section><h2>Productos</h2><div class="cabeza-filtros"><form method="get" class="filtros sola"><input type="hidden" name="dias" value="{{ dias }}"><label>Si el costo sube (%) <input name="sube" class="cuanto" inputmode="decimal" autocomplete="off" maxlength="6" value="{{ sube }}" placeholder="%"></label><button>Probar</button>{% if sube %}<a href="?dias={{ dias }}">Sacar</a>{% endif %}</form></div>
+<div class="rec" tabindex="0" aria-label="Margen por producto"><table class="renglones margenes" role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">Producto</th><th class="num" role="columnheader">Vendidas</th><th class="num" role="columnheader">Precio</th><th class="num" role="columnheader">Queda sin IVA</th><th class="num" role="columnheader">Costo</th><th class="num" role="columnheader">Margen</th>{% if sube %}<th class="num sube" role="columnheader">Con la suba</th><th class="num" role="columnheader">Precio para mantenerlo</th>{% endif %}</tr></thead>
+  <tbody role="rowgroup">{% for f in filas %}<tr role="row"><th role="rowheader" scope="row">{{ f.nombre }}<small>{{ f.sku|default:'Sin código' }}</small></th>
+    <td role="cell" class="num" data-t="Vendidas">{{ f.unidades }}</td><td role="cell" class="num" data-t="Precio">{{ f.precio }}</td><td role="cell" class="num" data-t="Queda sin IVA">{{ f.queda }}</td>
+    <td role="cell" class="num" data-t="Costo">{% if f.costo %}{{ f.costo }}{% if f.estimado %}<small>estimado</small>{% endif %}{% else %}<span class="chip">Sin costo</span>{% endif %}</td>
+    <td role="cell" class="num" data-t="Margen">{% if f.margen %}<strong{% if f.pierde %} class="rojo"{% endif %}>{{ f.margen }}</strong><small>{{ f.parte }}</small>{% else %}—{% endif %}</td>
+    {% if sube %}<td role="cell" class="num sube" data-t="Con la suba">{% if f.con_suba %}<strong{% if f.pierde_con_suba %} class="rojo"{% endif %}>{{ f.con_suba }}</strong><small>{{ f.parte_con_suba }}</small>{% else %}—{% endif %}</td><td role="cell" class="num" data-t="Precio para mantenerlo">{{ f.mantener|default:'—' }}</td>{% endif %}</tr>{% endfor %}</tbody></table></div></section>
+<details class="como"><summary>De dónde sale cada número</summary><ul>
+  <li>Ventas de los {{ dias }} días hasta el {{ hasta|date:'d/m/Y' }}, sin canceladas ni devueltas.</li>
+  <li>«Queda sin IVA» es lo que queda por unidad después de las comisiones y los envíos que descuenta el canal.</li>
+  <li>El costo es el de los contenedores, pasado a pesos con el dólar oficial de {{ dolar }}.</li>
+  {% if sin_neto %}<li>No suma{{ sin_neto|pluralize:',n' }} {{ sin_neto }} venta{{ sin_neto|pluralize }} de Tiendanube sin lo cobrado.</li>{% endif %}</ul></details>
+{% endif %}{% endblock %}
