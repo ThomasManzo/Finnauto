@@ -31,7 +31,9 @@ def clave(detalle, dia, cuenta, importe, moneda='ARS'):
     otra = f' {moneda}' * (moneda != 'ARS')  # Lo que se dice de los pesos no se aplica solo a los dólares.
     if cuit:
         return cuit + otra
-    texto = ' '.join(re.sub(r'\d[\d.,/-]{2,}', ' ', texto).split())
+    con_numeros, texto = texto, ' '.join(re.sub(r'\d[\d.,/-]{2,}', ' ', texto).split())
+    if DE_CUALQUIER_COSA.search(texto):
+        texto = con_numeros  # Dos VEP iguales del mismo día se distinguen por el número.
     if not texto or SIN_NOMBRE.fullmatch(texto) or DE_CUALQUIER_COSA.search(texto):
         return f'{texto[:120]}|{dia}|{normalizar(cuenta)[:40]}|{abs(Decimal(importe)):.2f}' + otra
     return texto[:190] + otra

@@ -73,8 +73,23 @@ class LectorPrueba(SimpleTestCase):
             self.leer(b'uno;dos\n' * 12)
         with self.assertRaisesMessage(libro_arca.Problema, 'no tiene comprobantes'):
             self.leer(emitidos())
-        with self.assertRaisesMessage(libro_arca.Problema, 'No pude leer el renglón 2'):
-            self.leer(emitidos(('ayer', 10, 1000)))
+        for mal in (('ayer', 10, 1000), ('2026-11-03', '12X', 1000), ('2026-11-03', 10, 1000, 'A'), ('2026-11-03', 0, 1000), ('2026-11-03', 10, 1000, 6, 'ABC')):
+            with self.assertRaisesMessage(libro_arca.Problema, 'No pude leer el renglón 2'):
+                self.leer(emitidos(mal))
+        sin_detalle = lambda tipo: emitidos(('2026-11-03', 10, 1000, tipo)).replace(b'1000,00', b'').replace(b'210,00;1210,00', b';1210,00')
+        with self.assertRaisesMessage(libro_arca.Problema, 'no cierra'):  # Una factura A sin el IVA aparte.
+            self.leer(sin_detalle(1))
+        self.assertEqual(self.leer(sin_detalle(6))['datos'][0]['total'], '1210.00')
+        with self.assertRaisesMessage(libro_arca.Problema, 'negativo'):
+            self.leer(emitidos(('2026-11-03', 10, -1000)))
+
+    def test_signos_y_monedas(self):
+        self.assertEqual(self.leer(emitidos(('2026-11-03', 10, -100, 3)))['datos'][0]['iva'], '21.00')  # La nota de crédito ya resta sola.
+        self.assertEqual(self.leer(emitidos(('2026-11-03', 10, 100)).replace(b';1,00;$', b';1500,00;$'))['datos'][0]['iva'], '21.00')
+        self.assertEqual(self.leer(emitidos(('2026-11-03', 10, 100)).replace(b';1,00;$', b';0,25;PYG'))['datos'][0]['iva'], '5.25')
+        for cambio in (b'', b'1,00', b'0'):
+            with self.assertRaisesMessage(libro_arca.Problema, 'tipo de cambio'):
+                self.leer(emitidos(('2026-11-03', 10, 100)).replace(b';1,00;$', b';' + cambio + b';USD'))
 
     def test_la_declaracion(self):
         x = libro_arca.declaracion(texto_dj('1.000,00', '1.300,00', '200,00', tecnico='500,00', libre_anterior='40,00', a_cuenta='2,50'))
@@ -130,7 +145,8 @@ class IvaPrueba(TestCase):
         self.assertEqual((self.cuenta()['pagar'], m.IvaMes.objects.count()), (Decimal('210.00'), 1))
         r = self.client.post(f'{URL}?mes=2026-11', dict(accion='anotar', importacion='mucho'))
         self.assertEqual(r.status_code, 400)
-        self.assertEqual(self.client.post(f'{URL}?mes=2026-10', dict(accion='anotar', importacion='1')).status_code, 302)  # Un mes que no está: cae en el que se ve.
+        r = self.client.post(f'{URL}?mes=2026-10', dict(accion='anotar', importacion='1'))
+        self.assertEqual((r.status_code, m.IvaMes.objects.get().importacion), (400, 0))  # Un mes que no está no cae en otro.
 
     def test_lo_presentado_manda_y_pasa_al_mes_siguiente(self):
         self.subir(emitidos(('2026-11-03', 10, 1000), ('2026-12-02', 11, 2000)), recibidos(('05/11/2026', 7, 400), ('06/12/2026', 8, 100)))
@@ -138,10 +154,15 @@ class IvaPrueba(TestCase):
         self.declarar(texto_dj('210,00', '63,00', '200,00', tecnico='53,00', a_cuenta='7,00'))
         x = self.ver()
         self.assertEqual((x['c']['credito'], x['resultado']['exacto'], x['presentado']), (Decimal('84.00'), '$ 60,00', '$ 60,00'))
-        self.assertEqual([f['difiere'] for f in x['cuenta'] if f['difiere']], ['$ 21,00'])
+        self.assertEqual([(f['nombre'], f['difiere']) for f in x['cuenta'] if f['difiere']], [('IVA de compras', '$ 21,00'), ('Retenciones y percepciones', '-$ 7,00')])
         c = self.cuenta('2026-12')
         self.assertEqual((c['tecnico_anterior'], c['libre_anterior'], c['pagar']), (53, 7, Decimal('339.00')))  # 420 − 21 − 53 − 7
         self.assertNotContains(self.client.get(f'{URL}?mes=2026-12'), 'Provisorio')
+
+    def test_un_mes_con_compras_que_no_dan_iva_esta_completo(self):
+        self.declarar(texto_dj('0,00', '500,00', tecnico='500,00', mes='202610'))
+        self.subir(emitidos(('2026-11-03', 10, 1000), ('2026-12-02', 11, 100)), recibidos(('06/11/2026', 8, 300, '6 - Factura B')))
+        self.assertEqual(self.cuenta('2026-12')['tecnico_anterior'], Decimal('290.00'))
 
     def test_si_falta_un_mes_no_se_arrastra(self):
         self.declarar(texto_dj('0,00', '500,00', tecnico='500,00', mes='202609'))
@@ -175,6 +196,17 @@ class IvaPrueba(TestCase):
         self.subir(emitidos(('2026-11-03', 10, 1000)))
         self.assertContains(self.subir(emitidos(('2026-11-03', 10, 5000)), estado=400), 'otra empresa', status_code=400)
         self.assertEqual(m.LibroArca.objects.count(), 2)
+        # Los emitidos no dicen el CUIT: se nota porque la numeración no sigue.
+        self.assertContains(self.subir(emitidos(('2026-12-03', 2, 1000)), estado=400), 'otra empresa', status_code=400)
+        self.subir(emitidos(('2026-12-03', 11, 1000)))
+
+    def test_muchas_facturas_que_no_coinciden_con_ninguna_venta(self):
+        for n in range(20):
+            self.venta(date(2026, 11, 3), 5000 + n)
+        ajenas = emitidos(*(('2026-11-03', n, 100 + n) for n in range(1, 21)))
+        self.assertContains(self.subir(ajenas, estado=400), 'otra empresa', status_code=400)
+        self.venta(date(2026, 11, 3), 121 + Decimal('1.21'))
+        self.subir(ajenas)
 
     def test_uno_malo_no_frena_a_los_otros(self):
         r = self.subir(emitidos(('2026-11-03', 10, 1000)), (b'hola', 'notas.docx'), estado=400)
@@ -204,6 +236,14 @@ class IvaPrueba(TestCase):
         self.assertEqual([(s['desde'], s['hasta']) for s in x['salteados']], [(16, 16)])
         self.assertContains(self.client.get(f'{URL}?mes=2026-11'), 'Puede estar repetida')
 
+    def test_primero_la_venta_del_mismo_importe(self):
+        venta = lambda n: dict(dia=date(2026, 11, 3), bruto=Decimal(n), importes={Decimal(n)}, anulada=False)
+        factura = lambda numero, total: dict(fecha=date(2026, 11, 3), numero=numero, total=Decimal(total), doc='', tipo=6)
+        self.assertEqual(calculo.emparejar([factura(1, 101), factura(2, 99)], [venta(100), venta(101)]), ([], []))
+        # Sin documento no se dice de quién es la que sobra.
+        a, b = factura(1, 50), factura(2, 50)
+        self.assertEqual(calculo.juntar_iguales([b], [a, b], [])[0]['facturas'], [])
+
     def test_sin_ventas_cargadas_no_se_compara(self):
         self.subir(emitidos(('2026-11-03', 10, 1000)))
         x = self.ver()
@@ -212,12 +252,17 @@ class IvaPrueba(TestCase):
     def test_compras_pagadas_y_pagos_sin_factura(self):
         movimientos = [dict(dia=date(2026, 11, 6), detalle=f'Transferencia {PROVEEDOR}', importe=Decimal('-484'), moneda='ARS', contra='A clasificar'),
                        dict(dia=date(2026, 11, 7), detalle=f'Transferencia {OTRO} ALGUIEN', importe=Decimal('-90'), moneda='ARS', contra='A clasificar'),
+                       dict(dia=date(2026, 11, 8), detalle=f'Transferencia {PROVEEDOR}', importe=Decimal('-484'), moneda='ARS', contra='A clasificar'),
                        dict(dia=date(2026, 11, 7), detalle=f'Transferencia {PROPIO}', importe=Decimal('-70'), moneda='ARS', contra='A clasificar')]
-        self.subir(recibidos(('05/11/2026', 7, 400), ('20/11/2026', 8, 10)))
+        self.subir(recibidos(('05/11/2026', 7, 400), ('20/11/2026', 8, 10), ('01/09/2026', 1, 1), ('20/10/2026', 6, 400), ('01/01/2025', 3, 5, '1 - Factura A', OTRO)))
         with mock.patch.object(calculo, 'reunir', return_value=movimientos):
             x = self.ver()
-        self.assertEqual([(f['texto'], f['pagada']) for f in x['recibidas']], [('$ 484,00', date(2026, 11, 6)), ('$ 12,10', None)])
-        self.assertEqual([p['texto'] for p in x['pagos']], ['$ 90,00'])
+        self.assertEqual([(f['texto'], f['pagada']) for f in x['recibidas']], [('$ 484,00', date(2026, 11, 8)), ('$ 12,10', None)])
+        self.assertEqual([p['texto'] for p in x['pagos']], ['$ 90,00'])      # Una factura de hace dos años no lo tapa.
+        m.LibroArca.objects.all().delete()
+        self.subir(recibidos(('05/11/2026', 7, 400), ('20/11/2026', 8, 10)))   # Sin lo de antes no se puede decir que falte.
+        with mock.patch.object(calculo, 'reunir', return_value=movimientos):
+            self.assertEqual(self.ver()['pagos'], [])
 
     # --- Quién puede
 

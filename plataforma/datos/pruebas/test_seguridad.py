@@ -112,7 +112,7 @@ class SeguridadPrueba(TransactionTestCase):
                             fila.cliente_id = ajeno.pk
                 propias = para_usuario(dueno).consultar(modelo, cliente_id=propio.pk)
                 self.assertTrue(propias)
-                if modelo is m.Membresia:
+                if modelo in (m.Membresia, m.IvaMes, m.LibroArca):  # Solo del dueño.
                     self.assertEqual(para_usuario(operativo).consultar(modelo), [])
                 else:
                     self.assertTrue(para_usuario(operativo).consultar(modelo))

@@ -169,6 +169,7 @@ class Asientos(test_bancos.Base):
             self.assertEqual(de(texto), de(texto))
             self.assertNotEqual(de(texto), de(texto, 6))
             self.assertNotEqual(de(texto), de(texto, 5, -200))
+        self.assertNotEqual(de('Pago ARCA VEP 1234'), de('Pago ARCA VEP 5678'))  # El mismo día y por lo mismo.
         self.assertEqual(de('Pago Barcala SRL'), de('Pago Barcala SRL', 6))
         self.assertEqual(de('ARCA SRL 20111111112'), de('ARCA SRL 20111111112', 6))  # Con CUIT se sabe quién es.
 

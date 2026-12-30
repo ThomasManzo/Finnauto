@@ -7,6 +7,7 @@ from django.utils import timezone
 from django.utils.http import content_disposition_header
 
 from . import models as m
+from .conectores.libro_arca import SIN_CREDITO
 from .iva import ARCHIVOS, CERO, COMPRAS, DECLARACION, VENTAS, CargadorArca, Libros, clase, controlar_compras, controlar_ventas, cuentas, siguiente, signo, vigentes
 from .resumen import limites_mes, nombre_mes
 from .tablas import importe, mostrar
@@ -56,7 +57,7 @@ def renglones(c):
     dj = c['dj'] or {}
     lista = [('Facturas de venta', c['facturado'], None, ''), ('Notas de crédito recibidas', c['notas_recibidas'], None, ''), ('IVA de ventas', c['debito'], dj.get('debito'), 'termino'),
              ('Facturas de compra', c['comprado'], None, ''), ('Notas de crédito hechas', c['notas_hechas'], None, ''), ('Aduana', c['importacion'], None, 'importacion'), ('IVA de compras', c['credito'], dj.get('credito'), 'termino'),
-             ('A favor del mes anterior', c['tecnico_anterior'], None, ''), ('De libre disponibilidad', c['libre_anterior'], None, ''), ('Retenciones y percepciones', c['a_cuenta'], None, 'a_cuenta')]
+             ('A favor del mes anterior', c['tecnico_anterior'], None, ''), ('De libre disponibilidad', c['libre_anterior'], None, ''), ('Retenciones y percepciones', c['a_cuenta'], dj.get('a_cuenta'), 'a_cuenta')]
     return [dict(nombre=n, texto='Sin dato' if v is None else pesos(v), presentado=None if p is None else pesos(p), difiere=p is not None and p != v and pesos(v - p), clase=k if k == 'termino' else '', campo=k if k != 'termino' else '', escrito=para_escribir(v) if k and k != 'termino' else '')
             for n, v, p, k in lista]
 
@@ -82,8 +83,8 @@ def iva(request, cliente, acceso):
                     avisar(request, f'Se quitó {libro.nombre}.')
                 return volver(cliente, elegido)
             if request.POST.get('accion') == 'anotar':
-                if not elegido:
-                    raise ValidationError('Primero subí los comprobantes.')
+                if not elegido or pedido != elegido:  # Si alguien quitó los archivos de ese mes, no se guarda en otro.
+                    raise ValidationError('Ese mes no tiene comprobantes cargados. Fijate el mes y volvé a guardar.')
                 if cargador.anotar(primero(elegido), request.POST):
                     avisar(request, 'Guardado.')
                 return volver(cliente, elegido)
@@ -116,7 +117,7 @@ def del_mes(cliente, libros, mes):
     favor, dj = c['tecnico'] + c['libre'], c['dj']
     manda = dj or c  # Lo presentado es lo que vale; la cuenta de al lado muestra la diferencia.
     # Si lo que falta es justo el IVA de una sola factura, se dice cuál.
-    no_tomada = [x for x in compras if c['dj'] and x['iva'] and x['iva'] == c['credito'] - c['dj']['credito']]
+    no_tomada = [x for x in compras if c['dj'] and x['iva'] and x['tipo'] not in SIN_CREDITO and signo(x['tipo']) == 1 and x['iva'] == c['credito'] - c['dj']['credito']]
     suma = lambda filas, campo: pesos(sum((f[campo] for f in filas), CERO))
     return dict(c=c, cuenta=renglones(c), resultado=importe(manda['pagar'] or manda['tecnico'] + manda['libre'], 'ARS'), a_pagar=bool(manda['pagar']), calculado=pesos(c['pagar'] or favor), calculado_a_pagar=bool(c['pagar']), presentado=dj and pesos(dj['pagar'] or dj['tecnico'] + dj['libre']), proximo=nombre_mes(f'{siguiente(mes):%Y-%m}').split()[0].lower(),
                 debito=importe(c['debito'], 'ARS'), credito=importe(c['credito'], 'ARS'), anterior=None if c['tecnico_anterior'] is None else importe(c['tecnico_anterior'] + c['libre_anterior'], 'ARS'),

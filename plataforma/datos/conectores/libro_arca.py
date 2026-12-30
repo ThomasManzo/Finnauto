@@ -23,6 +23,9 @@ COLUMNAS = dict(fecha=('fecha', 'fecha de emision'), tipo=('tipo', 'tipo de comp
 EMISOR = dict(doc=('nro doc emisor',), nombre=('denominacion emisor',))
 RECEPTOR = dict(doc=('nro doc receptor',), nombre=('denominacion receptor',))
 PESOS = ('$', 'ARS', 'PES')
+NOTAS_DE_CREDITO = {3, 8, 13, 21, 38, 43, 44, 48, 53, 90, 110, 112, 113, 114, 119, 203, 208, 213}
+# Letras B y C: no dan IVA para descontar, y al que las recibe ARCA le puede pasar solo el total.
+SIN_CREDITO = {6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 18, 25, 26, 28, 29, 35, 36, 40, 41, 42, 43, 44, 46, 47, 61, 64, 68, 82, 83, 111, 113, 114, 116, 117, 206, 207, 208, 211, 212, 213}
 
 
 class Problema(Exception):
@@ -51,10 +54,24 @@ def numero(valor):
 
 
 def entero(valor):
-    n = numero(re.match(r'\s*\d*', valor)[0] if isinstance(valor, str) else valor)  # El Excel escribe «1 - Factura A».
+    if isinstance(valor, str) and valor.strip():
+        valor = valor.strip()
+        if x := re.fullmatch(r'(\d\d)-(\d{8})-(\d)', valor):  # Un CUIT con guiones.
+            valor = ''.join(x.groups())
+        if not re.fullmatch(r'\d+(\.0+)?', valor, re.ASCII):
+            raise ValueError
+    n = numero(valor.strip() if isinstance(valor, str) else valor)
     if n != int(n) or n < 0:
         raise ValueError
     return int(n)
+
+
+def tipo_de(valor):
+    """El CSV dice «1» y el Excel «1 - Factura A»."""
+    n = entero(re.sub(r'\s*-\s*\D.*', '', valor) if isinstance(valor, str) else valor)
+    if not n:
+        raise ValueError
+    return n
 
 
 def dia(valor):
@@ -122,15 +139,22 @@ def comprobantes(filas):
         dato = lambda campo: fila[lugares[campo]] if campo in lugares and lugares[campo] is not None and lugares[campo] < len(fila) else None
         try:
             x = {c: numero(dato(c)) for c in ('neto', 'no_gravado', 'exento', 'otros', 'iva', 'total')}
-            emitido, tipo, punto, desde = dia(dato('fecha')), entero(dato('tipo')), entero(dato('punto')), entero(dato('numero'))
-            hasta, cambio, doc = entero(dato('hasta') or desde), numero(dato('cambio')) or Decimal(1), str(entero(dato('doc')) or '')
+            emitido, tipo, punto, desde = dia(dato('fecha')), tipo_de(dato('tipo')), entero(dato('punto')), entero(dato('numero'))
+            hasta, cambio, doc = entero(dato('hasta') or desde), numero(dato('cambio')), str(entero(dato('doc')) or '')
         except (ValueError, InvalidOperation):
             raise Problema(f'No pude leer el renglón {n}. Bajalo de nuevo de ARCA.') from None
-        # Los comprobantes B y C que se reciben traen solo el total.
-        if (x['neto'] or x['iva']) and abs(x['neto'] + x['no_gravado'] + x['exento'] + x['otros'] + x['iva'] - x['total']) > Decimal('0.05'):
+        if not desde or hasta < desde:
+            raise Problema(f'No pude leer el renglón {n}. Bajalo de nuevo de ARCA.')
+        if tipo in NOTAS_DE_CREDITO and x['total'] < 0:  # Ya se sabe que resta: el signo contaría dos veces.
+            x = {c: -v for c, v in x.items()}
+        if min(x['total'], x['neto'], x['iva']) < 0:
+            raise Problema(f'El renglón {n} tiene un importe negativo. Bajalo de nuevo de ARCA.')
+        if (tipo not in SIN_CREDITO or any(x[c] for c in ('neto', 'no_gravado', 'exento', 'iva'))) and abs(x['neto'] + x['no_gravado'] + x['exento'] + x['otros'] + x['iva'] - x['total']) > Decimal('0.05'):
             raise Problema(NO_CIERRA.format(n))
         moneda = str(dato('moneda') or '$').strip().upper()
-        if moneda not in PESOS and cambio <= 1:
+        if moneda in PESOS:
+            cambio = Decimal(1)
+        elif cambio <= 0 or cambio == 1:
             raise Problema(f'El renglón {n} está en otra moneda y no dice el tipo de cambio.')
         if lugares['propio'] is not None:
             propios.add(str(entero(dato('propio')) or ''))
@@ -179,7 +203,10 @@ def leer(carpeta):
     ruta = next(carpeta.glob('archivo.*'))
     if ruta.suffix == '.pdf':
         from pypdf import PdfReader
-        return declaracion('\n'.join(p.extract_text() or '' for p in PdfReader(ruta).pages[:PAGINAS]))
+        hojas = PdfReader(ruta).pages
+        if len(hojas) > PAGINAS:
+            raise Problema(NO_SE_RECONOCE)
+        return declaracion('\n'.join(p.extract_text() or '' for p in hojas))
     return comprobantes(filas_excel(ruta) if ruta.suffix == '.xlsx' else filas_csv(ruta.read_bytes()))
 
 

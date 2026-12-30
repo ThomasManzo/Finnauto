@@ -18,20 +18,19 @@ from .arca import cuit_valido
 from .asientos import PASES, reunir
 from .bancos import normalizar
 from .conectores.comprobante import CLASES
+from .conectores.libro_arca import NOTAS_DE_CREDITO, SIN_CREDITO
 from .gestion import Gestion, leer_importe, limpiar_nombre
 from .lectura import NoSeLeyo, con_guiones, cuit_propio, leer_aparte
 from .resumen import limites_mes
 
 VENTAS, COMPRAS, DECLARACION = m.LibroArca.Lado.VENTAS, m.LibroArca.Lado.COMPRAS, m.LibroArca.Lado.DECLARACION
 MEGAS, SEGUNDOS, ARCHIVOS = 10, 40, 12
-CERO, CENTAVO = Decimal(0), Decimal('0.01')
-NOTAS_DE_CREDITO = {3, 8, 13, 21, 43, 48, 53, 90, 110, 112, 113, 114, 119, 203, 208, 213}
-# Las letras B y C no dan IVA para descontar, aunque el archivo lo muestre.
-SIN_CREDITO = {6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 18, 25, 26, 28, 29, 40, 41, 42, 43, 44, 46, 47, 61, 64, 82, 83, 111, 113, 114, 116, 117, 206, 207, 208, 211, 212, 213}
+CERO = Decimal(0)
 ANULADAS = {'CANCELADA', 'ANULADA', 'DEVUELTA'}
+MUCHAS = 20  # Con menos, que ninguna coincida puede ser casualidad.
 # Una venta puede facturarse unos días después; antes de eso no se dice que falte.
 ESPERA, CERCA, ANTES, DESPUES, AL_LADO = timedelta(days=7), timedelta(days=5), timedelta(days=15), timedelta(days=1), timedelta(days=60)
-REDONDEO = Decimal(1)
+CENTAVO, REDONDEO = Decimal('0.01'), Decimal(1)
 PAGO_ANTES, PAGO_DESPUES = timedelta(days=5), timedelta(days=90)
 
 
@@ -88,11 +87,12 @@ def siguiente(mes):
 
 def cuenta_del_mes(libros, mes, tecnico, libre):
     """`tecnico` y `libre`: lo que quedó a favor del mes anterior. None si no se sabe."""
-    ventas, compras = libros.del_mes(VENTAS, mes), [x for x in libros.del_mes(COMPRAS, mes) if x['tipo'] not in SIN_CREDITO]
+    ventas, recibidas = libros.del_mes(VENTAS, mes), libros.del_mes(COMPRAS, mes)
+    compras = [x for x in recibidas if x['tipo'] not in SIN_CREDITO]
     suma = lambda filas, de: sum((x['iva'] for x in filas if signo(x['tipo']) == de), CERO)
     cargado, dj = libros.cargado.get(mes), libros.declarado.get(mes)
     r = dict(mes=mes, facturado=suma(ventas, 1), notas_recibidas=suma(compras, -1), comprado=suma(compras, 1), notas_hechas=suma(ventas, -1),
-             importacion=cargado.importacion if cargado else CERO, a_cuenta=cargado.a_cuenta if cargado else CERO, dj=dj, hay_ventas=bool(ventas), hay_compras=bool(compras))
+             importacion=cargado.importacion if cargado else CERO, a_cuenta=cargado.a_cuenta if cargado else CERO, dj=dj, hay_ventas=bool(ventas), hay_compras=bool(recibidas))
     if dj:
         tecnico, libre = dj['tecnico_anterior'], dj['libre_anterior']
     r.update(debito=r['facturado'] + r['notas_recibidas'], credito=r['comprado'] + r['notas_hechas'] + r['importacion'], tecnico_anterior=tecnico, libre_anterior=libre)
@@ -134,21 +134,36 @@ def sin_las_anuladas(facturas, notas):
     return quedan
 
 
+def dos_que_sumen(ventas, total):
+    """De la más chica y de la más grande hacia el medio: con miles de ventas, probar todas con todas no termina más."""
+    ventas = sorted(ventas, key=lambda v: v['bruto'])
+    n, k = 0, len(ventas) - 1
+    while n < k:
+        falta = total - ventas[n]['bruto'] - ventas[k]['bruto']
+        if abs(falta) <= REDONDEO:
+            return ventas[n], ventas[k]
+        n, k = (n + 1, k) if falta > 0 else (n, k - 1)
+    return None
+
+
 def emparejar(facturas, ventas):
     """Cada factura con una venta del mismo importe y de esos días. Devuelve (facturas que sobran, ventas que sobran).
     No hay otro dato en común: Mercado Libre no dice el documento del comprador. Con varias iguales se sabe cuántas sobran, no cuáles."""
     libres, faltan = sorted(ventas, key=lambda v: v['dia']), list(facturas)
-    for antes, justo in ((CERCA, True), (ANTES, True), (ANTES, False)):
+    for antes, margen in ((CERCA, CENTAVO), (ANTES, CENTAVO), (CERCA, REDONDEO), (ANTES, REDONDEO), (ANTES, None)):
         siguen = []
         for x in faltan:
-            margen = REDONDEO if justo else max(Decimal(20), x['total'] / 2000)  # A veces se factura redondeado.
-            suya = next((n for n, v in enumerate(libres) if x['fecha'] - antes <= v['dia'] <= x['fecha'] + DESPUES and any(abs(i - x['total']) <= margen for i in v['importes'])), None)
+            tope = margen or max(Decimal(20), x['total'] / 2000)  # A veces se factura redondeado.
+            suya = next((n for n, v in enumerate(libres) if x['fecha'] - antes <= v['dia'] <= x['fecha'] + DESPUES and any(abs(i - x['total']) <= tope for i in v['importes'])), None)
             siguen.append(x) if suya is None else libres.pop(suya)
         faltan = siguen
     siguen = []
     for x in faltan:  # Una factura por dos ventas del mismo día.
-        cerca = [v for v in libres if x['fecha'] - ANTES <= v['dia'] <= x['fecha'] + DESPUES and v['bruto'] < x['total']]
-        par = next(((a, b) for n, a in enumerate(cerca) for b in cerca[n + 1:] if a['dia'] == b['dia'] and abs(a['bruto'] + b['bruto'] - x['total']) <= REDONDEO), None)
+        por_dia = defaultdict(list)
+        for v in libres:
+            if x['fecha'] - ANTES <= v['dia'] <= x['fecha'] + DESPUES and 0 < v['bruto'] < x['total']:
+                por_dia[v['dia']].append(v)
+        par = next((p for suyas in por_dia.values() if (p := dos_que_sumen(suyas, x['total']))), None)
         if par:
             libres = [v for v in libres if v is not par[0] and v is not par[1]]
         else:
@@ -166,7 +181,8 @@ def juntar_iguales(sobran, facturas, anuladas):
     lista = []
     for total, suyas in grupos.items():
         iguales = todas[total]
-        seguro = len(suyas) == len(iguales) or len({x['doc'] for x in iguales}) == 1
+        docs = {x['doc'] for x in iguales}  # Sin documento puede ser cualquiera.
+        seguro = len(suyas) == len(iguales) or len(docs) == 1 and '' not in docs
         lista.append(dict(total=total, cantidad=len(suyas), iguales=len(iguales), dia=max(x['fecha'] for x in suyas), facturas=iguales if seguro else [], anuladas=min(len(suyas), sum(any(abs(i - total) <= REDONDEO for i in v['importes']) for v in anuladas))))
     return sorted(lista, key=lambda x: -x['total'] * x['cantidad'])
 
@@ -209,20 +225,29 @@ def controlar_compras(cliente, libros, mes):
         return [], []
     hasta_mes, propio = siguiente(mes), libros.cuits | {cuit_propio(cliente)}
     salidas = []
-    for f in reunir(cliente, mes - PAGO_ANTES, min(timezone.localdate() + timedelta(days=1), hasta_mes + PAGO_DESPUES)):
+    # Desde antes: un pago que ya cubrió la factura de otro mes no cubre también la de este.
+    desde = mes - PAGO_DESPUES
+    for f in reunir(cliente, desde - PAGO_ANTES, min(timezone.localdate() + timedelta(days=1), hasta_mes + PAGO_DESPUES)):
         cuit = next((n for n in re.findall(r'(?<!\d)\d{11}(?!\d)', f['detalle']) if cuit_valido(n) and n not in propio), None) if f['importe'] < 0 and f['moneda'] == 'ARS' and f['contra'] != PASES else None
         if cuit:
             salidas.append(dict(f, cuit=cuit, usada=False))
     filas = []
-    for x in suyas:
+    for x in (x for x in libros.compras if desde <= x['fecha'] < hasta_mes):
         pago = next((p for p in salidas if not p['usada'] and p['cuit'] == x['doc'] and abs(-p['importe'] - x['total']) <= REDONDEO and x['fecha'] - PAGO_ANTES <= p['dia'] <= x['fecha'] + PAGO_DESPUES), None) if signo(x['tipo']) == 1 else None
         if pago:
             pago['usada'] = True
-        filas.append(dict(x, pagada=pago and pago['dia']))
-    con_factura, ultima = {x['doc'] for x in libros.compras}, suyas[-1]['fecha']
+        if x['fecha'] >= mes:
+            filas.append(dict(x, pagada=pago and pago['dia']))
+    facturadas, ultima = defaultdict(list), suyas[-1]['fecha']
+    for x in libros.compras:
+        if signo(x['tipo']) == 1:
+            facturadas[x['doc']].append(x['fecha'])
+    # Lo primero que se cargó no dice qué había antes: un pago de esos días puede ser de una factura que acá no está.
+    desde_cuando = max(mes, libros.compras[0]['fecha'] + PAGO_DESPUES / 3)
+    tiene = lambda p: any(p['dia'] - PAGO_DESPUES <= f <= p['dia'] + PAGO_ANTES for f in facturadas[p['cuit']])
     por_cuit = defaultdict(list)
     for p in salidas:
-        if mes <= p['dia'] <= ultima and p['cuit'] not in con_factura and 'SUELDO' not in normalizar(p['contra']):
+        if desde_cuando <= p['dia'] <= ultima and not tiene(p) and 'SUELDO' not in normalizar(p['contra']):
             por_cuit[p['cuit']].append(p)
     sin_factura = [dict(quien=max((p['detalle'] for p in ps), key=len), dia=ps[-1]['dia'], total=-sum(p['importe'] for p in ps), cantidad=len(ps)) for ps in por_cuit.values()]
     return sorted(filas, key=lambda x: -abs(x['total'])), sorted(sin_factura, key=lambda x: -x['total'])
@@ -290,6 +315,27 @@ class CargadorArca(Gestion):
             estan = {clave(VENTAS, x): x for a in vigentes(self.cliente).filter(lado=VENTAS).defer('contenido') for x in a.datos}
             if any((y := estan.get(clave(VENTAS, x))) and (y['doc'], y['total']) != (x['doc'], x['total']) for x in leido['datos']):
                 raise ValidationError('Trae números de factura que ya están cargados con otro importe. ¿Es de otra empresa?')
+            if self._corta_la_numeracion(estan.values(), leido['datos']) or self._sin_ninguna_venta(leido['datos']):
+                raise ValidationError('Las facturas no siguen a las que ya hay ni coinciden con las ventas. ¿Es de otra empresa?')
+
+    @staticmethod
+    def _corta_la_numeracion(estan, nuevas):
+        """Un número más alto no puede ser de mucho antes que uno más bajo."""
+        por_punto = defaultdict(list)
+        for es_nueva, xs in ((False, estan), (True, nuevas)):
+            for x in xs:
+                por_punto[x['tipo'], x['punto']].append((x['numero'], date.fromisoformat(x['fecha']), es_nueva))
+        return any(a[2] != b[2] and a[1] > b[1] + ANTES for suyas in map(sorted, por_punto.values()) for a, b in zip(suyas, suyas[1:]))
+
+    def _sin_ninguna_venta(self, nuevas):
+        """Con muchas facturas y muchas ventas de los mismos días, alguna tiene que coincidir."""
+        facturas = [x for x in map(como_dato, nuevas) if signo(x['tipo']) == 1]
+        if len(facturas) < MUCHAS:
+            return False
+        desde, hasta = min(x['fecha'] for x in facturas), max(x['fecha'] for x in facturas)
+        ventas = list(m.Venta.objects.filter(cliente=self.cliente, moneda='ARS', fecha__date__gte=desde, fecha__date__lte=hasta).only('bruto', 'envio_cobrado', 'descuentos'))
+        cobradas = {i.quantize(REDONDEO) for v in ventas for i in importes(v)}
+        return len(ventas) >= MUCHAS and not any(x['total'].quantize(REDONDEO) in cobradas for x in facturas)
 
     @transaction.atomic
     def quitar(self, pk):
