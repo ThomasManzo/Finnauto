@@ -1,5 +1,6 @@
 """«Extractos»: subir el del banco, mirar qué trae y recién ahí sumarlo."""
 import logging
+from datetime import date
 from decimal import Decimal
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -87,7 +88,8 @@ def extracto(request, cliente, acceso, pk):
     entro, salio = (sum((Decimal(d['importe']) for d in movs if (Decimal(d['importe']) > 0) is signo), Decimal(0)) for signo in (True, False))
     filas = [dict(d, texto=pesos(Decimal(d['importe'])), sale=d['importe'].startswith('-'), dia=f"{d['fecha'][8:]}/{d['fecha'][5:7]}/{d['fecha'][:4]}") for d in movs]
     anotar(acceso, cliente, m.Extracto, 1)
-    return render(request, 'datos/extracto.html', dict(base(request, cliente, acceso), x=x, c=rotulo(x), error=error, saldo=importe(x.saldo, 'ARS'), negativo=x.saldo < 0, entro=importe(entro, 'ARS'), salio=importe(-salio, 'ARS'), filas=filas[:A_LA_VISTA], resto=filas[A_LA_VISTA:], hay=hay,
+    acuerdo = x.acuerdo and dict(texto=pesos(Decimal(x.acuerdo['importe'])), vence=date.fromisoformat(x.acuerdo['vence']))
+    return render(request, 'datos/extracto.html', dict(base(request, cliente, acceso), x=x, acuerdo=acuerdo, c=rotulo(x), error=error, saldo=importe(x.saldo, 'ARS'), negativo=x.saldo < 0, entro=importe(entro, 'ARS'), salio=importe(-salio, 'ARS'), filas=filas[:A_LA_VISTA], resto=filas[A_LA_VISTA:], hay=hay,
         nada=nada, frena=bool(x.con_numero and (nada or hay and hay['ajena'])), nueva=bool(x.con_numero and hay and cuenta not in cuentas_de(cliente, x.banco).values()), conocidas=conocidas, cuenta=cuenta, puesta=puesta,
         hueco=hay and hay['hueco'] and dict(hay['hueco'], texto=pesos(abs(hay['hueco']['importe'])))), status=400 if request.method == 'POST' else 200)
 

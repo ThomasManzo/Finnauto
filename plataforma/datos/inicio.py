@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 
 from . import models as m
-from .bancos import acuerdos_por_vencer, cuentas_propias, normalizar, sin_repetir
+from .bancos import acuerdos_por_vencer, cuentas_propias, normalizar, segun_banco, sin_repetir
 from .compromisos import con_fecha, hay_listas
 from .cruce import aviso_guardado, tiene_cruce
 from .cuentas import resumen_inicio, tiene_tango
@@ -309,7 +309,7 @@ def avisos_cobros(cliente, hoy):
 
 
 def avisos_caja(cliente, hoy, previsto):
-    """El día que falta plata y los acuerdos de descubierto que se vencen."""
+    """El día que falta plata y los descubiertos que el banco sacó o que se vencen."""
     from .caja_futura import DIAS, mas_justo  # Esa pantalla usa funciones de esta.
     avisos, peor = [], mas_justo(previsto) if previsto else None
     if peor and peor['termina'] < 0:
@@ -318,6 +318,14 @@ def avisos_caja(cliente, hoy, previsto):
             detalle=f'Es el día más justo, {cuando}, con lo que ya se sabe. No cuenta ventas nuevas.',
             chip='Hoy' if peor['fecha'] == hoy else dia_y_mes(peor['fecha']).capitalize(), cabeza=format_html('Faltan {}', plata(importe(abs(peor['termina']), 'ARS')['corto'])), bajada=f'El peor día de los próximos {DIAS}',
             enlace=reverse('caja', args=[cliente.codigo]), accion='Ver cash flow'))
+    for d in {d['cuenta']: d for d in segun_banco(cliente, hoy).values()}.values():
+        if d['da'] > d['anotado']:
+            continue  # Que dé más no es un problema: se ve en «Descubiertos».
+        anotado, da = (plata(importe(d[c], 'ARS')['corto']) for c in ('anotado', 'da'))
+        avisos.append(dict(orden=(0, d['desde'] or hoy), titulo=format_html('{} bajó el descubierto a {}', d['banco'], da) if d['da'] else format_html('{} ya no da el descubierto', d['banco']),
+            detalle=format_html('{}Figura{} {}.', f"Desde el {dia_y_mes(d['desde'])}. " if d['desde'] else '', '' if d['da'] else ' todavía', anotado),
+            chip=f"Desde el {dia_corto(d['desde'])}" if d['desde'] else 'Descubierto', cabeza=format_html('{} en vez de {}', da, anotado) if d['da'] else format_html('{} menos', anotado),
+            bajada=f"{d['banco']} bajó el descubierto" if d['da'] else f"{d['banco']} ya no da el descubierto", enlace=reverse('descubiertos', args=[cliente.codigo]), accion='Ver descubiertos'))
     for vence, banco, acordado in acuerdos_por_vencer(cliente, hoy, DIAS_ACUERDO):
         faltan = (vence - hoy).days
         avisos.append(dict(orden=(0 if faltan <= DIAS_AVISO else 1, vence), titulo=format_html('{} el descubierto de {}: {}', 'Venció' if faltan < 0 else 'Vence', banco, plata(importe(acordado, 'ARS')['corto'])),

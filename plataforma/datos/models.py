@@ -638,6 +638,7 @@ class Extracto(HechoAca):
     # Con los mismos campos que las listas `Banco_movimientos` y `Banco_saldos`.
     movimientos = models.JSONField()
     saldos = models.JSONField()
+    acuerdo = models.JSONField(null=True)  # El descubierto acordado, si el resumen lo dice: importe y vence.
     agrego = models.PositiveIntegerField(default=0)  # Cuántos no estaban al cargarlo.
     cargado_en = models.DateTimeField(null=True)
     borrado_en = models.DateTimeField(null=True)

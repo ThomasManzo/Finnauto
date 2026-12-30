@@ -16,7 +16,7 @@ from openpyxl import Workbook
 
 from datos import extractos
 from datos import models as m
-from datos.bancos import cuentas_propias, datos, hasta_donde
+from datos.bancos import acuerdos, cuentas_propias, datos, hasta_donde
 from datos.cruce import ultima_lista
 from datos.mes_categorias import movimientos
 from datos.pruebas import test_bancos, test_inicio
@@ -266,6 +266,24 @@ class ExtractosPrueba(TestCase):
         self.cargar(x, GALICIA)
         self.assertEqual((m.Extracto.objects.count(), self.cantidad()), (1, 4))
 
+    def con(self, importe, dias):
+        self.client.post(URL, dict(archivo=SimpleUploadedFile('g.xlsx', galicia(MOVS))))
+        x = m.Extracto.objects.latest('pk')
+        m.Extracto.objects.filter(pk=x.pk).update(acuerdo=dict(importe=importe, vence=str(HOY + timedelta(days=dias))), cuenta=GALICIA, con_numero=True)
+        self.assertContains(self.client.get(f'{URL}{x.pk}/'), 'Descubierto acordado')
+        self.client.post(f'{URL}{x.pk}/', dict(accion='cargar'))
+        self.assertTrue(m.Extracto.objects.get(pk=x.pk).cargado_en)
+        return [a['vence'] and (a['vence'] - HOY).days for a in acuerdos(self.a)]
+
+    def test_se_anota_solo_si_es_el_mismo_y_no_vencio(self):
+        for importe, dias, queda in (('1000.00', 20, 20), ('900.00', 20, None), ('1000.00', -5, None)):
+            with self.subTest(importe=importe, dias=dias):
+                m.Extracto.objects.all().delete()
+                m.Vencimiento.objects.all().delete()
+                m.Carga.todos.filter(cliente=self.a, solapa='Descubiertos').delete()
+                self.carga('Descubiertos', cuenta='GALICIA', linea='Descubierto', importe='1000')
+                self.assertEqual(self.con(importe, dias), [queda])
+
 
 class LectorPrueba(SimpleTestCase):
     """Los PDF, con textos inventados que tienen la forma de los de verdad."""
@@ -283,6 +301,12 @@ class LectorPrueba(SimpleTestCase):
         leido = self.x.movimientos_galicia('Office Banking\nMovimientos de CC $ 0001234-5 070-1\nCBU: 1\n01/12/2026 COMPRA $ -1.500,00- $ 500,00\nCOMERCIO INVENTADO\n02/12/2026 DEPOSITO $ 500,00+ $ 2.000,00\n')
         self.assertEqual((leido['cuenta'], [(x['fecha'], x['concepto'], x['importe'], x['saldo']) for x in leido['movimientos']]),
                          ('0001234-5 070-1', [(date(2026, 12, 1), 'COMPRA COMERCIO INVENTADO', -500, -1500), (date(2026, 12, 2), 'DEPOSITO', 2000, 500)]))
+
+    def test_el_acuerdo_que_trae_el_resumen_de_galicia(self):
+        uno = 'Tasa Extraordinaria: 59,00% T.N.A.\nAcuerdo Vigente Importe Tasa Nominal Anual Alta Vencimiento\nSujeto a condiciones convenidas $1.234.000,00 %47,00 14-08-2026 {}\n  Saldos Deudores\n'
+        self.assertEqual(self.x.acuerdo_galicia(uno.format('14-09-2026')), dict(importe='1234000.00', vence='2026-09-14'))
+        for texto in ('Tasa Extraordinaria: 55,00% T.N.A.\n  Saldos Deudores\n', uno.format('31-02-2026'), uno.format('14-09-2026') + uno.format('14-10-2026')):
+            self.assertIsNone(self.x.acuerdo_galicia(texto))
 
     def test_un_pdf_con_dos_cuentas_no_entra(self):
         texto = 'Office Banking\nMovimientos de CC $ 0001234-5 070-1\n01/12/2026 A $ 1.100,00+ $ 100,00\nMovimientos de CC $ 0009999-5 070-1\n01/12/2026 B $ 1.300,00+ $ 200,00\n'

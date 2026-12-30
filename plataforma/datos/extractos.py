@@ -256,7 +256,7 @@ class Cargador:
             raise ValidationError('El extracto tiene movimientos con fecha futura.')
         self._sin_conectar(leido['banco'])
         nuevo = m.Extracto(cliente=self.cliente, creado_por=self.acceso.usuario, nombre=limpiar_nombre(archivo.name, 'extracto'), sha256=huella, contenido=contenido, banco=leido['banco'], cuenta='', desde=desde, hasta=hasta,
-                           saldo=Decimal(leido['saldos'][dias[-1]]), movimientos=leido['movimientos'], saldos=leido['saldos'], con_numero=bool(leido['cuenta']))
+                           saldo=Decimal(leido['saldos'][dias[-1]]), movimientos=leido['movimientos'], saldos=leido['saldos'], con_numero=bool(leido['cuenta']), acuerdo=leido.get('acuerdo'))
         conocidas = cuentas_de(self.cliente, leido['banco'])
         if leido['cuenta']:
             nuevo.cuenta = conocidas.get(clave_cuenta(leido['cuenta']), leido['cuenta'])
@@ -296,7 +296,20 @@ class Cargador:
         if not hay['nuevos'] and not hay['dias_nuevos']:
             raise ValidationError('Ya estaba todo cargado.')
         extracto.agrego, extracto.cargado_en = len(hay['nuevos']), timezone.now()
+        self.anotar_vencimiento(extracto)
         return self.acceso.guardar(extracto)
+
+    def anotar_vencimiento(self, extracto):
+        """El resumen dice hasta cuándo vale el descubierto. Se anota si es el mismo que ya figura y la fecha es más nueva; uno vencido pudo renovarse y no se sabe."""
+        from .bancos import acuerdos
+        from .vistas_descubiertos import guardar_vencimiento  # Las pantallas usan funciones de acá.
+        hoy, dice = timezone.localdate(), extracto.acuerdo
+        if not dice or date.fromisoformat(dice['vence']) < hoy or not self.acceso.puede_guardar(m.Vencimiento, self.cliente):
+            return
+        letras, numero = clave_cuenta(f'{extracto.banco} {extracto.cuenta}')
+        suyos = [a for a in acuerdos(self.cliente) for l, n in [clave_cuenta(a['clave'][0])] if l == letras and n in ('', numero) and a['importe'] == Decimal(dice['importe'])]
+        if len(suyos) == 1 and not suyos[0]['repetido'] and (suyos[0]['vence'] or date.min) < date.fromisoformat(dice['vence']):
+            guardar_vencimiento(self.acceso, self.cliente, hoy, str(suyos[0]['pk']), dice['vence'])
 
     @transaction.atomic
     def quitar(self, extracto):
