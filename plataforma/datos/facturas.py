@@ -253,6 +253,9 @@ class Facturador(Gestion):
             raise ValidationError('Desde acá solo se factura en modo prueba.')
         if m.Factura.objects.filter(cliente=self.cliente, ambiente=f.ambiente, tipo=f.tipo, punto=f.punto, estado=E_.ENVIANDO).exists():
             raise ValidationError('Hay otra sin confirmar. Primero hay que resolver esa.')
+        margen = timedelta(days=5 if f.concepto == PRODUCTOS else 10)
+        if abs(f.fecha - self.hoy) > margen or f.concepto == PRODUCTOS and (f.fecha.year, f.fecha.month) > (self.hoy.year, self.hoy.month):
+            raise ValidationError('La fecha quedó vieja. Cambiala y guardala de nuevo.')
         if f.asociada and f.asociada.estado != E_.AUTORIZADA:
             raise ValidationError('La factura de esa nota no está autorizada.')
         if DE_TIPO[f.tipo][1] == FACTURA and DE_TIPO[f.tipo][0] != letra_de(emisor.condicion, f.receptor_condicion) or f.asociada and f.asociada.emisor['cuit'] != emisor.cuit:

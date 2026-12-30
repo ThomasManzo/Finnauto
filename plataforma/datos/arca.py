@@ -119,7 +119,10 @@ def mandar(direccion, cuerpo, accion=''):
             return leer_xml(r.read(TOPE))
     except HTTPError as e:
         # Un error de SOAP viaja con código 500 y trae adentro el motivo.
-        raiz = leer_xml(e.read(TOPE))
+        try:
+            raiz = leer_xml(e.read(TOPE))
+        except (HTTPException, OSError):
+            raise SinRespuesta('ARCA no contesta.') from None
         raise ErrorArca(dato(raiz, 'faultstring') or 'ARCA no aceptó el pedido.') from None
     except (URLError, HTTPException, socket.timeout, OSError):
         raise SinRespuesta('ARCA no contesta.') from None

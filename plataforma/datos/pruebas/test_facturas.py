@@ -219,6 +219,13 @@ class Facturas(InicioPrueba):
             with self.assertRaises(IntegrityError), transaction.atomic():
                 m.Factura.objects.filter(pk=g.pk).update(**cambios)
 
+    def test_un_borrador_viejo_no_sale(self):
+        self.empresa()
+        f = self.una()
+        m.Factura.objects.filter(pk=f.pk).update(fecha=HOY - timedelta(days=6))
+        self.assertContains(self.client.post(f'{URL}{f.pk}/', dict(accion='emitir')), 'La fecha quedó vieja', status_code=400)
+        self.assertEqual(self.arca.pedidos, [])
+
     def test_sin_conectar_no_se_envia(self):
         self.empresa()
         f = self.una()
