@@ -25,6 +25,9 @@ URL = '/c/a/facturas/'
 EMPRESA, CLIENTE = '30500000003', '20111111112'
 
 
+TODO = dict(Concepto='1', DocTipo='99', ImpNeto='100.00', ImpOpEx='0', ImpIVA='21.00')
+
+
 class ArcaDeMentira:
     """Se porta como dice el manual: numeración corrida, un número no se repite, y la respuesta se puede perder."""
     def __init__(self):
@@ -198,7 +201,7 @@ class Facturas(InicioPrueba):
         def tarde(direccion, cuerpo, accion=''):
             r = viejo(direccion, cuerpo, accion)
             if 'FECompConsultar' in cuerpo and not self.arca.hechas:  # Llega justo después de decir que no la tenía.
-                self.arca.hechas[(3, 6, 1)] = dict(doc='0', fecha='20261222', total='121.00', cae='70000000000099')
+                self.arca.hechas[(3, 6, 1)] = dict(doc='0', fecha='20261222', total='121.00', cae='70000000000099', mas=TODO)
             return r
         with self.esperar(), patch.object(arca, 'mandar', tarde):
             self.hacer(f, 'comprobar')
@@ -215,6 +218,24 @@ class Facturas(InicioPrueba):
             self.hacer(f, 'comprobar')
         self.assertEqual((f.estado, f.cae, f.numero), ('borrador', '', None))
 
+    def test_si_arca_contesta_a_medias_sigue_sin_confirmar(self):
+        self.empresa()
+        f = self.una()
+        self.arca.corte = 'antes'
+        self.hacer(f)
+        self.arca.corte = None
+        self.arca.hechas[(3, 6, 1)] = dict(doc='0', fecha='20261222', total='121.00', cae='70000000000050', mas=dict(TODO, ImpIVA=''))
+        with self.esperar():
+            self.hacer(f, 'comprobar')
+        self.assertEqual((f.estado, f.cae, f.numero), ('enviando', '', 1))
+
+    def test_un_borrador_de_antes_tambien_tiene_que_decir_quien_es(self):
+        self.empresa()
+        f = self.una()
+        m.Factura.objects.filter(pk=f.pk).update(total=12_000_000)
+        self.hacer(f)
+        self.assertEqual((f.estado, self.arca.hechas), ('borrador', {}))
+
     def test_si_llega_tarde_se_reconoce_por_el_numero(self):
         """La primera entró después de que ARCA dijera que no la tenía: el segundo pedido lleva el mismo número, ARCA lo rechaza y se encuentra la primera."""
         self.empresa()
@@ -223,7 +244,7 @@ class Facturas(InicioPrueba):
 
         def tarde(direccion, cuerpo, accion=''):
             if 'FECAESolicitar' in cuerpo and not self.arca.hechas:
-                self.arca.hechas[(3, 6, 1)] = dict(doc='0', fecha='20261222', total='121.00', cae='70000000000099')
+                self.arca.hechas[(3, 6, 1)] = dict(doc='0', fecha='20261222', total='121.00', cae='70000000000099', mas=TODO)
             return viejo(direccion, cuerpo, accion)
         with patch.object(arca, 'mandar', tarde):
             self.hacer(f)

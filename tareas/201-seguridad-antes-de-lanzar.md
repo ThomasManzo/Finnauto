@@ -8,3 +8,6 @@
 4. **Respaldo cifrado de la Mac:** fuera del repo, en `~/finauto-plataforma/respaldar_todo.py`. Una vez por día, al abrir la plataforma, manda cifrados la base y los archivos que no están en GitHub, los vuelve a bajar y comprueba que se abren.
 
 **Queda para cuando esté el servidor:** intentar atacarlo, y recuperar un respaldo entero en una base nueva.
+
+**Revisión de Astra (30/12/2026).** Una sola pasada con esto y con todas las correcciones de 175 a 200 que no había vuelto a ver. En la plataforma se corrigió casi todo, con prueba. Quedan así: un pago marcado a mano se da por visto si el banco muestra el mismo importe, el mismo día y en la misma cuenta, aunque el texto sea de otro; y un descubierto que se repitió y volvió a quedar solo conserva la fecha cargada. Lo de los lectores y tableros de los clientes va a sus chats.
+

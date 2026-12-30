@@ -19,6 +19,7 @@ from django.http import HttpResponse
 from django.shortcuts import redirect
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 from django.views.debug import SafeExceptionReporterFilter
 
 from .auditoria import conexion_independiente, registrar
@@ -168,20 +169,25 @@ class Entrar(LoginView):
     MARCA, PERSONAS, DURA = 'finauto_equipo', 10, 365 * 24 * 60 * 60
 
     def conocidas(self):
-        """Quiénes ya entraron desde este navegador. Va firmado: no se puede inventar."""
+        """{persona: [cuándo entró, con qué contraseña]} de este navegador. Va firmado: no se puede inventar. Cada una vence por su lado."""
         try:
-            return [p for p in signing.loads(self.request.COOKIES.get(self.MARCA, ''), salt=self.MARCA, max_age=self.DURA) if isinstance(p, int)]
-        except (signing.BadSignature, TypeError):
-            return []
+            leidas = signing.loads(self.request.COOKIES.get(self.MARCA, ''), salt=self.MARCA)
+            return {p: v for p, v in leidas.items() if v[0] > timezone.now().timestamp() - self.DURA}
+        except (signing.BadSignature, AttributeError, TypeError, IndexError):
+            return {}
 
     def form_valid(self, form):
         from .acceso import es_del_equipo
         persona, antes = form.get_user(), self.conocidas()
         respuesta = super().form_valid(form)
-        if persona.pk not in antes and es_del_equipo(persona):
+        if not es_del_equipo(persona):
+            return respuesta  # Un cliente no deja marca ni toca las del equipo.
+        # Al cambiar la contraseña, las marcas viejas dejan de valer: el próximo ingreso avisa.
+        codigo, sello = str(persona.pk), salted_hmac(self.MARCA, persona.password).hexdigest()[:16]
+        if antes.pop(codigo, [0, ''])[1] != sello:
             registrar('equipo_nuevo', usuario=persona, request=self.request, detalle={'navegador': navegador(self.request.META.get('HTTP_USER_AGENT', ''))})
-        # Se renueva en cada ingreso y el navegador la manda solo a esta pantalla.
-        quedan = [*(p for p in antes if p != persona.pk), persona.pk][-self.PERSONAS:]
+        # El navegador la manda solo a esta pantalla.
+        quedan = dict([*antes.items(), (codigo, [int(timezone.now().timestamp()), sello])][-self.PERSONAS:])
         respuesta.set_cookie(self.MARCA, signing.dumps(quedan, salt=self.MARCA), max_age=self.DURA, path=reverse('login'),
                              secure=settings.SESSION_COOKIE_SECURE, httponly=True, samesite='Strict')
         return respuesta

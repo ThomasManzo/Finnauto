@@ -175,10 +175,10 @@ def vencimiento(texto, fecha):
         # El modelo de ARCA: desde, hasta y vencimiento van juntos en un renglón.
         dias = [dia(x) for x in re.findall(rf'^{SIN_MIRAR}\s+{SIN_MIRAR}\s+{DIA}\s*$', texto, re.M)]
     if not dias:
-        # Uno suelto pegado al número de CAE puede ser el del CAE, salvo que ese renglón ya tenga su fecha.
+        # Uno suelto pegado al número de CAE puede ser el del CAE, salvo que ese renglón ya tenga su fecha. En el mismo renglón que el CAE, siempre lo es.
         renglones = [x for x in texto.split('\n') if x.strip()]
         del_cae = lambda x: re.search(r'\bC\.?A\.?E\.?\b', x, re.I) and not re.search(DIA, x)
-        dias = [dia(v.groups()) for i, x in enumerate(renglones) if (v := re.search(rf'(?<![\w.] )(?<!\w)vencimiento:?\s*{DIA}', x, re.I)) and not any(del_cae(y) for y in renglones[max(0, i - 1):i + 2])]
+        dias = [dia(v.groups()) for i, x in enumerate(renglones) if (v := re.search(rf'(?<![\w.] )(?<!\w)vencimiento:?\s*{DIA}', x, re.I)) and not re.search(r'\bC\.?A\.?E\.?\b', x[:v.start()], re.I) and not any(del_cae(y) for y in renglones[max(0, i - 1):i + 2])]
     d = uno(dias)
     if d is None and not dias and re.search(r'(?:c\.? ?vta|condici[oó]n de venta)\.?\s*:?\s*contado\s*$|^contado$', texto, re.I | re.M):
         d = fecha
@@ -201,6 +201,8 @@ def moneda_en(texto):
         return 'USD'
     if re.search(r'moneda:?\s*(?:pesos|ars\b|\$)', texto, re.I):
         return 'ARS'
+    if re.search(r'moneda:?\s*(?:eur|brl|r\$|real|gbp|libra|cny|yuan|uyu|clp|pyg|chf)', texto, re.I):
+        return None
     return None if re.search(r'd[oó]lar|u\$s|us\$|\busd\b|\beuros?\b|€|\breales\b', texto, re.I) else 'ARS'
 
 

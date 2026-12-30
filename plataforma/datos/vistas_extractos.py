@@ -71,6 +71,9 @@ def extracto(request, cliente, acceso, pk):
                 x = cargador.cargar(x, puesta)
                 avisar(request, f"{nombre_banco(x.banco)} quedó al {x.hasta:%d/%m/%Y}: se {'sumó un movimiento' if x.agrego == 1 else f'sumaron {x.agrego} movimientos'}.")
             elif request.POST.get('accion') == 'vencimiento':  # Los movimientos ya habían llegado solos: lo único nuevo es la fecha.
+                x.cuenta = cargador.elegir(x, puesta)
+                if comparar(cliente, x, x.cuenta)['ajena']:
+                    raise ValidationError('Los saldos no coinciden con los que ya hay de esa cuenta. Fijate si es de otra.')
                 if cargador.anotar_vencimiento(x):
                     avisar(request, f'Quedó anotado cuándo vence el descubierto de {nombre_banco(x.banco)}.')
                 return redirect('descubiertos', codigo=cliente.codigo)
@@ -86,6 +89,7 @@ def extracto(request, cliente, acceso, pk):
     cuenta = x.cuenta if x.con_numero or x.cargado_en else puesta if puesta in conocidas else x.cuenta or (conocidas[0] if len(conocidas) == 1 else '')
     hay = comparar(cliente, x, cuenta) if not x.cargado_en else None
     nada = bool(hay and cuenta and not hay['nuevos'] and not hay['dias_nuevos'])
+    x.cuenta = cuenta  # Lo que se muestra es de la cuenta elegida. No se guarda.
     if hay and hay['ajena'] and not error:
         error = 'Los saldos no coinciden con los que ya hay de esa cuenta. Fijate si es de otra.'
     movs = x.movimientos[::-1]  # Lo último arriba.

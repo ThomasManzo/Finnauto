@@ -21,7 +21,6 @@ from .estado_bajadas import FUENTES
 FALLOS_PARA_AVISAR = 3
 HORAS_SIN_BAJADA = 26
 RECORDAR = timedelta(hours=24)
-SEMANA = timedelta(days=7)
 
 
 def hora(instante):
@@ -155,9 +154,9 @@ def avisar(abiertos, ahora):
 
 def avisar_equipos_nuevos(ahora):
     """Un mail por cada vez que alguien de finauto entró desde un equipo nuevo. Quién ya lo recibió queda en el registro de accesos."""
-    anotados = m.RegistroAcceso.objects.filter(momento__gt=ahora - SEMANA)
+    anotados = m.RegistroAcceso.objects.filter(momento__lte=ahora)  # Sin límite para atrás: uno que no salió no se pierde.
     ya = {(d.get('ingreso'), d.get('para')) for d in anotados.filter(accion='equipo_nuevo_avisado').values_list('detalle', flat=True)}
-    faltan = [(r, p) for r in anotados.filter(accion='equipo_nuevo').order_by('pk') for p in settings.FINAUTO_AVISOS_PARA or [''] if (r.pk, p) not in ya]
+    faltan = [(r, p) for r in anotados.filter(accion='equipo_nuevo').order_by('pk') for p in dict.fromkeys(settings.FINAUTO_AVISOS_PARA) or [''] if (r.pk, p) not in ya]
     if not faltan:
         return '', True
     if not (settings.EMAIL_HOST and settings.FINAUTO_AVISOS_PARA):

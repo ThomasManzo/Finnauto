@@ -19,7 +19,7 @@ from django.db import connection
 from django.test import Client, SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
-from datos import avisos, bajadas as b, models as m, tanda
+from datos import avisos, bajadas as b, models as m, seguridad, tanda
 from datos.pruebas.test_bajadas_propias import respuesta
 
 CON_MAIL = dict(EMAIL_HOST='mail.ejemplo.test', DEFAULT_FROM_EMAIL='finauto@ejemplo.test',
@@ -246,6 +246,32 @@ class EquipoNuevoPrueba(TestCase):
         self.assertEqual(self.nuevos(), 2)
         self.entrar(c)
         self.assertEqual(self.nuevos(), 2)
+
+    def test_cambiar_la_clave_vuelve_a_avisar_y_cada_marca_vence_sola(self):
+        c = Client()
+        self.persona('otro-del-equipo', equipo=True)
+        self.entrar(c)
+        self.entrar(c, 'otro-del-equipo')
+        self.jefe.set_password('otra-clave-inventada-2')
+        self.jefe.save()
+        self.entrar(c, clave='otra-clave-inventada-2')
+        self.assertEqual(self.nuevos(), 3)
+        with patch.object(seguridad.Entrar, 'DURA', -1):
+            self.entrar(c, 'otro-del-equipo')
+        self.assertEqual(self.nuevos(), 4)
+
+    def test_un_cliente_que_pasa_al_equipo_avisa(self):
+        c, p = Client(), self.persona('cliente-inventado')
+        self.entrar(c, 'cliente-inventado')
+        self.assertNotIn('finauto_equipo', c.cookies)
+        p.user_permissions.add(Permission.objects.get(codename='ver_todos_los_clientes'))
+        self.entrar(c, 'cliente-inventado')
+        self.assertEqual(self.nuevos(), 1)
+
+    def test_uno_viejo_sin_avisar_no_se_pierde(self):
+        self.entrar(Client())
+        self.assertTrue(avisos.avisar_equipos_nuevos(timezone.now() + timedelta(days=40))[1])
+        self.assertEqual(len(mail.outbox), 1)
 
     @override_settings(FINAUTO_AVISOS_PARA=['uno@ejemplo.test', 'dos@ejemplo.test'])
     def test_si_a_uno_no_le_llega_se_insiste_solo_con_ese(self):

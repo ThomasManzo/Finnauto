@@ -102,11 +102,12 @@ def controlar(archivo):
     try:
         with open(archivo, 'rb') as abierto:
             libro = load_workbook(abierto, read_only=True, data_only=True)
+            hay = False
             for hoja in libro.worksheets:
-                for _ in hoja.iter_rows(values_only=True):
-                    pass
+                for fila in hoja.iter_rows(values_only=True):
+                    hay = hay or any(v is not None for v in fila)
             libro.close()
-            if not libro.worksheets:
+            if not hay:  # Vacía tampoco reemplaza a la buena.
                 raise ValueError
     except Exception:
         raise Fallo('Google no devolvió un Excel que se pueda leer.') from None

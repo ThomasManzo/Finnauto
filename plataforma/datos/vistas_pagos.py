@@ -268,7 +268,7 @@ def formulario(request, cliente, acceso, clave, t):
                 antes, borrador = borrador, gestion.adjuntar(request.FILES['archivo'])
             if puesto.get('leer') and borrador and not clave:
                 # Se acaba de elegir el archivo: se completa con lo que dice y se muestra. No se carga nada.
-                aviso, cruzada = completar(cliente, puesto, borrador, antes, t['cobro'], hoy)
+                aviso, cruzada = completar(cliente, puesto, borrador, antes, t['cobro'], hoy, puesto['leer'] == 'pasar')
             elif puesto.get('es') and '/' in puesto['es']:
                 return adjuntar_a(request, cliente, gestion, borrador, *puesto['es'].split('/', 1))
             else:
@@ -285,21 +285,23 @@ def formulario(request, cliente, acceso, clave, t):
         status=400 if error else 200)
 
 
-def completar(cliente, puesto, borrador, antes, cobro, hoy):
-    """Pone en el formulario lo que dice el archivo. El nombre y el concepto escritos a mano quedan. Lo que había puesto un archivo anterior se va con él."""
+def completar(cliente, puesto, borrador, antes, cobro, hoy, pasada=False):
+    """Pone en el formulario lo que dice el archivo. El nombre y el concepto escritos a mano quedan. Lo que había puesto un archivo anterior se va con él. Si se pasa de Pagos a Cobros o al revés, vale lo que ya se corrigió."""
     datos, aviso, cruzada = proponer(cliente, borrador.leido, cobro)
     previos = proponer(cliente, antes.leido, cobro)[0] if antes else {}
-    if antes:  # Es otra factura: que la anterior estuviera pagada no dice nada de esta.
+    if antes or pasada:  # Es otra factura: que la anterior estuviera pagada no dice nada de esta.
         puesto.update(pagado='', cuenta='', pesos='', dia=hoy.isoformat())
     for lista in (datos, previos):
         if 'importe' in lista:
             lista['importe'] = mostrar(Decimal(lista['importe']), 'n')
+    comun = dict(moneda='ARS', fecha=hoy.isoformat())  # Lo que el formulario trae puesto: nadie lo escribió.
     for campo in ('quien', 'concepto', 'importe', 'moneda', 'fecha', 'vence', 'pagado'):
+        escrito = puesto.get(campo, '').strip() and puesto[campo] != comun.get(campo)
         era_de_antes = puesto.get(campo) and puesto[campo] == previos.get(campo)
-        if campo in datos and (campo not in ('quien', 'concepto') or era_de_antes or not puesto.get(campo, '').strip()):
+        if campo in datos and (campo not in ('quien', 'concepto') and not pasada or era_de_antes or not escrito):
             puesto[campo] = datos[campo]
         elif era_de_antes:
-            puesto[campo] = dict(moneda='ARS', fecha=hoy.isoformat()).get(campo, '')
+            puesto[campo] = comun.get(campo, '')
     return aviso or ('' if datos else 'No se pudo leer. Completalo a mano.'), cruzada
 
 

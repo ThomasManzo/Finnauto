@@ -2,7 +2,7 @@
 <div class="kpis chicos">
   <article class="kpi"><h2>Pedir todo</h2><p class="gr plata">{{ c.total }}</p><small><span class="plata">{{ c.total_pesos.corto }}</span>{% if c.sin_costo %} <span class="chip ambar">{{ c.sin_costo }} sin costo</span>{% endif %}</small></article>
   <article class="kpi"><h2>Se puede usar</h2>{% include 'datos/importe.html' with i=c.libre clase='gr' %}<small>sin quedar en rojo en 30 días</small></article>
-  <article class="kpi"><h2>{% if c.falta %}Falta{% else %}Sobra{% endif %}</h2>{% if c.falta %}<p class="gr plata rojo" title="{{ c.falta.exacto }}">{{ c.falta.corto }}</p><small>para pedir todo</small>{% else %}<p class="gr plata verde" title="{{ c.sobra.exacto }}">{{ c.sobra.corto }}</p><small>después de pedir {% if c.sin_costo %}lo que tiene costo{% else %}todo{% endif %}</small>{% endif %}</article>
+  <article class="kpi"><h2>{% if c.falta %}Falta{% else %}Sobra{% endif %}</h2>{% if c.falta %}<p class="gr plata rojo" title="{{ c.falta.exacto }}">{{ c.falta.corto }}</p><small>para pedir {% if c.sin_costo %}lo que tiene costo{% else %}todo{% endif %}</small>{% else %}<p class="gr plata verde" title="{{ c.sobra.exacto }}">{{ c.sobra.corto }}</p><small>después de pedir {% if c.sin_costo %}lo que tiene costo{% else %}todo{% endif %}</small>{% endif %}</article>
 </div>
 <table class="pagos"><thead class="saltar"><tr><th>Producto</th><th>Costo</th><th>Con la caja</th></tr></thead><tbody>{% for f in c.filas %}<tr>
   <th scope="row">{{ f.nombre }}<small>{{ f.unidades }} unidades{% if f.dias is not None %} · {% if f.dias %}hay para {{ f.dias }} día{{ f.dias|pluralize }}{% else %}sin stock{% endif %}{% endif %}{% if f.viene %} · vienen {{ f.viene }}{% endif %}</small></th>

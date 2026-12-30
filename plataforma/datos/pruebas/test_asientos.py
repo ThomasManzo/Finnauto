@@ -9,6 +9,7 @@ from openpyxl import load_workbook
 
 from datos import models as m
 from datos.asientos import DIFERENCIA, PASES, PROVEEDORES, SIN_CLASIFICAR, del_banco, renglones, reunir, sumas
+from datos.clasificar import clave
 from datos.pruebas.test_inicio import ZONA
 from datos.pruebas import test_bancos, test_mes_categorias
 
@@ -63,6 +64,9 @@ class Asientos(test_bancos.Base):
         self.mov('2026-11-02', -50, 'Proveedores')  # De antes de conectarla: solo está acá.
         r = self.sumas()
         self.assertEqual((r['Galicia'], r['Proveedores'], 'GALICIA 1' in r), ((1000, 280), (50, 0), False))
+        self.mov('2026-11-20', -60, 'Proveedores')  # Un día del medio que la conexión no trajo.
+        self.mov('2026-11-07', -200, 'Proveedores')  # El mismo del 6, anotado un día después.
+        self.assertEqual(self.sumas()['Galicia'], (1000, 340))
 
     def test_lo_que_llega_clasificado(self):
         for dia, importe, categoria, concepto in (('2026-11-02', 500, 'Cobranza', 'x'), ('2026-11-03', -100, 'Impuestos', 'x'), ('2026-11-04', -40, 'IMPUESTOS', 'x'), ('2026-11-05', -60, 'Impuestos', 'x'), ('2026-11-05', -9, 'Otros', 'IMP. DEB. LEY 25413'),
@@ -156,6 +160,15 @@ class Asientos(test_bancos.Base):
             m.Gasto.objects.filter(pk=self.gasto('2026-11-05', 500, cuenta=f'{moneda} efectivo', categoria='').pk).update(moneda=moneda, concepto='Transferencia')
         a, b = self.client.get('/c/a/mes/clasificar/').context['faltan']
         self.assertNotEqual(a['clave'], b['clave'])
+        self.assertNotEqual(*(clave('PROVEEDOR NORTE', None, '', 5, x) for x in ('ARS', 'USD')))
+        self.assertNotEqual(*(clave('X 20111111112', None, '', 5, x) for x in ('ARS', 'USD')))
+
+    def test_solo_gastos_cargados_y_ningun_banco(self):
+        self.gasto('2026-11-05', 500)
+        m.Carga.objects.all().delete()
+        r = self.client.get('/c/a/mes/')
+        self.assertEqual((r.status_code, r.context['mes']), (200, '2026-11'))
+        self.assertContains(r, '500')
 
     def test_clasificar_sin_permiso(self):
         self.mov('2026-11-02', -100, 'Otros')

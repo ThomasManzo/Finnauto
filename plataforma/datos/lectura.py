@@ -8,6 +8,7 @@ from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import BoundedSemaphore
+from time import monotonic
 
 from . import models as m
 
@@ -28,11 +29,12 @@ def leer_aparte(programa, contenido, extension, pedido, segundos):
         (trabajo / f'archivo{extension}').write_bytes(contenido)
         (trabajo / 'pedido.json').write_text(json.dumps(pedido))
         try:
+            limite = monotonic() + segundos  # Esperar el turno y leer comparten el plazo.
             if not TURNO.acquire(timeout=segundos):
                 raise NoSeLeyo
             try:
                 subprocess.run([sys.executable, '-W', 'ignore', str(Path(__file__).parent / 'conectores' / programa), str(trabajo)], env={k: v for k, v in os.environ.items() if k in ENTORNO},
-                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=segundos, check=True)
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=max(segundos / 4, limite - monotonic()), check=True)
             finally:
                 TURNO.release()
             return json.loads((trabajo / 'resultado.json').read_text())

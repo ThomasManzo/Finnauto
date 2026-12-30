@@ -43,6 +43,11 @@ def letra_de(condicion_emisor, condicion_receptor):
     return 'A' if condicion_receptor in (INSCRIPTO, MONOTRIBUTO) else 'B'
 
 
+def identificado(condicion, total, *datos):
+    if condicion == FINAL and total >= CON_DATOS and not all(datos):
+        raise ValidationError('Desde $ 10.000.000 ARCA pide el nombre, el domicilio y el documento del cliente.')
+
+
 def cuentas(renglones, letra, con_iva):
     """El IVA se calcula por alícuota sobre la suma, y los centavos se reparten entre los renglones para que siempre sumen lo mismo que el total."""
     grupos = {}
@@ -175,8 +180,7 @@ class Facturador(Gestion):
         numeros = cuentas(lineas, letra, con_iva)
         if numeros['total'] >= Decimal('1e13'):
             raise ValidationError('Revisá los importes.')
-        if quien['receptor_condicion'] == FINAL and numeros['total'] >= CON_DATOS and not all(quien[k] for k in ('receptor', 'receptor_domicilio', 'documento')):
-            raise ValidationError('Desde $ 10.000.000 ARCA pide el nombre, el domicilio y el documento del cliente.')
+        identificado(quien['receptor_condicion'], numeros['total'], *(quien[k] for k in ('receptor', 'receptor_domicilio', 'documento')))
         if clase == CREDITO:
             self._cabe(asociada, numeros['total'], datos.get('pk'))
         return dict(quien, tipo=TIPOS[letra, clase], punto=asociada.punto if asociada else emisor.punto, concepto=concepto, fecha=fecha, desde=plazo.get('desde'), hasta=plazo.get('hasta'), vence=plazo.get('vence'),
@@ -273,6 +277,7 @@ class Facturador(Gestion):
             raise ValidationError('La fecha quedó vieja. Cambiala y guardala de nuevo.')
         if f.asociada and f.asociada.estado != E_.AUTORIZADA:
             raise ValidationError('La factura de esa nota no está autorizada.')
+        identificado(f.receptor_condicion, f.total, f.receptor, f.receptor_domicilio, f.documento)
         if DE_TIPO[f.tipo][1] == CREDITO:
             self._cabe(f.asociada, f.total, f.pk)
         if DE_TIPO[f.tipo][1] == FACTURA and DE_TIPO[f.tipo][0] != letra_de(emisor.condicion, f.receptor_condicion) or f.asociada and f.asociada.emisor['cuit'] != emisor.cuit:
@@ -336,6 +341,8 @@ class Facturador(Gestion):
         es_esta = hay and hay['aprobado'] and hay['cae'] and all(hay[k] in (None, v) for k, v in suyo.items())
         if not es_esta:
             return self._volver(f.pk, motivo)
+        if any(hay[k] is None for k in suyo):  # Lo que falta podría ser justo lo que la distingue de otra: sigue sin confirmar.
+            return self._anotar(f.pk, motivo='ARCA contestó sin todos los datos. Probá de nuevo en un rato.')
         return self._anotar(f.pk, estado=E_.AUTORIZADA, cae=hay['cae'], cae_vence=hay['vence'], motivo='')
 
 
