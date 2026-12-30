@@ -505,6 +505,15 @@ FINAUTO_ARCHIVOS=/ruta/clientes.json .venv/bin/python manage.py traer --cada 10 
 `clientes.json` es privado: `{"clientes": [{"codigo": "comercio-ejemplo", "pasos": [["importar_tango", "/ruta/Datos"]]}]}`. Importa solo si algo cambió
 y no más de una vez cada 3 horas. Con esa variable puesta, en «Conexiones» aparece el botón **Actualizar**, que lo hace en el momento.
 
+Si lo que hay que importar es una planilla de Google, el cliente lleva además `"google": [{"planilla": "<número que está en su dirección>", "archivo": "/ruta/copia.xlsx"}]`:
+antes de importar, baja la copia de nuevo si la planilla cambió. Solo lee. Hace falta un usuario de servicio de Google con la API de Drive prendida, y compartirle
+la planilla como lector. Su archivo se guarda cifrado, una sola vez, con `manage.py planilla_google < archivo.json`. Sin eso no baja nada y se usa la copia que haya.
+
+## Descubiertos
+
+Inicio → Descubiertos. Muestra lo acordado con cada banco y deja cargar cuándo vence, para que avise 30 días antes. Lo cargado no cambia la planilla del
+cliente. Si después la planilla trae otra fecha, manda la planilla.
+
 ## Compras
 
 Stock → Compras → Cargar proforma. Lee el Excel del proveedor (`conectores/proforma.py`), suma los productos a «En camino» y deja el anticipo y el saldo

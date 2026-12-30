@@ -19,7 +19,7 @@ from django.core.management.base import CommandError
 from django.db import close_old_connections, connection
 from django.utils import timezone
 
-from . import models as m
+from . import models as m, planillas_google
 from .bajadas import Fallo, candado_de
 from .recepcion import EXTENSIONES, PAQUETES, RESULTADO
 
@@ -30,15 +30,26 @@ ESPERA = timedelta(hours=3)     # De cada versión se guarda el original: más s
 REINTENTO = timedelta(hours=6)
 QUIETO = 60                     # Segundos sin cambios para dar por terminado un archivo.
 CLAVE = 'finauto:traer'
+PLANILLA = 'planilla_google'     # Cómo se anota lo que pasó al renovar una planilla de Google.
 ESPERA_BOTON = 1200             # Segundos que el botón espera a que termine otra pasada.
+
+
+def leer_configuracion():
+    return json.loads(Path(settings.ARCHIVOS_CLIENTES).expanduser().read_text(encoding='utf-8')) if settings.ARCHIVOS_CLIENTES else {'clientes': []}
+
+
+def planillas(codigo):
+    """Las planillas de Google de un cliente que se bajan antes de importar: [(número, dónde queda)]."""
+    try:
+        return [(p['planilla'], Path(p['archivo']).expanduser()) for c in leer_configuracion()['clientes'] if c['codigo'] == codigo for p in c.get('google', ())]
+    except (OSError, ValueError, KeyError, TypeError):
+        raise Fallo('No se pudo leer la lista de planillas de los clientes.') from None
 
 
 def configuracion():
     """{código de cliente: [(comando, ruta, opciones)]}, o vacío si esta máquina no tiene carpetas para mirar."""
-    if not settings.ARCHIVOS_CLIENTES:
-        return {}
     try:
-        datos = json.loads(Path(settings.ARCHIVOS_CLIENTES).expanduser().read_text(encoding='utf-8'))
+        datos = leer_configuracion()
         pasos = {c['codigo']: [(comando, Path(ruta).expanduser(), otros) for comando, ruta, *otros in c['pasos']] for c in datos['clientes']}
     except (OSError, ValueError, KeyError, TypeError):
         raise Fallo('No se pudo leer la lista de carpetas de los clientes.') from None
@@ -103,11 +114,30 @@ def traer_uno(cliente, comando, ruta, otros, forzar=False):
     return bien, mensaje
 
 
+def renovar(cliente, forzar=False):
+    """Baja las planillas de Google que cambiaron. Devuelve lo que falló. Sin permiso cargado no hace nada: queda la copia que haya."""
+    mal = []
+    for planilla, archivo in planillas(cliente.codigo) if planillas_google.hay_permiso() else ():
+        nombre = nombrar(PLANILLA, archivo, planilla)
+        antes = m.Guardado.objects.filter(cliente=cliente, fuente=FUENTE, nombre=nombre).first()
+        if antes and not forzar and timezone.now() - antes.actualizado < ESPERA:
+            continue
+        mensaje = ''
+        try:
+            planillas_google.renovar(planillas_google.pase(), planilla, archivo)
+        except Fallo as fallo:
+            mensaje = str(fallo)
+            mal.append(mensaje)
+        m.Guardado.objects.update_or_create(cliente=cliente, fuente=FUENTE, nombre=nombre, defaults=dict(sha256='', contenido=mensaje.encode()))
+    return mal
+
+
 def problemas(cliente):
     """Lo que no se pudo traer la última vez: [(de qué, qué pasó)]."""
     from .computadoras import TIPOS
-    de = {comando: TIPOS[tipo] for tipo, (comando, _) in PAQUETES.items()}
-    return [(de.get(nombre.split()[0], ''), bytes(texto).decode()) for nombre, texto in m.Guardado.objects.filter(cliente=cliente, fuente=FUENTE, nombre__in=[nombrar(*paso) for paso in configuracion().get(cliente.codigo, ())]).exclude(contenido=b'').order_by('nombre').values_list('nombre', 'contenido')]
+    de = {PLANILLA: 'Planilla de Google', **{comando: TIPOS[tipo] for tipo, (comando, _) in PAQUETES.items()}}
+    pasos = [*configuracion().get(cliente.codigo, ()), *((PLANILLA, archivo, planilla) for planilla, archivo in planillas(cliente.codigo))]
+    return [(de.get(nombre.split()[0], ''), bytes(texto).decode()) for nombre, texto in m.Guardado.objects.filter(cliente=cliente, fuente=FUENTE, nombre__in=[nombrar(*paso) for paso in pasos]).exclude(contenido=b'').order_by('nombre').values_list('nombre', 'contenido')]
 
 
 def traer(escribir, codigo=None, forzar=False):
@@ -121,6 +151,9 @@ def traer(escribir, codigo=None, forzar=False):
             cliente = m.Cliente.objects.filter(codigo=cual, activo=True).first()
             if cliente is None or codigo and cual != codigo:
                 continue
+            for mensaje in renovar(cliente, forzar):
+                todo = False
+                escribir(f'{cual} · planilla de Google: {mensaje}')
             for comando, ruta, otros in pasos:
                 if resultado := traer_uno(cliente, comando, ruta, otros, forzar):
                     todo = todo and resultado[0]

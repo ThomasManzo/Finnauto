@@ -322,7 +322,7 @@ def avisos_caja(cliente, hoy, previsto):
         faltan = (vence - hoy).days
         avisos.append(dict(orden=(0 if faltan <= DIAS_AVISO else 1, vence), titulo=format_html('{} el descubierto de {}: {}', 'Venció' if faltan < 0 else 'Vence', banco, plata(importe(acordado, 'ARS')['corto'])),
             detalle=f"{'Fue' if faltan < 0 else 'Es'} {en_palabras(faltan)}, el {dia_y_mes(vence)}. Hay que renovar el acuerdo o cubrir la cuenta.",
-            chip=f"{'Venció' if faltan < 0 else 'Vence'} el {dia_corto(vence)}", cabeza=plata(importe(acordado, 'ARS')['corto']), bajada=f'Descubierto de {banco}', enlace=reverse('tabla', args=[cliente.codigo, 'descubiertos']), accion='Ver acuerdos'))
+            chip=f"{'Venció' if faltan < 0 else 'Vence'} el {dia_corto(vence)}", cabeza=plata(importe(acordado, 'ARS')['corto']), bajada=f'Descubierto de {banco}', enlace=reverse('descubiertos', args=[cliente.codigo]), accion='Ver descubiertos'))
     return avisos
 
 

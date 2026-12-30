@@ -21,7 +21,7 @@ EJEMPLOS = Path(__file__).parent / 'ejemplos'
 URL = '/c/ejemplo/conexiones/'
 
 
-class Traer(TransactionTestCase):
+class Carpetas(TransactionTestCase):
     def setUp(self):
         self.cliente = m.Cliente.objects.create(codigo='ejemplo', nombre='Comercio inventado')
         self.otro = m.Cliente.objects.create(codigo='otro', nombre='Otro')
@@ -58,6 +58,8 @@ class Traer(TransactionTestCase):
     def corridas(self):
         return m.Corrida.objects.filter(fuente='ml_ventas.csv').count()
 
+
+class Traer(Carpetas):
     def test_trae_una_vez_y_no_repite_si_nada_cambio(self):
         self.assertEqual(self.pasada(), (True, ['ejemplo · importar_csv: Al día.']))
         self.assertTrue(m.Venta.objects.filter(cliente=self.cliente).exists())

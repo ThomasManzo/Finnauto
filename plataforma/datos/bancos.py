@@ -136,10 +136,21 @@ def sin_repetir(filas, propias):
     return dobles
 
 
+def acuerdos(cliente):
+    """Los descubiertos acordados, el que vence antes primero. La fecha cargada en la plataforma vale hasta que el origen traiga otra."""
+    a_mano = {(v.cuenta, v.linea): v for v in m.Vencimiento.objects.filter(cliente=cliente).order_by('pk')}
+    filas = []
+    for pk, d in m.Carga.objects.filter(cliente=cliente, solapa='Descubiertos').values_list('pk', 'datos'):
+        clave, figura = (normalizar(d['cuenta']), normalizar(d.get('linea'))), date.fromisoformat(d['vence']) if d.get('vence') else None
+        propio = a_mano.get(clave)
+        filas.append(dict(pk=pk, clave=clave, banco=nombre_banco(d['cuenta']), linea=d.get('linea') or '', importe=Decimal(d['importe']), figura=figura,
+                          vence=propio.dia if propio and propio.figuraba == figura else figura))
+    return sorted(filas, key=lambda f: (f['vence'] or date.max, f['banco'], f['linea']))
+
+
 def acuerdos_por_vencer(cliente, hoy, dias):
-    """Descubiertos acordados que vencen pronto o ya vencieron, solo los que tienen la fecha cargada."""
-    con_fecha = [(date.fromisoformat(d['vence']), nombre_banco(d['cuenta']), Decimal(d['importe'])) for d in datos(cliente, 'Descubiertos') if d.get('vence')]
-    return sorted(a for a in con_fecha if (a[0] - hoy).days <= dias)
+    """Los que vencen pronto o ya vencieron, solo los que tienen fecha."""
+    return [(f['vence'], f['banco'], f['importe']) for f in acuerdos(cliente) if f['vence'] and (f['vence'] - hoy).days <= dias]
 
 
 def hasta_donde(cliente):
