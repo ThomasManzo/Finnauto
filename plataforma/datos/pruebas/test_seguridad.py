@@ -68,6 +68,7 @@ class SeguridadPrueba(TransactionTestCase):
         m.PublicidadMensual.objects.create(cliente=cliente, clave='ejemplo', periodo='2026-11-01', plataforma='Ejemplo', importe=1)
         m.Extracto.objects.create(cliente=cliente, nombre='a.pdf', sha256='0', contenido=b'%PDF-', banco='GALICIA', cuenta='1', desde='2026-11-01', hasta='2026-11-01', saldo=1, movimientos=[], saldos={})
         m.Compra.objects.create(cliente=cliente, nombre='Compra', proveedor='Fabrica', fecha='2026-11-01', llega='2026-12-01', total=1, productos=[], envio='00000000-0000-0000-0000-000000000001')
+        m.Vencimiento.objects.create(cliente=cliente, cuenta='GALICIA', linea='DESCUBIERTO', dia='2026-12-01')
         m.Bajada.objects.create(cliente=cliente, fuente='dolar')
         m.Comprobante.objects.create(cliente=cliente, quien='Ejemplo', importe=1, moneda='ARS', fecha='2026-11-01', vence='2026-11-01')
         m.Adjunto.objects.create(cliente=cliente, nombre='ejemplo.pdf', tipo='application/pdf', sha256='0', contenido=b'%PDF-')

@@ -591,6 +591,17 @@ class Compra(HechoAca):
         constraints = [models.UniqueConstraint(fields=('cliente', 'envio'), name='compra_envio')]
 
 
+class Vencimiento(HechoAca):
+    """Hasta cuándo vale un descubierto acordado con un banco. No se pisa: vale el último, mientras el origen siga diciendo lo que decía al cargarlo."""
+    cuenta = models.TextField()
+    linea = models.TextField(blank=True)
+    dia = models.DateField()
+    figuraba = models.DateField(null=True)
+
+    class Meta:
+        indexes = [models.Index(fields=('cliente', 'cuenta', 'linea'), name='vencimiento_acuerdo')]
+
+
 class SobrePago(HechoAca):
     """Dice de qué pago pendiente se trata: de dónde viene y su clave, que es la misma de una bajada a otra."""
     origen = models.CharField(max_length=100, blank=True)
