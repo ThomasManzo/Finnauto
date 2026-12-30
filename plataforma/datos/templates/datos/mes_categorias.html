@@ -23,5 +23,5 @@
 {% if c.hasta %}<small>El mes todavía no está completo. Último saldo de cada banco: {% for nombre, dia in c.hasta %}{{ nombre }}, {{ dia|date:'d/m' }}{% if not forloop.last %}; {% endif %}{% endfor %}.</small>{% endif %}</section>
 <section><h2>Los movimientos más grandes de cada categoría</h2>
 {% for d in c.detalle %}<details class="serie"><summary>{{ d.nombre }}: <span class="plata">{{ d.total }}</span> en {{ d.cantidad }} movimiento{{ d.cantidad|pluralize }}</summary>
-<div class="rec"><table class="angosta"><thead><tr><th>Día</th><th>Qué</th><th class="num">Importe</th></tr></thead><tbody>{% for v in d.filas %}<tr><td class="fecha">{{ v.fecha|date:'d/m' }}</td><td>{{ v.concepto|default:'Sin detalle' }}<small>{{ v.cuenta }}</small></td><td class="num">{{ v.texto }}</td></tr>{% endfor %}</tbody></table></div>
+{% include 'datos/mes_mayores.html' with filas=d.filas %}
 {% if d.hay_mas and interno %}<div>{% for e in d.enlaces %}<form class="enlinea" method="post" action="{% url 'nueva_busqueda' cliente.codigo %}">{% csrf_token %}<input type="hidden" name="tabla" value="{{ e.tabla }}"><input type="hidden" name="texto" value="{{ e.texto }}"><input type="hidden" name="desde" value="{{ e.desde }}"><input type="hidden" name="hasta" value="{{ e.hasta }}"><button>{{ e.nombre }}</button></form> {% endfor %}</div>{% endif %}</details>{% endfor %}</section>

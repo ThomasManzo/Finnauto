@@ -1,18 +1,23 @@
-"""«El mes» de quien trae bancos y cajas ya clasificados: en qué entró y en qué se fue la plata, y si eso explica los saldos.
+"""«El mes» por categorías: en qué entró y en qué se fue la plata.
 
-La categoría viene puesta en cada movimiento: acá no se clasifica nada, solo se suma.
+Quien trae bancos y cajas ya clasificados ve además si eso explica los saldos. Los demás ven la misma lista con la que se arman los asientos.
+A los dos se les suma lo cargado a mano en la plataforma que no pasó por un banco. Lo que se clasificó en la pantalla vale también acá.
 """
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
 
 
+from .asientos import DEUDORES, SIN_CLASIFICAR, a_mano, reunir
+from .asientos import PASES as PASES_ASIENTOS
 from .bancos import cuentas_propias, datos, hasta_donde, normalizar
+from .clasificar import VACIAS, de_que_es, reglas
 from .compromisos import anterior, siguiente
 from .tablas import importe, mostrar
 
 MONEDA = 'ARS'
 FUENTES = {'Banco_movimientos': 'banco-movimientos', 'Caja_movimientos': 'caja-movimientos'}
+A_MANO = 'A mano'
 PASES, PRESTAMOS = 'TRANSFERENCIA INTERNA', 'PRESTAMO'
 # De qué lado va cada categoría no depende de un mes: una devolución de sueldo suelta no es un ingreso. Las demás van según toda su historia.
 SON_ENTRADAS = ('COBRANZA', 'VENTA', 'DESCUENTO DE CHEQUE')
@@ -25,8 +30,27 @@ SIN_CATEGORIA = 'Sin categoría'
 
 
 def movimientos(cliente, hoy):
-    return [dict(fecha=date.fromisoformat(d['fecha']), cuenta=d['cuenta'], importe=Decimal(d['importe']), categoria=' '.join((d.get('categoria') or SIN_CATEGORIA).split()),
-                 concepto=d.get('concepto') or '', solapa=solapa) for solapa in FUENTES for d in datos(cliente, solapa) if d['fecha'] <= hoy.isoformat()]
+    recordado, filas = reglas(cliente), []
+    for solapa in FUENTES:
+        for d in datos(cliente, solapa):
+            if d['fecha'] <= hoy.isoformat():
+                v = dict(fecha=date.fromisoformat(d['fecha']), cuenta=d['cuenta'], importe=Decimal(d['importe']), categoria=' '.join((d.get('categoria') or SIN_CATEGORIA).split()), concepto=d.get('concepto') or '', solapa=solapa)
+                if recordado and normalizar(v['categoria']) in VACIAS:
+                    v['categoria'] = nombre_aca(de_que_es(recordado, v['concepto'] or d.get('leyenda') or '', v['fecha'], v['cuenta'], v['importe']) or v['categoria'])
+                filas.append(v)
+    return filas
+
+
+def nombre_aca(cuenta):
+    """Las cuentas de los asientos, con el nombre que tienen en estas categorías."""
+    return {PASES_ASIENTOS: PASES, DEUDORES: 'Cobranza', SIN_CLASIFICAR: 'Otros'}.get(cuenta, cuenta)
+
+
+def cargado_a_mano(cliente, desde, hasta):
+    """En pesos, como el resto de estas categorías. Un pase entre cuentas propias no es un gasto."""
+    recordado = reglas(cliente)
+    return [dict(fecha=dia, cuenta=cuenta, importe=valor, categoria=nombre_aca(contra if contra != SIN_CLASIFICAR else de_que_es(recordado, detalle, dia, cuenta, valor) or contra), concepto=detalle, solapa=A_MANO)
+            for dia, cuenta, valor, moneda, contra, detalle in a_mano(cliente, desde, hasta) if moneda == MONEDA and contra != PASES_ASIENTOS]
 
 
 def clave_de(categoria):
@@ -39,11 +63,11 @@ def empieza(movs):
     return max(min(v['fecha'] for v in movs if v['solapa'] == s) for s in {v['solapa'] for v in movs})
 
 
-def meses_con_movimientos(movs):
-    """Del más nuevo al más viejo. El primero puede haber empezado a mitad de mes: se muestra y se avisa."""
+def meses_con_movimientos(movs, aparte=()):
+    """Del más nuevo al más viejo. El primero puede haber empezado a mitad de mes: se muestra y se avisa. Un mes que por ahora solo tiene lo cargado a mano también está."""
     if not movs:
         return []
-    mes = max(v['fecha'] for v in movs).replace(day=1)
+    mes = max(v['fecha'] for v in [*movs, *aparte]).replace(day=1)
     desde, meses = empieza(movs).replace(day=1), []
     while mes >= desde:
         meses.append(f'{mes:%Y-%m}')
@@ -99,11 +123,11 @@ def sumar(valores):
     return None if not valores or None in valores else sum(valores, Decimal(0))
 
 
-def pantalla_categorias(cliente, mes, hoy, movs):
+def pantalla_categorias(cliente, mes, hoy, movs, aparte=()):
     elegido = date.fromisoformat(mes + '-01')
-    claves = [c for c in reversed(meses_con_movimientos(movs)) if c <= mes][-MESES_A_LA_VISTA:]
+    claves = [c for c in reversed(meses_con_movimientos(movs, aparte)) if c <= mes][-MESES_A_LA_VISTA:]
     por_mes, nombres = {c: [] for c in claves}, {}
-    for v in movs:
+    for v in [*movs, *aparte]:
         if f"{v['fecha']:%Y-%m}" in por_mes:
             por_mes[f"{v['fecha']:%Y-%m}"].append(v)
             nombres.setdefault(clave_de(v['categoria']), v['categoria'])
@@ -111,14 +135,15 @@ def pantalla_categorias(cliente, mes, hoy, movs):
     sumas, meses = defaultdict(lambda: defaultdict(Decimal)), {}
     for clave, propios in por_mes.items():
         primero = date.fromisoformat(clave + '-01')
-        control, sin_cuenta = controlar(cuentas, propios, primero, siguiente(primero))
+        control, sin_cuenta = controlar(cuentas, [v for v in propios if v['solapa'] != A_MANO], primero, siguiente(primero))
         propios = sin_anulados(propios)
         for v in propios:
             categoria = clave_de(v['categoria'])
             sumas[categoria, v['importe'] > 0 if categoria in DOS_PUNTAS else None][clave] += v['importe']
-        meses[clave] = dict(movs=propios, control=control, sin_cuenta=sin_cuenta, empezo=sumar(c['empezo'] for c in control), termino=sumar(c['termino'] for c in control))
+        meses[clave] = dict(movs=propios, control=control, sin_cuenta=sin_cuenta, empezo=sumar(c['empezo'] for c in control), termino=sumar(c['termino'] for c in control),
+                            a_mano=sum((v['importe'] for v in propios if v['solapa'] == A_MANO), Decimal(0)))
     entra, sale, historia = [], [], defaultdict(Decimal)
-    for v in movs:
+    for v in [*movs, *aparte]:
         historia[clave_de(v['categoria'])] += v['importe']
     es_entrada = lambda c: c.startswith(SON_ENTRADAS) or not c.startswith(SON_SALIDAS) and historia[c] > 0
     for (categoria, punta), valores in sumas.items():
@@ -129,7 +154,7 @@ def pantalla_categorias(cliente, mes, hoy, movs):
         x.update(entro=suma(entra, clave), salio=suma(sale, clave), pases=sumas[PASES, None][clave])
         x['resultado'] = x['entro'] + x['salio']
         x['sin_prestamos'] = x['resultado'] - sumas[PRESTAMOS, True][clave] - sumas[PRESTAMOS, False][clave]
-        x['diferencia'] = None if None in (x['empezo'], x['termino']) else x['termino'] - x['empezo'] - x['resultado'] - x['pases']
+        x['diferencia'] = None if None in (x['empezo'], x['termino']) else x['termino'] - x['empezo'] - x['resultado'] - x['pases'] + x['a_mano']
 
     celda = lambda valor, clave: dict(texto='—' if valor is None else mostrar(valor, 'n', MONEDA), elegido=clave == mes, negativo=bool(valor and valor < 0))
     fila = lambda nombre, valores, clase='': dict(nombre=nombre, clase=clase, valores=[celda(valores(c), c) for c in claves])
@@ -138,6 +163,9 @@ def pantalla_categorias(cliente, mes, hoy, movs):
     bloques = [dict(titulo=titulo, filas=[fila(nombres[c], lambda k, v=v: v[k] or None) for c, v in orden(filas)], total=fila(total, lambda k, campo=campo: meses[k][campo], 'total'))
                for titulo, total, filas, campo in (('Ingresos', 'Total', entra, 'entro'), ('Egresos', 'Total', sale, 'salio'))]
     saldo = [fila('Saldo al empezar', lambda k: meses[k]['empezo']), fila('Ingresos menos egresos', lambda k: meses[k]['resultado'])]
+    if any(x['a_mano'] for x in meses.values()):
+        # No pasó por ninguna de estas cuentas: para llegar al saldo hay que sacarlo.
+        saldo.append(fila('Sin lo cargado a mano', lambda k: -meses[k]['a_mano']))
     if any(x['pases'] for x in meses.values()):
         saldo.append(fila('Pases entre cuentas propias que no se compensan', lambda k: meses[k]['pases']))
     if any(x['diferencia'] for x in meses.values()):
@@ -177,3 +205,45 @@ def pantalla_categorias(cliente, mes, hoy, movs):
         no_cierran=no_cierran, sin_saldo=sin_saldo, calculados=calculados, sin_cuenta=sin_cuenta, cortos=cortos, empezo_despues=empezo_despues, cierra=cierra, cierran_bancos=cierran_bancos,
         total_no_cierra=bool(actual['diferencia']) and not no_cierran, pases=bool(actual['pases']),
         hasta=hasta_donde(cliente) if en_curso else [], en_curso=en_curso)
+
+
+def pantalla_asientos(cliente, mes, hoy):
+    """Lo mismo para quien no trae las categorías puestas. Una tabla por moneda; el neto es el de la caja más lo cargado a mano.
+
+    No lleva totales de cada lado: acá una devolución resta de lo suyo, y «Caja mes a mes» suma todo lo que entró y todo lo que salió.
+    """
+    from .resumen import nombre_mes
+    primero = date.fromisoformat(mes + '-01')
+    desde = primero
+    for _ in range(MESES_A_LA_VISTA - 1):
+        desde = anterior(desde)
+    por = defaultdict(lambda: defaultdict(lambda: defaultdict(Decimal)))
+    sueltos, faltan = defaultdict(list), 0
+    for f in reunir(cliente, desde, min(siguiente(primero), hoy + timedelta(days=1))):
+        if f['contra'] == PASES_ASIENTOS:
+            continue
+        clave, suelta = f"{f['dia']:%Y-%m}", f['contra'] == SIN_CLASIFICAR
+        lado = (f['contra'], f['importe'] > 0 if suelta else None)
+        por[f['moneda']][lado][clave] += f['importe']
+        if clave == mes:
+            faltan += suelta
+            sueltos[f['moneda'], lado].append(f)
+    tablas = []
+    for moneda, categorias in sorted(por.items()):
+        claves = sorted({c for v in categorias.values() for c in v})
+        if mes not in claves:
+            continue
+        celda = lambda v, c: dict(texto=mostrar(v, 'n', moneda) if v else '—', elegido=c == mes)
+        filas = {True: [], False: []}
+        for lado, valores in sorted(categorias.items(), key=lambda x: (-abs(x[1][mes]), -abs(sum(x[1].values())))):
+            if any(valores[c] for c in claves):
+                filas[sum(valores.values()) > 0 if lado[1] is None else lado[1]].append(dict(nombre=lado[0], falta=lado[1] is not None and bool(valores[mes]), valores=[celda(valores[c], c) for c in claves],
+                                                                                               mayores=mayores(sueltos[moneda, lado], moneda)))
+        tablas.append(dict(moneda=moneda, meses=[dict(nombre=nombre_mes(c).split()[0], elegido=c == mes) for c in claves], bloques=[(t, filas[lado]) for t, lado in (('Ingresos', True), ('Egresos', False)) if filas[lado]],
+                           neto=[celda(sum((v[c] for v in categorias.values()), Decimal(0)), c) for c in claves]))
+    return dict(tablas=tablas, faltan=faltan)
+
+
+def mayores(filas, moneda):
+    filas = sorted(filas, key=lambda f: (-abs(f['importe']), f['dia']))
+    return dict(cantidad=len(filas), filas=[dict(fecha=f['dia'], concepto=f['detalle'], cuenta=f['cuenta'], texto=mostrar(f['importe'], 'n', moneda)) for f in filas[:MAS_GRANDES]])

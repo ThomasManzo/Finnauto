@@ -9,6 +9,7 @@
   <article class="kpi"><h2>Stock parado</h2>{% include 'datos/importe.html' with i=valor_parado clase='gr' %}<small>{{ cuantos.parado }} producto{{ cuantos.parado|pluralize }}</small></article>
   <article class="kpi"><h2>Stock a costo</h2>{% include 'datos/importe.html' with i=valor clase='gr' %}<small>{{ unidades }} unidades{% if camino != '0' %}, {{ camino }} en camino{% endif %}{% if sin_costo %} <span class="chip">{{ sin_costo }} sin costo</span>{% endif %}</small></article>
 </div>
+{% if comprar %}{% include 'datos/comprar.html' with c=comprar %}{% endif %}
 <section><h2>Productos</h2><div class="cabeza-filtros">
   <nav class="elegir" aria-label="Qué productos ver">{% for c, t, n in filtros %}<a href="?ver={{ c }}{% if probando %}&amp;plazo={{ plazo }}{% endif %}" {% if ver == c %}aria-current="true"{% endif %}>{{ t }} {{ n }}</a>{% endfor %}</nav>
   <form method="get" class="filtros sola">{% if ver %}<input type="hidden" name="ver" value="{{ ver }}">{% endif %}<label>Días que tarda en reponer <input type="number" name="plazo" min="1" max="730" value="{{ plazo|default_if_none:'' }}"></label><button>Probar</button>{% if probando %}<a href="?ver={{ ver }}">{% if plazo_guardado %}Volver a {{ plazo_guardado }}{% else %}Sacar{% endif %}</a>{% endif %}</form></div>
@@ -36,6 +37,7 @@
 <details class="como"><summary>Cómo se calcula</summary><ul>
   <li>El stock es una estimación: último conteo, más lo que llegó, menos lo vendido y las mermas. En camino hay {{ camino }} unidades.</li>
   <li>«Para pedir»: con lo que hay y lo que viene no se cubre lo que tarda en reponer.{% if plazo %} La barra llena son {{ plazo }} días o más.{% endif %}</li>
+  {% if comprar %}<li>«Qué comprar primero»: empieza por lo que se termina antes. Se puede usar lo que sobra el día más justo de los próximos 30 en Cash flow, sin contar ventas nuevas. El costo es puesto en depósito, al dólar oficial de {{ comprar.dolar }}.</li>{% endif %}
   <li>«Se cortan antes de reponer»: tienen mercadería en camino, pero se terminan antes de que llegue.</li>
   <li>«Stock parado»: sin ventas en {{ dias_sin_venta }} días, o con stock para más de un año. Se valúa a costo.</li>
   {% if sin_costo %}<li>No suma {{ sin_costo }} producto{{ sin_costo|pluralize }} sin costo cargado.</li>{% endif %}

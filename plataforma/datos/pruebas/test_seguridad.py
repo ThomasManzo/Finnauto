@@ -70,6 +70,7 @@ class SeguridadPrueba(TransactionTestCase):
         m.Compra.objects.create(cliente=cliente, nombre='Compra', proveedor='Fabrica', fecha='2026-11-01', llega='2026-12-01', total=1, productos=[], envio='00000000-0000-0000-0000-000000000001')
         m.Vencimiento.objects.create(cliente=cliente, cuenta='GALICIA', linea='DESCUBIERTO', dia='2026-12-01')
         m.CuentaContable.objects.create(cliente=cliente, nombre='Impuestos', codigo='5.1')
+        m.Clasificacion.objects.create(cliente=cliente, clave='EJEMPLO', entra=False, texto='Ejemplo', cuenta='Viajes')
         m.Emisor.objects.create(cliente=cliente, cuit='20000000001', nombre='Ejemplo', condicion='monotributo', domicilio='Calle 1', inicio='2020-01-01', punto=1)
         m.Factura.objects.create(cliente=cliente, tipo=11, punto=1, fecha='2026-12-01', concepto=1, receptor_condicion=5, documento_tipo=99, con_iva=True, renglones=[], neto=1, exento=0, iva=0, total=1, envio='00000000-0000-0000-0000-000000000001')
         m.Gasto.objects.create(cliente=cliente, tipo='gasto', concepto='Ejemplo', importe=1, moneda='ARS', dia='2026-12-01', cuenta='otra', envio='00000000-0000-0000-0000-000000000001')

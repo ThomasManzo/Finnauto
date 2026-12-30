@@ -6,7 +6,7 @@
 {% if tablas %}<form method="post" action="?mes={{ mes }}" class="contador">{% csrf_token %}
 {% for t in tablas %}{% if tablas|length > 1 %}<h2 class="moneda">{% if t.moneda == 'USD' %}En dólares{% else %}En pesos{% endif %}</h2>{% endif %}
 <div class="rec" tabindex="0" aria-label="Asientos de {{ nombre_mes }}"><table class="asientos"><thead><tr><th>Cuenta</th><th>Código</th><th class="num">Debe</th><th class="num">Haber</th></tr></thead>
-<tbody>{% for f in t.filas %}<tr><th scope="row">{{ f.nombre }}{% if f.falta %} <span class="chip ambar">{{ faltan }}</span>{% endif %}</th>
+<tbody>{% for f in t.filas %}<tr><th scope="row">{{ f.nombre }}{% if f.falta %} <a class="chip ambar" href="{% url 'clasificar' cliente.codigo %}?mes={{ mes }}">Clasificar {{ faltan }}</a>{% endif %}</th>
   <td>{% if puede and not f.falta and not f.repetida %}<input type="hidden" name="cuenta" value="{{ f.nombre }}"><input class="campo dato" name="codigo" maxlength="40" autocomplete="off" aria-label="Código de {{ f.nombre }}" value="{{ f.codigo }}">{% else %}{{ f.codigo }}{% endif %}</td>
   <td class="num">{{ f.debe }}</td><td class="num">{{ f.haber }}</td></tr>{% endfor %}
   <tr class="termino"><th scope="row">Total</th><td></td><td class="num">{{ t.debe }}</td><td class="num">{{ t.haber }}</td></tr></tbody></table></div>{% endfor %}

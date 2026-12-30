@@ -17,7 +17,8 @@ from .tablas import mostrar
 MESES_A_LA_VISTA = 4
 DIAS_SALDO = 3
 ARCHIVOS = {'Galicia': 'galicia_movimientos.csv', 'Mercado Pago': 'mp_liberaciones.csv'}
-FILAS = (('empezo', 'Saldo al empezar'), ('entro', 'Ingresos'), ('salio', 'Egresos'), ('pases', 'Pases propios que cruzan de mes'), ('diferencia', 'Diferencia sin explicar'),
+# Va el neto y no cada lado: Mercado Pago aparta plata y la devuelve el mismo día, y eso infla los dos por igual. Qué entró y qué salió está abajo, por categoría.
+FILAS = (('empezo', 'Saldo al empezar'), ('neto', 'Ingresos menos egresos'), ('pases', 'Pases propios que cruzan de mes'), ('diferencia', 'Diferencia sin explicar'),
          ('termino', 'Saldo al terminar'))
 
 
@@ -89,7 +90,7 @@ def caja_mes_a_mes(cliente, mes, meses):
             empezo, termino = (None if None in p else sum(p, Decimal(0)) for p in puntas)
             entro, salio, pases = (flujo.get((x, moneda)) for x in ('caja_consolidada_entradas', 'caja_consolidada_salidas', 'pases_neto_mes'))
             diferencia = None if None in (empezo, termino, entro, salio) else termino - empezo - entro - salio - (pases or 0)
-            columnas[moneda].append(dict(clave=clave, nombre=nombre_mes(clave).split()[0], elegido=clave == mes, empezo=empezo, entro=entro, salio=salio,
+            columnas[moneda].append(dict(clave=clave, nombre=nombre_mes(clave).split()[0], elegido=clave == mes, empezo=empezo, entro=entro, salio=salio, neto=None if None in (entro, salio) else entro + salio,
                                          pases=pases, termino=termino, diferencia=diferencia, no_cierran=no_cierran, avisos=avisos))
     tablas = []
     for moneda, lista in sorted(columnas.items()):

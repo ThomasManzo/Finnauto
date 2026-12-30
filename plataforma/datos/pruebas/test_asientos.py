@@ -120,3 +120,60 @@ class Asientos(test_bancos.Base):
         self.assertNotIn('attachment', self.client.get(URL + '?excel=1').headers.get('Content-Disposition', ''))
         self.usuario.user_permissions.remove(Permission.objects.get(codename='administrar_todos_los_clientes'))
         self.assertEqual(self.client.post(URL, dict(cuenta=['a'], codigo=['1'])).status_code, 403)
+
+    def test_clasificar_queda_recordado(self):
+        url = '/c/a/mes/clasificar/'
+        for dia, importe, categoria, concepto in (('2026-11-02', -100, 'Otros', 'TRF INMED PROVEED JUANA PEREZ 20111111112'), ('2026-11-03', -50, 'Otros', 'Credito Transf. J. Perez 20111111112'), ('2026-11-04', 30, 'Otros', 'DEVOLUCION 20111111112'),
+                                                  ('2026-11-05', -7, 'Otros', 'TRANSFERENCIA DE TERCEROS'), ('2026-11-06', -8, 'Otros', 'Transferencia de terceros'), ('2026-11-07', -9, 'Otros', 'PAGO REMIS 123'), ('2026-12-07', -9, 'Otros', 'Pago remis 987654'), ('2026-12-08', -7, 'Otros', 'TRANSFERENCIA DE TERCEROS')):
+            self.mov(dia, importe, categoria, concepto=concepto)
+        r = self.client.get(url + '?mes=2026-11')
+        faltan = r.context['faltan']
+        self.assertEqual([(x['cantidad'], x['importe'], x['entra']) for x in faltan], [(2, '-$ 150,00', False), (1, '$ 30,00', True), (1, '-$ 9,00', False), (1, '-$ 8,00', False), (1, '-$ 7,00', False)])
+        self.assertContains(self.client.get(URL + '?mes=2026-11'), 'Clasificar 6')
+        mandar = lambda **que: self.client.post(url + '?mes=2026-11', {k: [f(x) for x in faltan] for k, f in dict(clave=lambda x: x['clave'], entra=lambda x: '1' if x['entra'] else '', decia=lambda x: '', **que).items()})
+        self.assertEqual(mandar(cuenta=lambda x: 'a' * 81).status_code, 400)
+        self.assertEqual(m.Clasificacion.objects.count(), 0)
+        por_importe = {'-$ 150,00': 'proveedores', '-$ 9,00': ' Viajes ', '-$ 7,00': 'Comida'}
+        for _ in range(2):
+            self.assertRedirects(mandar(cuenta=lambda x: por_importe.get(x['importe'], '')), url + '?mes=2026-11')
+        self.assertEqual(m.Clasificacion.objects.count(), 3)
+        r = self.sumas()
+        self.assertEqual((r['Proveedores'], r['Viajes'], r['Comida'], r[SIN_CLASIFICAR]), ((150, 0), (9, 0), (7, 0), (8, 30)))
+        # En diciembre: el remis se recuerda aunque cambie el número; la transferencia sin nombre, no.
+        quedan = self.client.get(url + '?mes=2026-12').context['faltan']
+        self.assertEqual([x['importe'] for x in quedan], ['-$ 7,00'])
+        # Otra persona tenía la pantalla abierta de antes: lo que no tocó no se borra, y si cambia lo mismo se le avisa.
+        otra = lambda decia, cuenta: self.client.post(url, dict(clave=['PAGO REMIS'], entra=[''], decia=[decia], cuenta=[cuenta]))
+        self.assertEqual(otra('', '').status_code, 302)
+        self.assertContains(otra('', 'Sueldos'), 'Otra persona ya cambió', status_code=400)
+        self.assertEqual(self.sumas()['Viajes'], (9, 0))
+        self.client.post(url, dict(clave=['PAGO REMIS', 'INVENTADA'], entra=['', ''], decia=['Viajes', ''], cuenta=['', 'x']))
+        self.assertEqual(sorted(m.Clasificacion.objects.values_list('clave', 'cuenta'))[-1], ('TRANSFERENCIA DE TERCEROS|2026-11-05|GALICIA 1|7.00', 'Comida'))
+        self.assertNotIn('Viajes', self.sumas())
+
+    def test_dos_monedas_no_se_mezclan(self):
+        for moneda in ('ARS', 'USD'):
+            m.Gasto.objects.filter(pk=self.gasto('2026-11-05', 500, cuenta=f'{moneda} efectivo', categoria='').pk).update(moneda=moneda, concepto='Transferencia')
+        a, b = self.client.get('/c/a/mes/clasificar/').context['faltan']
+        self.assertNotEqual(a['clave'], b['clave'])
+
+    def test_clasificar_sin_permiso(self):
+        self.mov('2026-11-02', -100, 'Otros')
+        self.usuario.user_permissions.remove(Permission.objects.get(codename='administrar_todos_los_clientes'))
+        url = '/c/a/mes/clasificar/'
+        self.assertNotContains(self.client.get(url), 'name="cuenta"')
+        self.assertEqual(self.client.post(url, dict(clave=['X'], entra=[''], decia=[''], cuenta=['x'])).status_code, 403)
+
+    def test_por_categoria_da_lo_mismo_que_la_caja(self):
+        self.conectados()
+        self.gasto('2026-11-08', 33)
+        m.Gasto.objects.update(concepto='Almuerzo')
+        r = self.client.get('/c/a/mes/?mes=2026-11')
+        tabla, = r.context['por_categoria']['tablas']
+        filas = {(t, f['nombre']): f['valores'][-1]['texto'] for t, fs in tabla['bloques'] for f in fs}
+        self.assertEqual(filas, {('Ingresos', 'Cobros de Mercado Pago'): '$ 1.500,00', ('Egresos', 'A clasificar'): '-$ 207,00', ('Egresos', 'Pagos con Mercado Pago'): '-$ 90,00', ('Egresos', 'Devoluciones a compradores'): '-$ 40,00',
+                                 ('Egresos', 'Comida'): '-$ 33,00', ('Egresos', 'Impuesto al cheque'): '-$ 30,00'})
+        caja = next(i['valor_calculado'] for i in r.context['indicadores'] if i['tecnico'] == 'caja_consolidada_neto')
+        self.assertEqual((tabla['neto'][-1]['texto'], caja), ('$ 1.100,00', '$ 1.133,00'))  # Los 33 de efectivo no están en ningún banco.
+        self.assertContains(r, 'Clasificar 2')
+        self.assertContains(r, 'Almuerzo')

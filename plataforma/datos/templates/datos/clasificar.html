@@ -1,0 +1,20 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Clasificar{% endblock %}
+{% block cabecera %}<h1>Clasificar</h1>{% if en_curso %}<span class="chip">Mes en curso</span>{% endif %}{% if mes %}{% include 'datos/pasar_mes.html' %}{% endif %}<a class="bt c" href="{% url 'contador' cliente.codigo %}{% if mes %}?mes={{ mes }}{% endif %}">Para el contador</a>{% endblock %}
+{% block contenido %}
+{% include 'datos/hecho.html' %}{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<datalist id="de-que">{% for n in nombres %}<option value="{{ n }}"></option>{% endfor %}</datalist>
+{% if faltan %}<form method="post" action="?mes={{ mes }}">{% csrf_token %}
+<table class="pagos clasificar"><thead class="saltar"><tr><th>Día</th><th>Movimiento</th><th>Importe</th><th>De qué es</th></tr></thead><tbody>{% for f in faltan %}<tr>
+  <td class="cuando">{{ f.dia|date:'j M'|lower }}</td>
+  <th scope="row">{{ f.texto }}<small>{{ f.cuenta }}{% if f.cantidad > 1 %} · {{ f.cantidad }} movimientos{% endif %}</small></th>
+  <td class="num{% if f.entra %} verde{% endif %}">{{ f.importe }}</td>
+  <td class="hacer">{% if puede %}<input type="hidden" name="clave" value="{{ f.clave }}"><input type="hidden" name="entra" value="{% if f.entra %}1{% endif %}"><input type="hidden" name="decia" value=""><input class="campo" name="cuenta" list="de-que" maxlength="80" autocomplete="off" placeholder="De qué es" aria-label="De qué es: {{ f.texto }}" value="{{ f.puesto }}">{% endif %}</td></tr>{% endfor %}</tbody></table>
+{% if puede %}<div class="guardar"><button class="bt p">Guardar</button></div>{% endif %}</form>
+{% else %}<p class="suave">{% if mes %}Todo clasificado en {{ nombre_mes|lower }}.{% else %}Todavía no hay movimientos.{% endif %}</p>{% endif %}
+{% if guardadas %}<details class="como"><summary>Ya clasificados: {{ guardadas|length }}</summary><form method="post" action="?mes={{ mes }}">{% csrf_token %}
+<table class="pagos clasificar"><thead class="saltar"><tr><th>Movimiento</th><th>De qué es</th></tr></thead><tbody>{% for g in guardadas %}<tr>
+  <th scope="row">{{ g.texto }}<small>{% if g.entra %}Entra{% else %}Sale{% endif %}{% if g.creado_por %} · {{ g.creado_por.get_username }}{% endif %}</small></th>
+  <td class="hacer">{% if puede %}<input type="hidden" name="clave" value="{{ g.clave }}"><input type="hidden" name="entra" value="{% if g.entra %}1{% endif %}"><input type="hidden" name="decia" value="{{ g.cuenta }}"><input class="campo" name="cuenta" list="de-que" maxlength="80" autocomplete="off" aria-label="De qué es: {{ g.texto }}" value="{{ g.cuenta }}">{% else %}{{ g.cuenta }}{% endif %}</td></tr>{% endfor %}</tbody></table>
+{% if puede %}<button class="bt c">Guardar cambios</button>{% endif %}</form></details>{% endif %}
+{% endblock %}

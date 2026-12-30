@@ -1,0 +1,1 @@
+<div class="rec"><table class="angosta"><thead><tr><th>Día</th><th>Qué</th><th class="num">Importe</th></tr></thead><tbody>{% for v in filas %}<tr><td class="fecha">{{ v.fecha|date:'d/m' }}</td><td>{{ v.concepto|default:'Sin detalle' }}<small>{{ v.cuenta }}</small></td><td class="num">{{ v.texto }}</td></tr>{% endfor %}</tbody></table></div>

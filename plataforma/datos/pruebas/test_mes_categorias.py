@@ -1,5 +1,6 @@
 """«El mes» por categorías, con datos inventados. Hoy es martes 22 de diciembre de 2026."""
 from datetime import date
+from uuid import uuid4
 
 from datos import models as m
 from datos.bancos import datos
@@ -207,3 +208,41 @@ class MesCategoriasPrueba(test_bancos.Base):
         self.mov('2026-11-05', -900, 'Proveedores MP y Logist.', 'GALICIA 1')
         self.mov('2026-11-05', 900, 'Cobranza Facturas', 'MACRO 2')
         self.assertEqual(self.egresos_e_ingresos(), ['$ 900,00', '-$ 900,00'])
+
+    def gasto(self, dia, importe, cuenta='otra', categoria='Comida', tipo='gasto', **otros):
+        return m.Gasto.objects.create(cliente=m.Cliente.objects.get(codigo='a'), dia=dia, importe=importe, cuenta=cuenta, tipo=tipo, categoria=categoria, concepto='Almuerzo', moneda='ARS', envio=uuid4(), **otros)
+
+    def test_lo_cargado_a_mano_suma_una_vez_y_el_saldo_cierra(self):
+        self.historia()
+        self.gasto('2026-11-10', 25)
+        self.gasto('2026-11-10', 300, cuenta='ARS banco:GALICIA 1', categoria='Sueldos')  # Ya vino con el banco.
+        self.gasto('2026-11-11', 60, cuenta='ARS efectivo', categoria='Sueldos')
+        self.gasto('2026-11-12', 40, cuenta='ARS efectivo', tipo='pase', hacia='ARS banco:GALICIA 1', categoria='')
+        r = self.ver_mes()
+        c = r.context['categorias']
+        self.assertEqual(self.filas(r, c['bloques'][1]['filas']), [('Prestamo', ['-$ 400,00']), ('Sueldos', ['-$ 330,00']), ('Comida', ['-$ 25,00'])])
+        self.assertEqual(self.filas(r, c['saldo']), [('Saldo al empezar', ['$ 1.000,00']), ('Ingresos menos egresos', ['$ 625,00']), ('Sin lo cargado a mano', ['$ 85,00']), ('Saldo al terminar', ['$ 1.710,00'])])
+        self.assertContains(r, 'Este mes cierra')
+
+    def test_lo_clasificado_vale_en_el_mes(self):
+        self.historia()
+        self.mov('2026-11-20', -5, 'Otros', concepto='REMIS 12345')
+        m.Clasificacion.objects.create(cliente=m.Cliente.objects.get(codigo='a'), clave='REMIS', entra=False, texto='Remis', cuenta='Viajes')
+        self.assertIn(('Viajes', ['-$ 5,00']), self.filas(None, self.ver_mes().context['categorias']['bloques'][1]['filas']))
+        self.gasto('2026-11-21', 6, categoria='Otros')
+        m.Clasificacion.objects.create(cliente=m.Cliente.objects.get(codigo='a'), clave='ALMUERZO', entra=False, texto='Almuerzo', cuenta='Viajes')
+        self.assertIn(('Viajes', ['-$ 11,00']), self.filas(None, self.ver_mes().context['categorias']['bloques'][1]['filas']))
+
+    def test_un_gasto_no_tapa_un_movimiento_del_banco(self):
+        self.historia()
+        self.mov('2026-11-20', -90, 'Comida')
+        self.gasto('2026-11-20', 90, tipo='ingreso', categoria='Comida')
+        c = self.ver_mes().context['categorias']
+        self.assertEqual(next(d['cantidad'] for d in c['detalle'] if d['nombre'] == 'Comida'), 2)
+
+    def test_un_mes_con_solo_gastos_se_puede_ver(self):
+        self.historia()
+        self.gasto('2026-12-05', 500)
+        r = self.ver_mes('2026-12')
+        self.assertEqual(self.filas(r, r.context['categorias']['bloques'][1]['filas'])[0], ('Comida', ['—', '-$ 500,00']))
+        self.assertEqual(self.client.get('/c/a/mes/').context['mes'], '2026-11')  # Abre en el último con bancos.

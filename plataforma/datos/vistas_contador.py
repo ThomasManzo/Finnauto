@@ -6,18 +6,64 @@ from django.urls import reverse
 from django.utils import timezone
 
 from . import models as m
-from .asientos import SIN_CLASIFICAR, Contador, codigos, excel, meses_con_datos, pantalla, renglones, reunir
+from .asientos import DEUDORES, PASES, PROVEEDORES, SIN_CLASIFICAR, Contador, codigos, excel, meses_con_datos, pantalla, renglones, reunir
+from .bancos import normalizar
+from .clasificar import Clasificador, juntar
+from .gastos import CATEGORIAS, OTROS
 from .resumen import limites_mes, nombre_mes
 from .vistas import anotar, menu
 from .vistas_pagos import avisar, pantalla_que_guarda
 
 
+SUGERIDAS = (PROVEEDORES, DEUDORES, PASES, 'Impuestos', 'Tarjeta de crédito', 'Préstamos', 'Aportes de socios', *(c for c in CATEGORIAS if c != OTROS))
+
+
+def cual_mes(cliente, hoy, pedido):
+    """Los meses que hay y el elegido. El que se le manda al contador es el último terminado."""
+    meses = [f'{x:%Y-%m}' for x in meses_con_datos(cliente, hoy)]
+    return meses, pedido if pedido in meses else (meses[1:2] or meses[:1] or [''])[0]
+
+
+def pasar(meses, elegido, hoy):
+    n = meses.index(elegido) if elegido else 0
+    return dict(mes=elegido, nombre_mes=nombre_mes(elegido) if elegido else '', meses=[(x, nombre_mes(x)) for x in meses], anterior=meses[n + 1] if n + 1 < len(meses) else '', siguiente=meses[n - 1] if n else '',
+                en_curso=elegido == f'{hoy:%Y-%m}')
+
+
+@pantalla_que_guarda('mes')
+def clasificar(request, cliente, acceso):
+    """Lo que el banco no explica, para decir de qué es. Queda recordado para todos los meses."""
+    hoy, error, puede = timezone.localdate(), '', acceso.puede_guardar(m.Clasificacion, cliente)
+    meses, elegido = cual_mes(cliente, hoy, request.GET.get('mes'))
+    filas = reunir(cliente, *limites_mes(elegido)) if elegido else []
+    faltan, guardadas = juntar(f for f in filas if f['contra'] == SIN_CLASIFICAR), list(m.Clasificacion.objects.filter(cliente=cliente).exclude(cuenta='').order_by('cuenta', 'texto'))
+    nombres = {normalizar(n): n for n in (*SUGERIDAS, *(g.cuenta for g in guardadas), *(f['contra'] for f in filas if f['contra'] != SIN_CLASIFICAR))}
+    puestos = {}
+    if request.method == 'POST':
+        if not puede:
+            raise PermissionDenied
+        # Solo se acepta lo que esta pantalla mostró: el texto que queda guardado sale de acá, no del formulario.
+        conocidos = {(x['clave'], x['entra']): x['texto'] for x in faltan} | {(g.clave, g.entra): g.texto for g in guardadas}
+        puestos = {(clave, entra == '1'): (decia, cuenta) for clave, entra, decia, cuenta in zip(*(request.POST.getlist(k) for k in ('clave', 'entra', 'decia', 'cuenta')))}
+        try:
+            n = Clasificador(acceso, cliente).clasificar([(*k, conocidos[k], *v) for k, v in puestos.items() if k in conocidos], nombres.values())
+            if n:
+                avisar(request, 'Clasificado.' if n == 1 else f'{n} clasificados.')
+            quedan = any(f['contra'] == SIN_CLASIFICAR for f in reunir(cliente, *limites_mes(elegido))) if elegido else False
+            return redirect(reverse('clasificar' if quedan else 'contador', args=[cliente.codigo]) + (f'?mes={elegido}' if elegido else ''))
+        except ValidationError as e:
+            error = e.messages[0]
+    for x in faltan:
+        x['puesto'] = puestos.get((x['clave'], x['entra']), ('', ''))[1]
+    anotar(acceso, cliente, m.Clasificacion, len(faltan) + len(guardadas))
+    return render(request, 'datos/clasificar.html', dict(menu(request, cliente, 'mes'), **pasar(meses, elegido, hoy), hecho=request.session.pop('hecho', None), error=error, puede=puede, faltan=faltan, guardadas=guardadas,
+                                                         nombres=sorted(nombres.values(), key=normalizar)), status=400 if error else 200)
+
+
 @pantalla_que_guarda('mes')
 def contador(request, cliente, acceso):
     hoy, error, puede = timezone.localdate(), '', acceso.puede_guardar(m.CuentaContable, cliente)
-    meses = [f'{x:%Y-%m}' for x in meses_con_datos(cliente, hoy)]
-    # El que se le manda al contador es el último terminado.
-    elegido = request.GET.get('mes') if request.GET.get('mes') in meses else (meses[1:2] or meses[:1] or [''])[0]
+    meses, elegido = cual_mes(cliente, hoy, request.GET.get('mes'))
     if request.method == 'POST':
         if not puede:
             raise PermissionDenied
@@ -34,7 +80,5 @@ def contador(request, cliente, acceso):
         respuesta['Content-Disposition'] = f'attachment; filename="{cliente.codigo}-asientos-{elegido}.xlsx"'
         return respuesta
     anotar(acceso, cliente, m.CuentaContable, len(libro))
-    n = meses.index(elegido) if elegido else 0
-    return render(request, 'datos/contador.html', dict(menu(request, cliente, 'mes'), hecho=request.session.pop('hecho', None), error=error, puede=puede, tablas=pantalla(libro, codigo), mes=elegido, nombre_mes=nombre_mes(elegido) if elegido else '',
-        meses=[(x, nombre_mes(x)) for x in meses], anterior=meses[n + 1] if n + 1 < len(meses) else '', siguiente=meses[n - 1] if n else '', en_curso=elegido == f'{hoy:%Y-%m}',
-        faltan=sum(r['cuenta'] == SIN_CLASIFICAR for r in libro)), status=400 if error else 200)
+    return render(request, 'datos/contador.html', dict(menu(request, cliente, 'mes'), **pasar(meses, elegido, hoy), hecho=request.session.pop('hecho', None), error=error, puede=puede, tablas=pantalla(libro, codigo),
+                                                       faltan=sum(r['cuenta'] == SIN_CLASIFICAR for r in libro)), status=400 if error else 200)

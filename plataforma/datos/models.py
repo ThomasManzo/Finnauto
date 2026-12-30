@@ -703,6 +703,17 @@ class CuentaContable(HechoAca):
         constraints = [models.UniqueConstraint(fields=('cliente', 'nombre'), name='cuenta_contable_nombre')]
 
 
+class Clasificacion(HechoAca):
+    """De qué es un movimiento que el banco no explica. Vale para todos los que tengan la misma clave (ver `clasificar.py`). Sin cuenta, se olvidó."""
+    clave = models.CharField(max_length=200)
+    entra = models.BooleanField()
+    texto = models.CharField(max_length=200)
+    cuenta = models.CharField(max_length=80, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('cliente', 'clave', 'entra'), name='clasificacion_clave')]
+
+
 class SobrePago(HechoAca):
     """Dice de qué pago pendiente se trata: de dónde viene y su clave, que es la misma de una bajada a otra."""
     origen = models.CharField(max_length=100, blank=True)

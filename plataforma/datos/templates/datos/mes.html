@@ -16,6 +16,7 @@
 </table></div>
 {% if t.no_cierran %}<p class="rojo" style="margin-top:14px">Hay saldos que no se explican con lo que entró y salió de su cuenta:</p><ul class="lista">{% for c in t.no_cierran %}<li>{{ c.nombre }}: {% for cuenta, valor in c.no_cierran %}{{ cuenta }}, <strong class="plata">{{ valor }}</strong>{% if not forloop.last %}; {% endif %}{% endfor %}.</li>{% endfor %}</ul>{% endif %}
 {% for c in t.avisos %}<small>{{ c.nombre }}: {{ c.avisos|join:' ' }}</small>{% endfor %}</section>{% endfor %}
+{% if por_categoria %}{% include 'datos/mes_asientos.html' with c=por_categoria %}{% endif %}
 {% if ventas %}<section><h2>Ventas por canal</h2>
 <div class="rec" tabindex="0" aria-label="Ventas por canal"><table>
   <thead><tr><th>Canal</th><th class="num">Cantidad</th><th class="num">Con canceladas</th><th class="num">Menos gastos operativos</th><th class="num">Anuladas</th><th class="num">Devueltas</th><th class="num">Sin pago</th></tr></thead>
@@ -50,7 +51,8 @@
 </table></div></details>{% endif %}
 </details>{% endif %}
 <details class="como"><summary>Cómo se calcula</summary><ul>
-{% if categorias %}<li>Suma los movimientos de bancos y cajas, con la categoría que ya traen, sin los pases entre cuentas propias. Ingresos menos egresos no es la ganancia.</li>
+{% if por_categoria %}<li>«En qué entró y en qué se fue» junta el banco, Mercado Pago y lo cargado en Gastos que no pasó por un banco. No cuenta los pases entre cuentas propias.</li>{% endif %}
+{% if categorias %}<li>Suma los movimientos de bancos y cajas, con la categoría que ya traen, y lo cargado en Gastos que no pasó por un banco. Sin los pases entre cuentas propias. Ingresos menos egresos no es la ganancia.</li>
 <li>«Sin préstamos» saca lo que prestaron los bancos y lo que se les devolvió.</li>
 <li>Una corrección resta de su propia categoría. Préstamos, cheques y «Otros» muestran por separado lo que entró y lo que salió.</li>
 <li>Los pases entre cuentas propias solo se muestran si en el mes no suman cero.</li>
