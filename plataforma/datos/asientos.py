@@ -20,6 +20,7 @@ from openpyxl.styles import Font
 
 from . import models as m
 from .bancos import datos, normalizar
+from .clasificar import de_que_es, reglas
 from .gastos import CONTEO, EFECTIVO, OTROS, PASE, arqueos, lleva_caja, patas
 from .gastos import vigentes as gastos_vigentes
 from .gestion import OTRA, Gestion, cuentas_de_pago, es_cobro
@@ -41,7 +42,8 @@ DEL_BANCO = [(re.compile(patron), nombre) for patron, nombre in (
 )]
 PAGOS_MP = 'Pagos con Mercado Pago'
 # Mercado Pago informa un código por cada cosa. Los cobros llegan con las comisiones ya descontadas.
-DE_MERCADO_PAGO = {'payment': 'Cobros de Mercado Pago', 'refund': 'Devoluciones a compradores', 'mediation': 'Devoluciones a compradores', 'chargeback': 'Devoluciones a compradores', 'shipping': 'Envíos de Mercado Libre',
+DE_MERCADO_PAGO = {'payment': 'Cobros de Mercado Pago', 'refund': 'Devoluciones a compradores', 'mediation': 'Devoluciones a compradores', 'chargeback': 'Devoluciones a compradores', 'mediation_cancel': 'Devoluciones a compradores',
+                   'shipping': 'Envíos de Mercado Libre', 'shipping_cancel': 'Envíos de Mercado Libre', 'fee-release_in_advance': 'Costo de adelantar cobros', 'reserve_for_refund': 'Dinero retenido en Mercado Pago',
                    'payout': 'Retiros de Mercado Pago', 'asset_management': 'Rendimientos de Mercado Pago', 'reserve_for_dispute': 'Dinero retenido en Mercado Pago', 'reserve_for_payout': 'Dinero retenido en Mercado Pago',
                    'reserve_for_payment': 'Dinero retenido en Mercado Pago', 'reserve_for_bpp_shipping_return': 'Dinero retenido en Mercado Pago'}
 IGUALES = {'TRANSFERENCIA INTERNA': PASES, 'OTROS': SIN_CLASIFICAR, 'SIN CATEGORIA': SIN_CLASIFICAR, '': SIN_CLASIFICAR, 'PRESTAMOS': 'Prestamo'}
@@ -109,6 +111,11 @@ def reunir(cliente, desde, hasta):
             for c in arqueos(cliente, moneda)[0]:
                 if desde <= c['conteo'].dia < hasta:
                     anotar(c['conteo'].dia, 'Caja en efectivo', c['diferencia'] or Decimal(0), moneda, DIFERENCIA, 'Conteo de caja')
+    # 4. Lo que alguien ya dijo de qué era.
+    recordado = reglas(cliente)
+    for f in filas:
+        if f['contra'] == SIN_CLASIFICAR:
+            f['contra'] = de_que_es(recordado, f['detalle'], f['dia'], f['cuenta'], f['importe']) or SIN_CLASIFICAR
     # La misma cuenta escrita de dos formas es una sola: queda la más usada.
     escritas = defaultdict(Counter)
     for f in filas:
