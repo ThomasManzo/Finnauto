@@ -48,7 +48,8 @@ def nombre_aca(cuenta):
 
 def cargado_a_mano(cliente, desde, hasta):
     """En pesos, como el resto de estas categorías. Un pase entre cuentas propias no es un gasto."""
-    return [dict(fecha=dia, cuenta=cuenta, importe=valor, categoria=nombre_aca(contra), concepto=detalle, solapa=A_MANO)
+    recordado = reglas(cliente)
+    return [dict(fecha=dia, cuenta=cuenta, importe=valor, categoria=nombre_aca(contra if contra != SIN_CLASIFICAR else de_que_es(recordado, detalle, dia, cuenta, valor) or contra), concepto=detalle, solapa=A_MANO)
             for dia, cuenta, valor, moneda, contra, detalle in a_mano(cliente, desde, hasta) if moneda == MONEDA and contra != PASES_ASIENTOS]
 
 
@@ -62,11 +63,11 @@ def empieza(movs):
     return max(min(v['fecha'] for v in movs if v['solapa'] == s) for s in {v['solapa'] for v in movs})
 
 
-def meses_con_movimientos(movs):
-    """Del más nuevo al más viejo. El primero puede haber empezado a mitad de mes: se muestra y se avisa."""
+def meses_con_movimientos(movs, aparte=()):
+    """Del más nuevo al más viejo. El primero puede haber empezado a mitad de mes: se muestra y se avisa. Un mes que por ahora solo tiene lo cargado a mano también está."""
     if not movs:
         return []
-    mes = max(v['fecha'] for v in movs).replace(day=1)
+    mes = max(v['fecha'] for v in [*movs, *aparte]).replace(day=1)
     desde, meses = empieza(movs).replace(day=1), []
     while mes >= desde:
         meses.append(f'{mes:%Y-%m}')
@@ -122,11 +123,10 @@ def sumar(valores):
     return None if not valores or None in valores else sum(valores, Decimal(0))
 
 
-def pantalla_categorias(cliente, mes, hoy, movs):
+def pantalla_categorias(cliente, mes, hoy, movs, aparte=()):
     elegido = date.fromisoformat(mes + '-01')
-    claves = [c for c in reversed(meses_con_movimientos(movs)) if c <= mes][-MESES_A_LA_VISTA:]
+    claves = [c for c in reversed(meses_con_movimientos(movs, aparte)) if c <= mes][-MESES_A_LA_VISTA:]
     por_mes, nombres = {c: [] for c in claves}, {}
-    aparte = cargado_a_mano(cliente, date.fromisoformat(claves[0] + '-01'), min(siguiente(elegido), hoy + timedelta(days=1)))
     for v in [*movs, *aparte]:
         if f"{v['fecha']:%Y-%m}" in por_mes:
             por_mes[f"{v['fecha']:%Y-%m}"].append(v)

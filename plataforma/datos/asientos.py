@@ -120,7 +120,7 @@ def reunir(cliente, desde, hasta):
     recordado = reglas(cliente)
     for f in filas:
         if f['contra'] == SIN_CLASIFICAR:
-            f['contra'] = de_que_es(recordado, f['detalle'], f['dia'], f['cuenta'], f['importe']) or SIN_CLASIFICAR
+            f['contra'] = de_que_es(recordado, f['detalle'], f['dia'], f['cuenta'], f['importe'], f['moneda']) or SIN_CLASIFICAR
     # La misma cuenta escrita de dos formas es una sola: queda la más usada.
     escritas = defaultdict(Counter)
     for f in filas:

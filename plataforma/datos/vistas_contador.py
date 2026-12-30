@@ -44,9 +44,9 @@ def clasificar(request, cliente, acceso):
             raise PermissionDenied
         # Solo se acepta lo que esta pantalla mostró: el texto que queda guardado sale de acá, no del formulario.
         conocidos = {(x['clave'], x['entra']): x['texto'] for x in faltan} | {(g.clave, g.entra): g.texto for g in guardadas}
-        puestos = {(clave, entra == '1'): cuenta for clave, entra, cuenta in zip(request.POST.getlist('clave'), request.POST.getlist('entra'), request.POST.getlist('cuenta'))}
+        puestos = {(clave, entra == '1'): (decia, cuenta) for clave, entra, decia, cuenta in zip(*(request.POST.getlist(k) for k in ('clave', 'entra', 'decia', 'cuenta')))}
         try:
-            n = Clasificador(acceso, cliente).clasificar([(*k, conocidos[k], cuenta) for k, cuenta in puestos.items() if k in conocidos], nombres.values())
+            n = Clasificador(acceso, cliente).clasificar([(*k, conocidos[k], *v) for k, v in puestos.items() if k in conocidos], nombres.values())
             if n:
                 avisar(request, 'Clasificado.' if n == 1 else f'{n} clasificados.')
             quedan = any(f['contra'] == SIN_CLASIFICAR for f in reunir(cliente, *limites_mes(elegido))) if elegido else False
@@ -54,7 +54,7 @@ def clasificar(request, cliente, acceso):
         except ValidationError as e:
             error = e.messages[0]
     for x in faltan:
-        x['puesto'] = puestos.get((x['clave'], x['entra']), '')
+        x['puesto'] = puestos.get((x['clave'], x['entra']), ('', ''))[1]
     anotar(acceso, cliente, m.Clasificacion, len(faltan) + len(guardadas))
     return render(request, 'datos/clasificar.html', dict(menu(request, cliente, 'mes'), **pasar(meses, elegido, hoy), hecho=request.session.pop('hecho', None), error=error, puede=puede, faltan=faltan, guardadas=guardadas,
                                                          nombres=sorted(nombres.values(), key=normalizar)), status=400 if error else 200)

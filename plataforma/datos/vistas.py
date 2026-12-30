@@ -4,6 +4,7 @@ from functools import wraps
 from pathlib import Path
 from urllib.parse import urlencode
 import secrets
+from datetime import date, timedelta
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.management.base import CommandError
@@ -20,7 +21,7 @@ from .resumen import limites_mes, meses_disponibles, nombre_mes, pantalla_mes
 from .buscador import MAXIMO, buscar, mirar, se_puede_buscar
 from .caja_mensual import caja_mes_a_mes
 from .extractos import vigentes
-from .mes_categorias import FUENTES, meses_con_movimientos, movimientos, pantalla_asientos, pantalla_categorias
+from .mes_categorias import FUENTES, cargado_a_mano, meses_con_movimientos, movimientos, pantalla_asientos, pantalla_categorias
 from .caja_futura import pantalla_caja
 from .y_si import leer, sumar
 from .cruce import pantalla_cruce, tiene_cruce
@@ -279,12 +280,14 @@ def mes(request, cliente, acceso):
     hoy = timezone.localdate()
     # Quien trae bancos y cajas clasificados ve el mes por categorías. Lo de ventas online aparece solo si alguna vez vendió así.
     movs = movimientos(cliente, hoy)
-    con_movs = meses_con_movimientos(movs)
+    a_mano = cargado_a_mano(cliente, date.min, hoy + timedelta(days=1))
+    con_movs = meses_con_movimientos(movs, a_mano)
     online = not con_movs or m.Venta.objects.filter(cliente=cliente).exists()
     if online and con_movs and not m.Carga.objects.filter(cliente=cliente, solapa__in=FUENTES).exists():
         con_movs = []  # Un extracto suelto no es todo el mes: sus otras cuentas entran por otro lado.
-    meses, ultimo = meses_disponibles(cliente) if online else (con_movs, con_movs[0])
-    meses = sorted({*meses, *con_movs}, reverse=True)
+    meses, ultimo = meses_disponibles(cliente) if online else (con_movs, meses_con_movimientos(movs)[0])
+    # Un mes que por ahora solo tiene gastos cargados también se puede ver.
+    meses = sorted({*meses, *con_movs, *(x for v in a_mano if meses and (x := f"{v['fecha']:%Y-%m}") > meses[-1])}, reverse=True)
     elegido = request.GET.get('mes') or ultimo
     contexto.update(meses=[(m, nombre_mes(m)) for m in meses], mes=elegido, nombre_mes=nombre_mes(elegido))
     try:
@@ -297,7 +300,7 @@ def mes(request, cliente, acceso):
                 contexto['error'] = 'No hay datos para ese mes.'
             else:
                 if elegido in con_movs:
-                    contexto['categorias'] = pantalla_categorias(cliente, elegido, hoy, movs)
+                    contexto['categorias'] = pantalla_categorias(cliente, elegido, hoy, movs, a_mano)
                     contexto['en_curso'] = contexto['categorias']['en_curso']
                 if online:
                     contexto.update(pantalla_mes(cliente, elegido), caja_meses=caja_mes_a_mes(cliente, elegido, meses))

@@ -19,17 +19,17 @@ from .tablas import mostrar
 LARGO = 80
 VACIAS = {'', 'OTROS', 'SIN CATEGORIA'}
 # Lo que escribe el banco antes del nombre. Si no hay nada más, no se sabe de quién es.
-SIN_NOMBRE = re.compile(r'(?:COMPRA|CREDITO|DEBITO|TRANSF\w*|TRF|INMED\w*|PROVEED\w*|COELSA|DE|A|POR|TERCEROS|SERVICIOS?|PAGOS?|RECIBIDA|ENVIADA|FONDOS|ENTRE|BANCOS|DEBIN|SPOT|DB|CR|CPRA|VARIOS|CUIT|CUIL|ECHEQ|CHEQUES?|[\W\d_]+)+')
+SIN_NOMBRE = re.compile(r'(?:COMPRA|CREDITO|DEBITO|TRANSF\w*|TRF|INMED\w*|PROVEED\w*|COELSA|DE|A|POR|TERCEROS|SERVICIOS?|PAGOS?|RECIBIDA|ENVIADA|FONDOS|ENTRE|BANCOS|DEBIN|SPOT|DB|CR|CPRA|TARJETA|DEPOSITO|VARIOS|CUIT|CUIL|ECHEQ|CHEQUES?|[\W\d_]+)+')
 
 
-def clave(detalle, dia, cuenta, importe):
+def clave(detalle, dia, cuenta, importe, moneda='ARS'):
     texto = normalizar(detalle)
     cuit = next((n for n in re.findall(r'(?<!\d)\d{11}(?!\d)', texto) if cuit_valido(n)), None)
     if cuit:
         return cuit
-    texto = ' '.join(re.sub(r'\d[\d.,/-]{3,}', ' ', texto).split())
+    texto = ' '.join(re.sub(r'\d[\d.,/-]{2,}', ' ', texto).split())
     if SIN_NOMBRE.fullmatch(texto) or not texto:
-        return f'{texto[:120]}|{dia}|{normalizar(cuenta)[:40]}|{abs(Decimal(importe)):.2f}'
+        return f'{texto[:120]}|{dia}|{normalizar(cuenta)[:40]}|{abs(Decimal(importe)):.2f}' + f' {moneda}' * (moneda != 'ARS')
     return texto[:200]
 
 
@@ -38,15 +38,15 @@ def reglas(cliente):
     return {(r.clave, r.entra): r.cuenta for r in m.Clasificacion.objects.filter(cliente=cliente).exclude(cuenta='')}
 
 
-def de_que_es(recordado, detalle, dia, cuenta, importe):
-    return recordado.get((clave(detalle, dia, cuenta, importe), importe > 0)) if recordado else None
+def de_que_es(recordado, detalle, dia, cuenta, importe, moneda='ARS'):
+    return recordado.get((clave(detalle, dia, cuenta, importe, moneda), importe > 0)) if recordado else None
 
 
 def juntar(filas):
     """Lo que falta de un mes, un renglón por cada cosa que se recuerda, de mayor a menor."""
     grupos = defaultdict(list)
     for f in filas:
-        grupos[clave(f['detalle'], f['dia'], f['cuenta'], f['importe']), f['importe'] > 0, f['moneda']].append(f)
+        grupos[clave(f['detalle'], f['dia'], f['cuenta'], f['importe'], f['moneda']), f['importe'] > 0, f['moneda']].append(f)
     lista = []
     for (codigo, entra, moneda), suyas in grupos.items():
         suma = sum((f['importe'] for f in suyas), Decimal(0))
@@ -58,11 +58,11 @@ def juntar(filas):
 class Clasificador(Gestion):
     @transaction.atomic
     def clasificar(self, renglones, conocidas=()):
-        """`renglones`: [(clave, si entra, texto, de qué es)]. Guarda solo lo que cambió; vacío es olvidarlo. Dice cuántos."""
+        """`renglones`: [(clave, si entra, texto, lo que decía, de qué es)]. Guarda solo lo que cambió; vacío es olvidarlo. Dice cuántos."""
         self._trabar()
         actuales = {(r.clave, r.entra): r for r in m.Clasificacion.objects.filter(cliente=self.cliente)}
         nombres, cambio = {normalizar(n): n for n in conocidas}, 0
-        for codigo, entra, texto, cuenta in renglones:
+        for codigo, entra, texto, decia, cuenta in renglones:
             cuenta = ' '.join(''.join(c if c.isprintable() else ' ' for c in cuenta).split())
             if len(cuenta) > LARGO:
                 raise ValidationError(f'«{cuenta[:40]}…» es demasiado largo.')
@@ -71,12 +71,15 @@ class Clasificador(Gestion):
             if normalizar(cuenta) in VACIAS | {'A CLASIFICAR'}:
                 cuenta = ''
             cuenta, fila = nombres.setdefault(normalizar(cuenta), cuenta), actuales.get((codigo, entra))
-            if fila is None and cuenta:
+            ahora = normalizar(fila.cuenta) if fila else ''
+            if normalizar(cuenta) in (normalizar(decia), ahora):
+                continue  # Quien mandó esto no lo tocó, o ya está así.
+            if ahora != normalizar(decia):
+                raise ValidationError(f'Otra persona ya cambió «{texto[:60]}». Fijate y volvé a guardar.')
+            if fila is None:
                 actuales[codigo, entra] = self._guardar(m.Clasificacion, clave=codigo, entra=entra, texto=texto[:200], cuenta=cuenta)
-            elif fila is not None and fila.cuenta != cuenta:
+            else:
                 fila.cuenta = cuenta
                 self.acceso.guardar(fila)
-            else:
-                continue
             cambio += 1
         return cambio

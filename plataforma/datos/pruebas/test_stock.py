@@ -280,6 +280,9 @@ class StockPrueba(Base):
         self.assertEqual([(f['alcanza'], f.get('entran')) for f in self.pantalla('?plazo=100').context['comprar']['filas']], [('parte', '75'), ('no', '0'), (None, None)])
         self.saldo(self.cuenta(moneda='USD', identificador='dolares'), HOY, 5000)
         self.assertEqual(ver(self.pantalla('?plazo=100').context['comprar'])[2:4], ('$ 6.500.000,00', None))
+        # Con la caja ya en rojo, lo que falta incluye ese rojo.
+        self.deuda(self.en(6), importe='7000000')
+        self.assertEqual(ver(self.pantalla('?plazo=100').context['comprar'])[2:4], ('$ 0,00', '$ 3.300.000,00'))
         # El botón lleva la compra entera a Cash flow.
         r = self.client.post('/c/a/caja/probar/', dict(que='nuevo', signo='sale', veces='una', importe=self.pantalla('?plazo=100').context['comprar']['importe'], dia=str(HOY)), follow=True)
         self.assertContains(r, 'Salen $ 2.800.000,00 el 22/12')

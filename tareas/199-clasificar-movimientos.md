@@ -12,3 +12,5 @@
 De paso se nombraron cuatro códigos de Mercado Pago que aparecían en inglés.
 
 **Pruebas:** `test_asientos.py`. Migración 0033.
+
+**Revisión de Astra (30/12, una sola para 198 a 200):** marcó 11 cosas. Corregidas con prueba: que un vacío de una pantalla vieja no borre lo que clasificó otra persona, pesos y dólares sin mezclar, números de operación cortos, los gastos «Otros» clasificados valen en «El mes», un mes con solo gastos se puede ver, el faltante cuenta la caja en rojo, los productos sin costo se avisan y el botón Guardar en el celular. Dos transferencias sin nombre del mismo día, cuenta e importe se siguen clasificando juntas: la pantalla dice «2 movimientos».

@@ -8,7 +8,7 @@ from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
 from .caja_futura import mas_justo, proyectar, reunir
 from .tablas import importe, mostrar
 
-CERO, ENTERO = Decimal(0), Decimal(1)
+CERO, ENTERO, CENTAVO = Decimal(0), Decimal(1), Decimal('0.01')
 
 
 def redondo(valor, moneda):
@@ -30,7 +30,8 @@ def que_comprar(cliente, hoy, productos):
     justo = mas_justo(dias)
     en_dolares = next((g['total'] for g in r['grupos'] if g['moneda'] == 'USD' and g['total'] is not None), CERO)
     # Los dólares que hay también pagan mercadería; si la caja en pesos queda en rojo, primero tapan ese hueco.
-    libre = max(justo['termina'] + max(en_dolares, CERO) * r['tasa'], CERO)
+    sobra = justo['termina'] + max(en_dolares, CERO) * r['tasa']
+    libre = max(sobra, CERO)
     queda, total, filas = libre, CERO, []
     for p in pedir:
         fila = dict(nombre=p['nombre'] or p['sku'], sku=p['sku'], unidades=mostrar(p['pedir'], 'n'), dias=None if p['dias'] is None else int(p['dias']), viene=mostrar(p['camino'], 'n') if p['camino'] else '', costo=None, alcanza=None)
@@ -42,6 +43,6 @@ def que_comprar(cliente, hoy, productos):
             # Si uno no entra entero, lo que sobra se pone en él: lo siguiente espera.
             queda = queda - cuesta * r['tasa'] if entran == p['pedir'] else CERO
         filas.append(fila)
-    pesos = (total * r['tasa']).quantize(ENTERO, ROUND_HALF_UP)
-    return dict(filas=filas, total=redondo(total, 'USD'), total_pesos=importe(pesos, 'ARS'), libre=importe(libre, 'ARS'), falta=importe(pesos - libre, 'ARS') if pesos > libre else None, sobra=importe(libre - pesos, 'ARS'),
-                dia=justo['fecha'], es_hoy=justo['fecha'] == hoy, sin_costo=sum(p['costo'] is None for p in pedir), importe=mostrar(pesos, 'n').removesuffix(',00'), hoy=hoy, dolar=mostrar(r['tasa'], 'n', 'ARS'))
+    pesos = (total * r['tasa']).quantize(CENTAVO, ROUND_HALF_UP)
+    return dict(filas=filas, total=redondo(total, 'USD'), total_pesos=importe(pesos, 'ARS'), libre=importe(libre, 'ARS'), falta=importe(pesos - sobra, 'ARS') if pesos > sobra else None, sobra=importe(sobra - pesos, 'ARS'),
+                dia=justo['fecha'], es_hoy=justo['fecha'] == hoy, sin_costo=sum(p['costo'] is None for p in pedir), importe=mostrar(pesos, 'n'), hoy=hoy, dolar=mostrar(r['tasa'], 'n', 'ARS'))
