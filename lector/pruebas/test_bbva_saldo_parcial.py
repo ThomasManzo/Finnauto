@@ -37,6 +37,13 @@ class SaldoParcialBBVA(unittest.TestCase):
         self.assertEqual(lectura['saldos_por_dia'], {self.dia: 1150})
         self.assertNotIn('REVISAR', lectura['nota'])
 
+    def test_excel_nuevo_con_nombre_viejo(self):
+        # El banco a veces entrega un Excel nuevo con nombre ".xls": se lee igual.
+        ruta = self.archivo()
+        lectura = e.leer_planilla_bbva(ruta.rename(ruta.with_suffix('.xls')))
+        self.assertEqual(lectura['saldos_por_dia'], {self.dia: 1150})
+        self.assertEqual(len(lectura['movimientos']), 3)
+
     def test_encabezado_con_saldo_anterior_no_publica(self):
         lectura = e.leer_planilla_bbva(self.archivo(saldo=1350))
         self.assertEqual(lectura['saldos_por_dia'], {})
