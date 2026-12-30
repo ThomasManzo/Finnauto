@@ -759,6 +759,38 @@ class Extracto(HechoAca):
         indexes = [models.Index(fields=("cliente", "cargado_en"), name="extracto_cliente")]
 
 
+class LibroArca(HechoAca):
+    """Un archivo de ARCA subido a mano: los comprobantes que se hicieron, los que se recibieron o la declaración de IVA de un mes.
+    Dos archivos pueden pisarse: el mismo comprobante cuenta una sola vez (ver `iva.py`)."""
+    class Lado(models.TextChoices):
+        VENTAS = "ventas", "Ventas"
+        COMPRAS = "compras", "Compras"
+        DECLARACION = "declaracion", "Declaración de IVA"
+
+    lado = models.CharField(max_length=11, choices=Lado.choices)
+    nombre = models.CharField(max_length=150)
+    sha256 = models.CharField(max_length=64)
+    contenido = models.BinaryField()
+    cuit = models.CharField(max_length=11, blank=True)  # El CSV de emitidos no lo dice.
+    desde = models.DateField()
+    hasta = models.DateField()
+    datos = models.JSONField()  # Una lista de comprobantes, en pesos; o los importes de la declaración.
+    borrado_en = models.DateTimeField(null=True)
+
+    class Meta:
+        indexes = [models.Index(fields=("cliente", "lado", "desde"), name="libro_arca_cliente")]
+
+
+class IvaMes(HechoAca):
+    """Lo que entra en el IVA de un mes y no está en los comprobantes: lo pagado en la aduana y lo que ya retuvieron o percibieron."""
+    mes = models.DateField()
+    importacion = dinero(default=Decimal(0))
+    a_cuenta = dinero(default=Decimal(0))
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("cliente", "mes"), name="iva_mes")]
+
+
 class Marca(SobrePago):
     class Tipo(models.TextChoices):
         PAGO = "pago", "Pagado"

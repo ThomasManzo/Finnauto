@@ -347,6 +347,23 @@ class TangoPrueba(Base):
         # Ya estaba en la lista de ese día: Tango había descontado lo que pagaba. La factura que queda es otra.
         self.assertEqual(sum(i for *_, i in self.en_la_caja()), -200)
 
+    def test_lo_vencido_se_puede_mover_de_a_un_proveedor(self):
+        from datos.caja_futura import TIPOS, de_tango, proyectar
+        from datos.y_si import opciones
+        self.foto(PAGAR, [self.fila(PAGAR, 1, -40, 300), self.fila(PAGAR, 2, 5, 50), self.fila(PAGAR, 3, -3, 100, proveedor='Otro')])
+        self.importar()
+        eventos = de_tango(self.a, HOY)
+        dias = lambda *cambios: [(d['fecha'], sorted((e['quien'], int(e['pesos']), e['concepto']) for e in d['eventos'])) for d in proyectar(0, eventos, None, HOY, (), cambios)[0] if d['eventos']]
+        en = lambda n: HOY + timedelta(days=n)
+        self.assertEqual(dias(), [(HOY, [('Vencido con proveedores', -400, '2 comprobantes vencidos')]), (en(5), [('Proveedor inventado', -50, 'factura')])])
+        grupo, = opciones(proyectar(0, eventos, None, HOY)[0], TIPOS)[1]
+        clave = {f['quien']: f['clave'] for f in grupo['filas']}
+        self.assertEqual([(f['quien'], f['suma']) for f in grupo['filas']], [('Vencido con proveedores', '$ 400,00'), ('Proveedor inventado', '$ 350,00'), ('Otro', '$ 100,00')])
+        mover = lambda quien, cuando: dict(que='mover', clave=clave[quien], cuando=cuando)
+        self.assertEqual(dias(mover('Proveedor inventado', '15')), [(HOY, [('Vencido con proveedores', -100, '1 comprobante vencido')]), (en(15), [('Proveedor inventado', -300, '1 comprobante vencido')]), (en(20), [('Proveedor inventado', -50, 'factura')])])
+        # Todos una semana más tarde, menos uno que no se paga.
+        self.assertEqual(dias(mover('Vencido con proveedores', '7'), mover('Proveedor inventado', 'no')), [(en(7), [('Vencido con proveedores', -100, '1 comprobante vencido')])])
+
     def test_saldo_a_mano_despues_de_un_cheque(self):
         from datos.caja_futura import salidas, sin_repetir
         self.foto(PAGAR, [self.fila(PAGAR, 1, 5, 100)], -2)

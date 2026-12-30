@@ -16,10 +16,11 @@ REGLAS = {
 REGLAS.update({m.Membresia: {'ver': {'dueno'}, 'guardar': set()},
                m.Cuenta: {'ver': {'dueno', 'operativo'}, 'guardar': {'dueno'}},
                m.ParametroCliente: {'ver': {'dueno', 'operativo'}, 'guardar': {'dueno'}}})
-# Lo que se hace en «Por pagar», «Por cobrar», «Extractos», «Compras», «Gastos» y «Conexiones». Por ahora, solo el dueño y el equipo.
+# Lo que se hace en «Por pagar», «Por cobrar», «Extractos», «Compras», «Gastos», «IVA» y «Conexiones». Por ahora, solo el dueño y el equipo.
 REGLAS.update({modelo: {'ver': {'dueno', 'operativo'}, 'guardar': {'dueno'}} for modelo in (m.Adjunto, m.Bajada, m.Clasificacion, m.Compra, m.Comprobante, m.CuentaContable, m.Emisor, m.Extracto, m.Factura, m.Gasto, m.Marca, m.Vencimiento)})
+REGLAS.update({modelo: {'ver': {'dueno'}, 'guardar': {'dueno'}} for modelo in (m.IvaMes, m.LibroArca)})
 # Qué pantallas ve cada persona de un cliente. Tablas, Historial y Buscar son del equipo de finauto.
-PANTALLAS = {'dueno': {'inicio', 'caja', 'pagos', 'cobros', 'gastos', 'facturas', 'extractos', 'cuentas', 'cruce', 'stock', 'mes', 'ventas', 'conexiones'}, 'operativo': {'cuentas', 'cruce', 'stock', 'conexiones'}}
+PANTALLAS = {'dueno': {'inicio', 'caja', 'pagos', 'cobros', 'gastos', 'facturas', 'extractos', 'cuentas', 'cruce', 'stock', 'mes', 'iva', 'ventas', 'conexiones'}, 'operativo': {'cuentas', 'cruce', 'stock', 'conexiones'}}
 # Titulares no es de ningún cliente: son noticias públicas. Las llaves de las computadoras tienen su pantalla, solo para el equipo (vistas_conexiones.py).
 SOLO_CONSOLA = {m.Aviso, m.Guardado, m.LlaveEnvio, m.Original, m.Secreto, m.RegistroAcceso, m.Titulares}
 EDITABLES = tuple(modelo for modelo, reglas in REGLAS.items() if reglas['guardar'])

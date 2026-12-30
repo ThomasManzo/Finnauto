@@ -158,6 +158,11 @@ class VentasTangoPrueba(TestCase):
         self.assertEqual(self.filas()[2], {'raro': 53})
         self.assertContains(self.pantalla(), 'no se reconocen')
 
+    def test_una_reversion_anula_la_factura(self):
+        self.foto(LISTA, [self.comprobante('2026-12-01', 1, 100), self.comprobante('2026-12-01', 2, 40), self.comprobante('2026-12-01', 3, -40, 'REV'), self.comprobante('2026-12-02', 4, 7, 'REV')])
+        filas, _, aparte = self.filas()
+        self.assertEqual((sumar(filas)['plata'], total_de_la_base(self.a, date(2026, 11, 1), HOY), dict(aparte)), (100, 100, {'raro': 7}))
+
     def rebotado(self, numero, total, tipo='FAC', articulo='Cheque Rechazado', codigo='0902'):
         fila = self.comprobante('2026-12-02', numero, total, tipo, articulo=codigo)
         fila[list(COLUMNAS[LISTA]).index('articulo')] = articulo

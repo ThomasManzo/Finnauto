@@ -34,6 +34,7 @@ SIGUE = {'vendedor': ('cliente',), 'cliente': ('producto', 'mes'), 'producto': (
          'canal': ('producto',), 'empresa': ('vendedor',), 'mes': ('vendedor', 'producto')}
 LISTA = 'Tango_ventas'
 DIAS_FOTO = 2
+RESTAN = ('NC', 'REV')     # Notas de crédito y reversiones: Tango anula una factura con un comprobante REV por el mismo importe.
 # Un cheque que rebotó se le vuelve a cargar al cliente, a veces con una factura. No es una venta. El gasto que se le cobra por eso sí se factura.
 RECHAZO = r'^ *cheques? +rechazados?'
 MEDIDAS = {'plata': 'Pesos', 'unidades': 'Unidades'}
@@ -127,14 +128,14 @@ def renglones_tango(cliente, desde, hasta, de=None):
         tipo = quien[1]
         if not tipo.startswith('ND') and (rebotados := [p for p in partes if es_rechazo(p[0])]):
             suma = sum(plata for _, plata in rebotados)
-            aparte['rechazo' if suma >= 0 and tipo.startswith('FAC') or suma <= 0 and tipo.startswith('NC') else 'raro'] += suma  # Con el signo al revés no se adivina.
+            aparte['rechazo' if suma >= 0 and tipo.startswith('FAC') or suma <= 0 and tipo.startswith(RESTAN) else 'raro'] += suma  # Con el signo al revés no se adivina.
             partes = [p for p in partes if not es_rechazo(p[0])]
             if not partes:
                 continue
         total = sum(plata for _, plata in partes)
         # El signo se mira en el comprobante entero: una factura puede traer un renglón en negativo, que es un descuento.
         # Una nota de crédito en positivo, o una factura en negativo, está mal cargada: se muestra aparte y no se adivina.
-        if not (tipo.startswith('FAC') and total >= 0 or tipo.startswith('NC') and total <= 0):
+        if not (tipo.startswith('FAC') and total >= 0 or tipo.startswith(RESTAN) and total <= 0):
             aparte['debito' if tipo.startswith('ND') else 'raro'] += total
             continue
         for d, plata in partes:
@@ -152,7 +153,7 @@ def total_de_la_base(cliente, desde, hasta):
     q = m.Carga.objects.filter(cliente=cliente, solapa=LISTA, fecha__gte=desde, fecha__lte=hasta).order_by().annotate(
         tipo=Upper(KeyTextTransform('tipo', 'datos')), articulo=Coalesce(KeyTextTransform('articulo', 'datos'), Value(''), output_field=TextField())).exclude(articulo__iregex=RECHAZO)
     q = q.values('datos__empresa', 'tipo', 'datos__comprobante').annotate(neto=Sum(numero('total') - numero('bonificado')))
-    return q.filter(Q(tipo__startswith='FAC', neto__gte=0) | Q(tipo__startswith='NC', neto__lte=0)).aggregate(t=Sum('neto'))['t'] or CERO
+    return q.filter(Q(tipo__startswith='FAC', neto__gte=0) | Q(tipo__startswith='NC', neto__lte=0) | Q(tipo__startswith='REV', neto__lte=0)).aggregate(t=Sum('neto'))['t'] or CERO
 
 
 def tiene_tango_ventas(cliente):

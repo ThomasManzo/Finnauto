@@ -110,6 +110,17 @@ class CriteriosTableroPrueba(TestCase):
         control = self.indicador(self.resumen(), control)
         self.assertEqual((control["estado"], control["valor"]), ("no cierra", "3.00"))
 
+    def test_lo_que_aparta_y_devuelve_no_es_entrada_ni_salida(self):
+        mp = self.cuenta("Mercado Pago")
+        self.liberar(mp, "cobro", "2026-11-05", 100, 0)
+        self.liberar(mp, "aparta", "2026-11-06", 0, 80, "reserve_for_payout")
+        self.liberar(mp, "suelta", "2026-11-06", 80, 0, "reserve_for_payout")
+        self.liberar(mp, "reclamo", "2026-11-07", 0, 30, "reserve_for_dispute")
+        self.liberar(mp, "parte", "2026-11-09", 10, 0, "reserve_for_dispute")
+        datos = self.resumen()
+        for que in ("mp", "caja_consolidada"):
+            self.assertEqual(self.valores(datos, f"{que}_entradas", f"{que}_salidas", f"{que}_neto"), ["100.00", "-20.00", "80.00"])
+
     def test_pase_unico_cruza_el_mes_y_pase_ambiguo_queda_en_caja(self):
         banco, mp = self.cuenta("Galicia"), self.cuenta("Mercado Pago")
         self.liberar(mp, "pase", "2026-11-30", 0, 60, "payout")

@@ -217,7 +217,7 @@
       var zona = carga.querySelector('.soltar'), archivo = zona.querySelector('input'), si = carga.querySelector('[data-si]');
       // El archivo se lee apenas se elige. Un extracto no tiene otra cosa que completar; un comprobante vuelve con los datos puestos, para revisar.
       var directo = carga.hasAttribute('data-directo'), lee = carga.hasAttribute('data-lee');
-      archivo.addEventListener('change', function () { if (!archivo.files.length) return; zona.querySelector('[data-nombre]').textContent = directo || lee ? 'Leyendo ' + archivo.files[0].name + '…' : archivo.files[0].name; if (lee) { var orden = document.createElement('input'); orden.type = 'hidden'; orden.name = 'leer'; orden.value = '1'; carga.appendChild(orden); } if (directo || lee) carga.submit(); });
+      archivo.addEventListener('change', function () { if (!archivo.files.length) return; zona.querySelector('[data-nombre]').textContent = directo || lee ? 'Leyendo ' + (archivo.files.length > 1 ? archivo.files.length + ' archivos' : archivo.files[0].name) + '…' : archivo.files[0].name; if (lee) { var orden = document.createElement('input'); orden.type = 'hidden'; orden.name = 'leer'; orden.value = '1'; carga.appendChild(orden); } if (directo || lee) carga.submit(); });
       if (directo) carga.querySelector('[data-sin-js]').hidden = true;
       ['dragover', 'dragleave', 'drop'].forEach(function (t) { zona.addEventListener(t, function () { zona.classList.toggle('encima', t === 'dragover'); }); });
       if (si) {

@@ -1,7 +1,7 @@
 """«A clasificar»: decir una vez de qué es un movimiento que el banco no explica, y que quede recordado para todos los meses.
 
 Se recuerda por CUIT si el texto lo trae: la misma persona aparece escrita de varias formas. Si no, por el texto sin los números de operación.
-Un texto que no dice quién es («Transferencia de terceros», sin nombre) puede ser de cualquiera: ahí se recuerda solo ese movimiento.
+Un texto que no dice quién es («Transferencia de terceros», sin nombre) puede ser de cualquiera: ahí se recuerda solo ese movimiento. Lo mismo un pago a AFIP.
 """
 import re
 from collections import defaultdict
@@ -21,6 +21,9 @@ VACIAS = {'', 'OTROS', 'SIN CATEGORIA'}
 # Lo que escribe el banco antes del nombre. Si no hay nada más, no se sabe de quién es.
 SIN_NOMBRE = re.compile(r'(?:COMPRA|CREDITO|DEBITO|TRANSF\w*|TRF|INMED\w*|PROVEED\w*|COELSA|DE|A|POR|TERCEROS|SERVICIOS?|PAGOS?|RECIBIDA|ENVIADA|FONDOS|ENTRE|BANCOS|DEBIN|SPOT|DB|CR|CPRA|TARJETA|DEPOSITO|VARIOS|CUIT|CUIL|ECHEQ|CHEQUES?|[\W\d_]+)+')
 
+# El mismo texto paga el IVA, un anticipo o un despacho de importación: lo que se dice de uno no vale para el siguiente.
+DE_CUALQUIER_COSA = re.compile(r'\b(?:AFIP|ARCA|VEP)\b')
+
 
 def clave(detalle, dia, cuenta, importe, moneda='ARS'):
     texto = normalizar(detalle)
@@ -28,8 +31,10 @@ def clave(detalle, dia, cuenta, importe, moneda='ARS'):
     otra = f' {moneda}' * (moneda != 'ARS')  # Lo que se dice de los pesos no se aplica solo a los dólares.
     if cuit:
         return cuit + otra
-    texto = ' '.join(re.sub(r'\d[\d.,/-]{2,}', ' ', texto).split())
-    if SIN_NOMBRE.fullmatch(texto) or not texto:
+    con_numeros, texto = texto, ' '.join(re.sub(r'\d[\d.,/-]{2,}', ' ', texto).split())
+    if DE_CUALQUIER_COSA.search(texto):
+        texto = con_numeros  # Dos VEP iguales del mismo día se distinguen por el número.
+    if not texto or SIN_NOMBRE.fullmatch(texto) or DE_CUALQUIER_COSA.search(texto):
         return f'{texto[:120]}|{dia}|{normalizar(cuenta)[:40]}|{abs(Decimal(importe)):.2f}' + otra
     return texto[:190] + otra
 

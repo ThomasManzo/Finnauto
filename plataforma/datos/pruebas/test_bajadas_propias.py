@@ -17,7 +17,7 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, SimpleTestCase, TransactionTestCase
 from django.utils import timezone
 from openpyxl import Workbook, load_workbook
-from zipfile import BadZipFile
+from xlrd import XLRDError
 
 from datos import bajadas as b, models as m
 from datos.conectores.preparar import preparar, preparar_galicia, Fallo, cuenta as cuenta_normal
@@ -471,7 +471,7 @@ class ConectoresPrueba(SimpleTestCase):
         with TemporaryDirectory() as carpeta:
             trabajo, cfg = self.galicia(carpeta)
             Path(cfg['carpeta_drive_destino'], 'Ejemplo 2026-12-20.xlsx').write_bytes(b'roto')
-            with self.assertRaises(BadZipFile):
+            with self.assertRaises(XLRDError):  # El lector mira el contenido: si no es un Excel nuevo, prueba con el viejo.
                 preparar_galicia(trabajo, cfg, date(2026,12,20))
         with TemporaryDirectory() as carpeta:
             trabajo, cfg = self.galicia(carpeta)

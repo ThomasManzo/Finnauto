@@ -163,6 +163,16 @@ class Asientos(test_bancos.Base):
         self.assertNotEqual(*(clave('PROVEEDOR NORTE', None, '', 5, x) for x in ('ARS', 'USD')))
         self.assertNotEqual(*(clave('X 20111111112', None, '', 5, x) for x in ('ARS', 'USD')))
 
+    def test_un_pago_a_afip_se_recuerda_solo_ese(self):
+        de = lambda texto, dia=5, importe=-100: clave(texto, date(2026, 11, dia), 'Banco', importe)
+        for texto in ('Transf. Afip 123456 VEP 999', 'Pago De Servicios IMP.AFIP 123', 'Pago ARCA IVA'):
+            self.assertEqual(de(texto), de(texto))
+            self.assertNotEqual(de(texto), de(texto, 6))
+            self.assertNotEqual(de(texto), de(texto, 5, -200))
+        self.assertNotEqual(de('Pago ARCA VEP 1234'), de('Pago ARCA VEP 5678'))  # El mismo día y por lo mismo.
+        self.assertEqual(de('Pago Barcala SRL'), de('Pago Barcala SRL', 6))
+        self.assertEqual(de('ARCA SRL 20111111112'), de('ARCA SRL 20111111112', 6))  # Con CUIT se sabe quién es.
+
     def test_solo_gastos_cargados_y_ningun_banco(self):
         self.gasto('2026-11-05', 500)
         m.Carga.objects.all().delete()

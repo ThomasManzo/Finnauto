@@ -60,9 +60,11 @@ def opciones(dias, tipos):
     for d in dias:
         for e in d['eventos']:
             if e['tipo'] not in FIJOS and e['pesos']:
-                suma = sumas[e['importe'] > 0, e['tipo'], clave(e)]
-                suma[0] += abs(e['pesos'])
-                suma[1] = suma[1] or e['quien']
+                # Lo vencido viene junto: se ofrece junto y también de a uno, sumado a lo que ese tiene por vencer.
+                for quien, pesos in ((e['quien'], e['pesos']), *((q, sum(x)) for q, x in e.get('partes', {}).items())):
+                    suma = sumas[e['importe'] > 0, e['tipo'], clave(dict(e, quien=quien))]
+                    suma[0] += abs(pesos)
+                    suma[1] = suma[1] or quien
     lados = {True: defaultdict(list), False: defaultdict(list)}
     for (entra, tipo, codigo), (suma, quien) in sorted(sumas.items(), key=lambda x: -x[1][0]):
         lados[entra][tipos.get(tipo, tipo.capitalize())].append(dict(clave=codigo, quien=quien, suma=mostrar(suma, 'n', 'ARS')))

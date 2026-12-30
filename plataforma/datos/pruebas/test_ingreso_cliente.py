@@ -68,7 +68,7 @@ class IngresoClientePrueba(TestCase):
         vistas = self.recorrer()
         for parte in ('caja', 'mes', 'stock'):
             self.assertIn(f'/c/a/{parte}/', vistas)
-        todo = ''.join(vistas.values())
+        todo = re.sub(r' accept="[^"]*"', '', ''.join(vistas.values()))  # Qué archivos se pueden elegir no se ve.
         for ajeno in ('Comercio B', '777.777', 'Solo para vos', '/tablas/', '/historial/', '/buscar/', '.csv', 'rechazadas'):
             self.assertNotIn(ajeno, todo)
         for ruta in ('/c/b/', '/c/b/caja/', '/c/a/tablas/', '/c/a/tablas/ventas/excel/', '/c/a/historial/', '/c/a/buscar/?texto=proveedor'):

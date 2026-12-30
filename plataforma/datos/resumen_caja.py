@@ -25,6 +25,17 @@ def agregar_totales(agregar, prefijo, montos, criterio, **detalle):
         agregar(f"{prefijo}_{nombre}", importe, criterio, **detalle)
 
 
+def sin_reservas(liberaciones):
+    """Los importes de Mercado Pago, con lo que aparta y devuelve ya compensado: apartar plata para un retiro y soltarla no es que entró ni que salió. El neto es el mismo."""
+    importes, reservas = [], defaultdict(lambda: CERO)
+    for lib in liberaciones:
+        if lib.descripcion.startswith("reserve_"):
+            reservas[lib.cuenta_id, lib.descripcion] += lib.credito - lib.debito
+        else:
+            importes.append(lib.credito - lib.debito)
+    return importes + [r for r in reservas.values() if r]
+
+
 def pases_propios(galicia, mercado_pago):
     creditos = defaultdict(list)
     for mov in galicia:
@@ -128,7 +139,7 @@ def resumen_caja(agregar, cliente, inicio, fin):
                     moneda=credito.moneda, cuenta_mp=lib.cuenta.identificador,
                     cuenta_galicia=credito.cuenta.identificador,
                     fecha_mp=lib.fecha, fecha_galicia=credito.fecha)
-    por_cuenta_galicia, por_cuenta_mp = defaultdict(list), defaultdict(list)
+    por_cuenta_galicia, por_cuenta_mp, sin_pases = defaultdict(list), defaultdict(list), defaultdict(list)
     for mov in galicia:
         if inicio <= mov.fecha < fin:
             por_cuenta_galicia[mov.cuenta_id].append(mov)
@@ -138,7 +149,9 @@ def resumen_caja(agregar, cliente, inicio, fin):
         if inicio <= lib.fecha < fin:
             por_cuenta_mp[lib.cuenta_id].append(lib)
             if lib not in pares:
-                consolidada[lib.moneda].append(lib.credito - lib.debito)
+                sin_pases[lib.moneda].append(lib)
+    for moneda, liberaciones in sin_pases.items():
+        consolidada[moneda] += sin_reservas(liberaciones)
 
     for cuenta in Cuenta.objects.filter(cliente=cliente, entidad__in=("Galicia", "Mercado Pago")).order_by(
         "entidad", "identificador",
@@ -152,8 +165,8 @@ def resumen_caja(agregar, cliente, inicio, fin):
             saldos_galicia(agregar, cuenta, movimientos, inicio, fin, detalle)
         else:
             movimientos = por_cuenta_mp[cuenta.pk]
-            agregar_totales(agregar, "mp", (lib.credito - lib.debito for lib in movimientos),
-                            "Crédito menos débito por fecha de liberación en Buenos Aires, incluidos retiros.", **detalle)
+            agregar_totales(agregar, "mp", sin_reservas(movimientos),
+                            "Crédito menos débito por fecha de liberación en Buenos Aires, incluidos retiros. Lo que aparta y devuelve va compensado.", **detalle)
             saldos_mp(agregar, cuenta, movimientos, inicio, fin, detalle)
     for moneda, montos in sorted(consolidada.items()):
         agregar_totales(agregar, "caja_consolidada", montos,
