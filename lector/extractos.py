@@ -142,12 +142,16 @@ def _mov(fecha, concepto, importe, saldo, cuenta, fuente, ref=None):
 
 def _filas_planilla(ruta):
     """Abre los dos tipos de Excel y cierra el archivo antes de seguir."""
-    if str(ruta).lower().endswith(".xlsx"):
-        wb = openpyxl.load_workbook(ruta, data_only=True)
-        try:
-            return list(wb.active.values)
-        finally:
-            wb.close()
+    # El tipo se mira en el contenido, no en el nombre: el banco a veces entrega un Excel nuevo
+    # con nombre ".xls". Los Excel nuevos son un zip y arrancan siempre con "PK".
+    with open(ruta, "rb") as f:
+        if f.read(2) == b"PK":
+            f.seek(0)
+            wb = openpyxl.load_workbook(f, data_only=True)
+            try:
+                return list(wb.active.values)
+            finally:
+                wb.close()
     import xlrd
     wb = xlrd.open_workbook(ruta)
     try:
