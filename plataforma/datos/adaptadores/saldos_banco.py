@@ -17,15 +17,21 @@ LECTURAS, FIRME, VIEJO = 3, timedelta(days=5), timedelta(days=10)
 
 
 def leer_archivo(ruta):
-    """[(cuenta, día, lo que da)] de un archivo. Uno roto o sin alguno de los dos saldos no dice nada."""
+    """[(cuenta, día, lo que da)] de un archivo. Uno roto, o una cuenta sin alguno de los dos saldos, no dice nada."""
     try:
         datos = json.loads(ruta.read_text(encoding='utf-8'))
-        dia = date.fromisoformat(datos['fecha'])
-        hay = [(clave_cuenta(f"{datos['banco']} {e['cuenta']}"), dia, Decimal(str(e['saldo_disponible'])) - Decimal(str(e['saldo_actual'])))
-               for e in datos['empresas'] if e.get('cuenta') and None not in (e.get('saldo_disponible'), e.get('saldo_actual'))]
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, ArithmeticError):
+        dia, banco, filas = date.fromisoformat(datos['fecha']), datos['banco'], list(datos['empresas'])
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
         return []
-    return [x for x in hay if x[0][1] and x[2].is_finite()]
+    hay = []
+    for e in filas:
+        try:
+            cuenta, da = clave_cuenta(f"{banco} {e['cuenta']}"), Decimal(str(e['saldo_disponible'])) - Decimal(str(e['saldo_actual']))
+        except (KeyError, TypeError, ArithmeticError):
+            continue
+        if all(cuenta) and da.is_finite():
+            hay.append((cuenta, dia, da))
+    return hay
 
 
 def recordar(cliente, carpeta):
@@ -47,19 +53,23 @@ def recordar(cliente, carpeta):
     return sum(map(len, cuentas.values()))
 
 
-def lo_que_da(cliente, hoy):
+def leer_lecturas(cliente):
+    """{(banco, número): {día: lo que da}} de todas las cuentas que vio el bot."""
+    return {tuple(c.split(' ')): dias for c, dias in memoria.leer_propio(cliente, FUENTE, ARCHIVO).get('cuentas', {}).items()}
+
+
+def lo_que_da(cuentas, hoy):
     """{cuenta: dict(da, desde)} de los bancos donde el dato es firme: el mismo importe varios días seguidos y hasta hace poco.
     Un cheque retenido también achica lo disponible, pero por un par de días. `desde` va vacío si nunca se vio otro importe.
     Si nunca dio nada tampoco se dice: hay bancos que no suman el descubierto a lo disponible."""
     firmes = {}
-    for cuenta, dias in memoria.leer_propio(cliente, FUENTE, ARCHIVO).get('cuentas', {}).items():
+    for cuenta, dias in cuentas.items():
         lecturas = sorted((date.fromisoformat(d), Decimal(v)) for d, v in dias.items() if date.fromisoformat(d) <= hoy)
         if not lecturas:
             continue
         ultimo, da = lecturas[-1]
         antes = [d for d, v in lecturas if abs(v - da) > 1]
         racha = [d for d, _ in lecturas if not antes or d > antes[-1]]
-        if len(racha) >= LECTURAS and ultimo - racha[0] >= FIRME and hoy - ultimo <= VIEJO and (antes or da > 1):
-            letras, numero = cuenta.split(' ')
-            firmes[letras, numero] = dict(da=max(da, Decimal(0)), desde=racha[0] if antes else None)
+        if len(racha) >= LECTURAS and ultimo - racha[0] >= FIRME and hoy - ultimo <= VIEJO and any(v > 1 for _, v in lecturas):
+            firmes[cuenta] = dict(da=max(da, Decimal(0)), desde=racha[0] if antes else None)
     return firmes

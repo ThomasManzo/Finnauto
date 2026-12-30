@@ -156,14 +156,16 @@ def acuerdos(cliente):
 
 def segun_banco(cliente, hoy):
     """{renglón: lo que da el banco} donde no coincide con lo anotado. Si la cuenta tiene varios acuerdos, se compara la suma."""
-    from .adaptadores.saldos_banco import lo_que_da  # Usa funciones de los extractos, que usan las de acá.
-    from .extractos import clave_cuenta
-    firmes, por_cuenta = lo_que_da(cliente, hoy), defaultdict(list)
+    from .adaptadores.saldos_banco import leer_lecturas, lo_que_da  # Usa funciones de los extractos, que usan las de acá.
+    from .extractos import cuenta_del_acuerdo
+    lecturas, por_cuenta = leer_lecturas(cliente), defaultdict(list)
+    firmes = lo_que_da(lecturas, hoy)
+    if not firmes:
+        return {}
     for a in acuerdos(cliente):
-        letras, numero = clave_cuenta(a['clave'][0])
-        suyas = [c for c in firmes if c[0] == letras and numero in ('', c[1])]
-        if len(suyas) == 1:  # Con dos cuentas en el banco no se sabe de cuál es lo anotado.
-            por_cuenta[suyas[0]].append(a)
+        cuenta = cuenta_del_acuerdo(cliente, a, lecturas)
+        if cuenta in firmes:
+            por_cuenta[cuenta].append(a)
     distintos = {}
     for cuenta, suyos in por_cuenta.items():
         anotado = sum(a['importe'] for a in suyos)

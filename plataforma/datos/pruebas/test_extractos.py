@@ -284,6 +284,22 @@ class ExtractosPrueba(TestCase):
                 self.carga('Descubiertos', cuenta='GALICIA', linea='Descubierto', importe='1000')
                 self.assertEqual(self.con(importe, dias), [queda])
 
+    def test_si_los_movimientos_ya_estaban_se_guarda_solo_el_vencimiento(self):
+        self.carga('Descubiertos', cuenta='GALICIA', linea='Descubierto', importe='1000')
+        self.con('900.00', 20)
+        self.client.post(URL, dict(archivo=SimpleUploadedFile('g.xlsx', galicia(MOVS[:3]))))
+        x = m.Extracto.objects.latest('pk')
+        m.Extracto.objects.filter(pk=x.pk).update(acuerdo=dict(importe='1000.00', vence=str(HOY + timedelta(days=20))), cuenta=GALICIA, con_numero=True)
+        self.assertContains(self.client.get(f'{URL}{x.pk}/'), 'Guardar vencimiento')
+        self.assertRedirects(self.client.post(f'{URL}{x.pk}/', dict(accion='vencimiento')), '/c/a/descubiertos/')
+        self.assertEqual([a['vence'] for a in acuerdos(self.a)], [HOY + timedelta(days=20)])
+        self.assertNotContains(self.client.get(f'{URL}{x.pk}/'), 'Guardar vencimiento')
+
+    def test_con_dos_cuentas_en_el_banco_no_se_adivina_de_cual_es_el_acuerdo(self):
+        self.carga('Descubiertos', cuenta='GALICIA', linea='Descubierto', importe='1000')
+        self.carga('Banco_saldos', fecha=str(HOY), banco='GALICIA', cuenta='0009999-9 070-9', saldo='1')
+        self.assertEqual(self.con('1000.00', 20), [None])
+
 
 class LectorPrueba(SimpleTestCase):
     """Los PDF, con textos inventados que tienen la forma de los de verdad."""
