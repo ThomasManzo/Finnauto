@@ -6,6 +6,7 @@ from datos.seguridad import ElegirClave
 from datos.vistas_conexiones import computadoras, conexion, conexiones
 from datos.vistas_compras import cargar_compra, compra, compras
 from datos.vistas_descubiertos import descubiertos
+from datos.vistas_gastos import gastos
 from datos.vistas_extractos import archivo, extracto, extractos
 from datos.vistas_pagos import adjunto, cargar, cargar_cobro, cobros, pago, pagos
 from datos.vistas import estado, portada, inicio, caja, probar_caja, cuentas, cruce, stock, ventas, mes, buscador, nueva_busqueda, tablas, tabla, historial
@@ -24,6 +25,7 @@ urlpatterns = [
     path("c/<slug:codigo>/cobros/", cobros, name="cobros"),
     path("c/<slug:codigo>/cobros/cargar/", cargar_cobro, name="cargar_cobro"),
     path("c/<slug:codigo>/cobros/corregir/<slug:clave>/", cargar_cobro, name="corregir_cobro"),
+    path("c/<slug:codigo>/gastos/", gastos, name="gastos"),
     path("c/<slug:codigo>/extractos/", extractos, name="extractos"),
     path("c/<slug:codigo>/extractos/<int:pk>/", extracto, name="extracto"),
     path("c/<slug:codigo>/extractos/<int:pk>/archivo/", archivo, name="extracto_archivo"),

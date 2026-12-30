@@ -602,6 +602,30 @@ class Vencimiento(HechoAca):
         indexes = [models.Index(fields=('cliente', 'cuenta', 'linea'), name='vencimiento_acuerdo')]
 
 
+class Gasto(HechoAca):
+    """Un gasto, un ingreso o un pase entre cuentas propias cargado a mano, y cada vez que se cuenta la caja en efectivo. No se borra de la base."""
+    class Tipo(models.TextChoices):
+        GASTO = "gasto", "Gasto"
+        INGRESO = "ingreso", "Ingreso"
+        PASE = "pase", "Pase entre cuentas"
+        CONTEO = "conteo", "Conteo de caja"
+
+    tipo = models.CharField(max_length=7, choices=Tipo.choices)
+    concepto = models.CharField(max_length=200)
+    categoria = models.CharField(max_length=40, blank=True)
+    importe = dinero()  # Siempre positivo: el tipo dice de qué lado va.
+    moneda = models.CharField(max_length=3, choices=Moneda.choices)
+    dia = models.DateField()
+    cuenta = models.CharField(max_length=160)  # La misma clave que usa `Marca`.
+    hacia = models.CharField(max_length=160, blank=True)  # Solo en un pase: a dónde fue.
+    borrado_en = models.DateTimeField(null=True)
+    envio = models.UUIDField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('cliente', 'envio'), name='gasto_envio')]
+        indexes = [models.Index(fields=('cliente', 'dia'), name='gasto_dia')]
+
+
 class SobrePago(HechoAca):
     """Dice de qué pago pendiente se trata: de dónde viene y su clave, que es la misma de una bajada a otra."""
     origen = models.CharField(max_length=100, blank=True)

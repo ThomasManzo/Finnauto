@@ -315,3 +315,11 @@ dialog::backdrop { background: rgba(27, 26, 23, .35); } dialog .ficha { padding:
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 .datos fieldset { border: 0; padding: 0; margin: 0; } .datos legend { padding: 0 0 6px; color: var(--suave); font-size: 14px; }
+
+/* Gastos: un renglón grande para escribir, la caja y en qué se fue */
+.renglon { display: flex; gap: 10px; max-width: 760px; } .renglon .campo { flex: 1; height: 52px; font-size: 19px; padding: 0 18px; } .renglon .bt { min-height: 52px; padding: 0 26px; font-size: 15px; }
+.gasto { max-width: 620px; margin-top: 26px; padding-left: 22px; border-left: 3px solid var(--bordo); } .gasto input[type="file"] { display: block; margin-top: 7px; color: var(--tinta); max-width: 100%; }
+.gasto:has(option[value="pase"]:checked) [data-gasto="gasto"], .gasto:has(option[value="ingreso"]:checked) [data-gasto="gasto"], .gasto:not(:has(option[value="pase"]:checked)) [data-gasto="pase"] { display: none; }
+.efectivo { max-width: 560px; } .efectivo .gr { margin: 0 0 6px; } .efectivo .paso .datos { align-items: end; }
+.angosta.vendido .cubre { width: 100%; } .angosta.vendido { width: 100%; } .en-que { max-width: 760px; } .gasto .lk { margin-left: 12px; }
+@media (max-width: 700px) { .renglon .campo { height: 50px; font-size: 17px; padding: 0 14px; } .gasto { padding-left: 16px; } }

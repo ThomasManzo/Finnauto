@@ -16,6 +16,7 @@ from . import models as m
 from .cargas import normalizar
 from .compromisos import DIA_GASTOS, buscar_repetida, nombre_simple, para_la_caja, vigente
 from .cuentas import COBRAR, DIAS_FOTO, NOMBRES, PAGAR, PROPIOS, TERCEROS, es_posterior, fotos, pendientes, tiene_tango
+from .gastos import GASTO, vigentes
 from .gestion import COMPROBANTE, a_mano, cheques_usados, deudas_cargadas, falta_en_el_saldo
 from .inicio import cajas, dia_corto, dia_y_mes, dolares, pagos, plata
 from .tablas import importe, mostrar
@@ -73,6 +74,19 @@ def gastos_fijos(cliente, hoy, hasta):
         # Con proveedor cargado, un concepto igual («Alquiler») de otra empresa es otra deuda.
         return any(cual == mes and (acreedor == quien if quien else que in (acreedor, concepto)) for cual, acreedor, concepto in deudas)
 
+    # Lo que se cargó en «Gastos» con el mismo nombre ya se pagó: se descuenta del gasto fijo que vence ese mes, y si fue una parte, queda el resto.
+    pagado = defaultdict(Decimal)
+    for g in vigentes(cliente).filter(tipo=GASTO, dia__gte=hoy.replace(day=1)):
+        pagado[f'{g.dia:%Y-%m}', nombre_simple(g.concepto), g.moneda] += g.importe
+
+    def falta(d, mes):
+        queda = Decimal(d['importe_mensual'])
+        for nombre in dict.fromkeys(nombre_simple(x) for x in (d['concepto'], d.get('proveedor')) if x):
+            parte = min(pagado[mes, nombre, d['moneda']], queda)
+            pagado[mes, nombre, d['moneda']] -= parte
+            queda -= parte
+        return queda
+
     filas = [f.datos for f in m.Carga.objects.filter(cliente=cliente, solapa='Gastos_fijos').order_by('pk')]
     eventos, primero = [], (hoy.replace(day=1) - timedelta(days=1)).replace(day=1)
     while True:
@@ -81,8 +95,8 @@ def gastos_fijos(cliente, hoy, hasta):
         if fecha > hasta:
             return eventos
         for d in filas:
-            if vigente(d, primero) and not cargado(d, f'{primero:%Y-%m}'):
-                eventos.append(dict(fecha=fecha, tipo='gastos', quien=d['concepto'], concepto='gasto fijo', importe=-Decimal(d['importe_mensual']),
+            if vigente(d, primero) and not cargado(d, f'{primero:%Y-%m}') and (queda := falta(d, f'{fecha:%Y-%m}')):
+                eventos.append(dict(fecha=fecha, tipo='gastos', quien=d['concepto'], concepto='gasto fijo', importe=-queda,
                                     moneda=d['moneda'], sin_confirmar=fecha < hoy))
         primero = siguiente
 

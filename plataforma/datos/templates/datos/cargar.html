@@ -20,7 +20,7 @@
       <label data-si-moneda="USD">{{ t.pesos }}<input name="pesos" class="campo dato" inputmode="decimal" autocomplete="off" value="{{ puesto.pesos }}"></label></div>{% endif %}
     {% if iguales or repetido %}<div class="ancho aviso" role="alert"><h2>{% if iguales %}Parece que ya está en la lista{% else %}Este comprobante ya está cargado{% endif %}</h2>
       {% for f in iguales %}<p>{{ f.quien }}, <span class="plata">{{ f.texto }}</span><small>{{ f.concepto|capfirst }}{% if f.cuando %} · vence el {{ f.cuando|date:'d/m/Y' }}{% endif %}</small>{% for t, color in f.chips %}<span class="chip {{ color|default:'gris' }}">{{ t }}</span> {% endfor %}<button class="bt c" name="es" value="{{ f.origen }}/{{ f.clave }}" formnovalidate>{% if borrador %}Es este, adjuntar el archivo{% else %}Es este{% endif %}</button></p>{% endfor %}
-      {% if repetido and not iguales %}<p><a class="lk" href="{% url 'pago' cliente.codigo repetido.0 repetido.1 %}">Ver dónde está</a></p>{% endif %}
+      {% if repetido and not iguales %}<p><a class="lk" href="{% if repetido.0 == 'Gasto' %}{% url 'gastos' cliente.codigo %}{% else %}{% url 'pago' cliente.codigo repetido.0 repetido.1 %}{% endif %}">Ver dónde está</a></p>{% endif %}
       <button class="bt p" name="igual" value="si">Es otro, {% if corrige %}guardar{% else %}cargar{% endif %} igual</button></div>
     {% else %}<div class="ancho"><button class="bt p">{% if corrige %}Guardar cambios{% else %}Cargar{% endif %}</button></div>{% endif %}
   </div></form>
