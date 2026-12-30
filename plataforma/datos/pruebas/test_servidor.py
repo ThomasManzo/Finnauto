@@ -306,6 +306,29 @@ class ArranquePrueba(TransactionTestCase):
             self.assertIn('FINAUTO_DB_URL', resultado.stderr)
             self.assertEqual(os.listdir(casa), [])
 
+    def test_direccion_que_pone_render(self):
+        ver = 'from django.conf import settings as s; print(s.ALLOWED_HOSTS, s.CSRF_TRUSTED_ORIGINS)'
+        salida = self.manage('shell', '-v0', '-c', ver, RENDER_EXTERNAL_HOSTNAME='ejemplo.onrender.com').stdout
+        self.assertIn("['plataforma.example.test', 'ejemplo.onrender.com'] ['https://plataforma.example.test', 'https://ejemplo.onrender.com']", salida)
+        # En la Mac no se suma nada, aunque la variable exista.
+        self.assertNotIn('onrender', self.manage('shell', '-v0', '-c', ver, FINAUTO_DEBUG='1', RENDER_EXTERNAL_HOSTNAME='ejemplo.onrender.com').stdout)
+
+    def test_la_receta_del_servidor_no_trae_claves(self):
+        """render.yaml es público: lo secreto va marcado para cargarse aparte, la base queda cerrada y nada se publica solo."""
+        receta = (RAIZ / 'render.yaml').read_text()
+        # {servicio: {variable: de dónde sale}}
+        partes = re.split(r'^  - (?:type: \w+\n    )?name: ([\w-]+).*$', receta, flags=re.M)
+        tiene = {n: dict(re.findall(r'- key: (?:FINAUTO_)?(\w+)[^\n]*\n\s+([^\n#]+?)\s*(?:#.*)?$', t, re.M)) for n, t in zip(partes[1::2], partes[2::2])}
+        cargar, web = 'sync: false', {'DB_URL', 'SECRET_KEY', 'CLAVES_CIFRADO'}
+        self.assertEqual(tiene['finauto-plataforma'], dict.fromkeys(web, cargar))  # Ni respaldos ni mail.
+        self.assertEqual(tiene['finauto-tanda'], dict.fromkeys(web | {'RESPALDO_URL', 'RESPALDO_USUARIO', 'RESPALDO_SECRETO', 'CLAVE_RESPALDO', 'MAIL_SERVIDOR',
+                                                                      'MAIL_PUERTO', 'MAIL_USUARIO', 'MAIL_CLAVE', 'MAIL_DE', 'AVISOS_PARA', 'URL_LATIDO'}, cargar))
+        self.assertEqual(tiene['finauto-instalar'], {'SECRET_KEY': 'generateValue: true', 'DB_URL': 'fromDatabase:', 'DB_CLAVE_APP': cargar})
+        self.assertEqual(set(tiene['finauto-comun']), {'PYTHON_VERSION', 'ALLOWED_HOSTS', 'CSRF_TRUSTED_ORIGINS', 'DETRAS_DE_PROXY', 'PROXIES_CONFIABLES', 'NOTICIAS'})
+        self.assertIn('ipAllowList: []', receta)
+        self.assertEqual(receta.count("autoDeployTrigger: 'off'"), receta.count('  - type: '))
+        self.assertEqual(receta.count('connectionString'), 1)  # El usuario dueño lo conoce uno solo.
+
     def test_claves_repetidas_no_arrancan(self):
         for repetida in (dict(FINAUTO_CLAVE_RESPALDO=CLAVE, FINAUTO_CLAVES_CIFRADO=Fernet.generate_key().decode() + ',' + CLAVE),
                          dict(FINAUTO_SECRET_KEY=CLAVE, FINAUTO_CLAVE_RESPALDO=CLAVE)):

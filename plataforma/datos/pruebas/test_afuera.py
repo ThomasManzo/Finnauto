@@ -1,8 +1,10 @@
 """El respaldo diario contra un almacenamiento de mentira en esta misma máquina, y el usuario limitado de la base."""
 import base64
 import hashlib
+import hmac
 import io
 import os
+import re
 import threading
 import urllib.parse
 from datetime import datetime, timedelta, timezone as zona
@@ -339,6 +341,35 @@ class UsuarioBase(TransactionTestCase):
         with TemporaryDirectory() as carpeta, patch.dict(os.environ, FINAUTO_CLAVE_RESPALDO=Fernet.generate_key().decode()):
             ruta, _ = respaldo.crear(parametros, carpeta)
             self.assertEqual(respaldo.probar(ruta)[1], [])
+
+    def test_instalar(self):
+        """Lo que corre el servidor antes de cada versión: base al día y usuario limitado, sin preguntar nada."""
+        salida = io.StringIO()
+        with patch.dict(os.environ, FINAUTO_DB_CLAVE_APP=self.CLAVE), patch('sys.stdin', io.StringIO('')):
+            for _ in range(2):  # Repetirlo no cambia nada.
+                call_command('instalar', nombre=self.NOMBRE, stdout=salida)
+        self.assertNotIn(self.CLAVE, salida.getvalue())
+        self.assertTrue(self.es_la_clave(self.CLAVE))
+        self.assertFalse(self.es_la_clave(self.CLAVE + 'x'))
+        with connection.cursor() as c:
+            c.execute(f'SET ROLE {self.NOMBRE}')
+            call_command('migrate', check_unapplied=True, stdout=io.StringIO())  # El control previo de la web, con el usuario limitado.
+        for corta in ('', 'corta'):
+            with patch.dict(os.environ, FINAUTO_DB_CLAVE_APP=corta), self.assertRaisesMessage(CommandError, 'No se cambió nada'):
+                call_command('instalar', nombre=self.NOMBRE, stdout=salida)
+        self.ejecutar('RESET ROLE')
+        self.assertTrue(self.es_la_clave(self.CLAVE))
+        self.ejecutar(f'ALTER ROLE {self.NOMBRE} CREATEDB')
+        with patch.dict(os.environ, FINAUTO_DB_CLAVE_APP=self.CLAVE), self.assertRaisesMessage(CommandError, 'La base quedó al día, pero el usuario limitado no'):
+            call_command('instalar', nombre=self.NOMBRE, stdout=salida)
+
+    def es_la_clave(self, clave):
+        """La base de prueba deja entrar sin contraseña: se hace la misma cuenta que hace Postgres para aceptarla."""
+        with connection.cursor() as c:
+            c.execute('SELECT rolpassword FROM pg_authid WHERE rolname = %s', [self.NOMBRE])
+            vueltas, sal, _, servidor = re.fullmatch(r'SCRAM-SHA-256\$(\d+):([^$]+)\$([^:]+):(.+)', c.fetchone()[0]).groups()
+        salada = hashlib.pbkdf2_hmac('sha256', clave.encode(), base64.b64decode(sal), int(vueltas))
+        return hmac.digest(salada, b'Server Key', 'sha256') == base64.b64decode(servidor)
 
     def test_rechazos(self):
         with self.assertRaisesMessage(CommandError, '20 caracteres'):
