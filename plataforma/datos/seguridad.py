@@ -48,12 +48,16 @@ def ip_del_pedido(request):
     if proxy_confiable(request):
         # De derecha a izquierda: lo último lo agregaron nuestros proxies; la primera dirección ajena es la persona.
         # Lo que está más a la izquierda lo puede haber inventado cualquiera.
-        for valor in reversed([v.strip() for v in request.META.get('HTTP_X_FORWARDED_FOR', valor).split(',')]):
-            try:
+        cadena = iter(reversed([v.strip() for v in request.META.get('HTTP_X_FORWARDED_FOR', valor).split(',')]))
+        try:
+            for valor in cadena:
                 if not any(ip_address(valor) in ip_network(red) for red in settings.FINAUTO_PROXIES_CONFIABLES):
                     break
-            except ValueError:
-                return None
+            # El de borde se saltea una sola vez: anotó quién le habló. Lo anterior a eso lo puede inventar quien entra usando el mismo proveedor.
+            if any(ip_address(valor) in ip_network(red) for red in settings.FINAUTO_PROXIES_BORDE):
+                valor = next(cadena, valor)
+        except ValueError:
+            return None
     try:
         return str(ip_address(valor))
     except ValueError:
