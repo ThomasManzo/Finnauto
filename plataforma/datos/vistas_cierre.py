@@ -58,7 +58,7 @@ def presupuesto(request, cliente, acceso):
     anotar(acceso, cliente, m.Presupuesto, len(filas))
     return render(request, 'datos/presupuesto.html', dict(base(request, cliente, 'presupuesto', error=error, puede=puede, numeros=numeros, va=round(va * 100) if va < 1 else None,
         filas=[dict(f, texto_real=pesos(f['real']), texto_promedio=pesos(f['promedio']), sugerido=para_escribir(f['promedio'].quantize(Decimal(1))), escrito=puestos.get(f['clave'], para_escribir(f['puesto']) if f['puesto'] is not None else ''),
-                    por_ciento=round(f['usado'] * 100) if f['usado'] is not None else None, barra=min(round(f['usado'] * 100), 100) if f['usado'] is not None else 0) for f in filas]), **pasar(meses, elegido, hoy)), status=400 if error else 200)
+                    por_ciento=round(f['usado'] * 100) if f['usado'] is not None else None, barra=min(round(f['usado'] * 100), 100) if f['usado'] is not None else 0) for f in filas]), **pasar(meses, elegido, hoy)), status=400 if error and request.method == 'POST' else 200)
 
 
 @pantalla_que_guarda('mes')
@@ -114,4 +114,4 @@ def cierre(request, cliente, acceso):
         p['ir'] = p['enlace'] and reverse(p['enlace'], args=[cliente.codigo]) + (f'?mes={elegido}' if p['con_mes'] else '')
     listos = sum(p['listo'] for p in lista)
     anotar(acceso, cliente, m.Revisado, len(lista))
-    return render(request, 'datos/cierre.html', dict(base(request, cliente, 'cierre', error=error, puede=puede, pasos=lista, listos=listos, faltan=len(lista) - listos, cerrado=cerrado, aca=aca), **pasar(meses, elegido, hoy)), status=400 if error else 200)
+    return render(request, 'datos/cierre.html', dict(base(request, cliente, 'cierre', error=error, puede=puede, pasos=lista, listos=listos, faltan=len(lista) - listos, cerrado=cerrado, aca=aca), **pasar(meses, elegido, hoy)), status=400 if error and request.method == 'POST' else 200)

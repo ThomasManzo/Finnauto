@@ -1,0 +1,1 @@
+{% if con_liquidaciones %}<nav class="elegir" aria-label="Qué ver"><a href="{% url 'ventas' cliente.codigo %}"{% if not solapa %} aria-current="true"{% endif %}>Ventas</a><a href="{% url 'liquidaciones' cliente.codigo %}"{% if solapa == 'liquidaciones' %} aria-current="true"{% endif %}>Mercado Libre</a></nav>{% endif %}

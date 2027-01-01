@@ -16,7 +16,9 @@ from datos.vistas_fechas import fechas_impuestos
 from datos.vistas_impuestos import impuestos, ingresos_brutos
 from datos.vistas_iva import archivo as archivo_arca
 from datos.vistas_iva import iva
+from datos.vistas_liquidaciones import liquidaciones
 from datos.vistas_extractos import archivo, extracto, extractos
+from datos.vistas_saldo import movimientos
 from datos.vistas_pagos import adjunto, cargar, cargar_cobro, cobros, pago, pagos
 from datos.vistas_propuestas import aprobar
 from datos.vistas import estado, portada, inicio, caja, probar_caja, cuentas, cruce, stock, margenes, ventas, mes, buscador, nueva_busqueda, tablas, tabla, historial
@@ -71,7 +73,9 @@ urlpatterns = [
     path("c/<slug:codigo>/compras/", compras, name="compras"),
     path("c/<slug:codigo>/compras/cargar/", cargar_compra, name="cargar_compra"),
     path("c/<slug:codigo>/compras/<int:pk>/", compra, name="compra"),
+    path("c/<slug:codigo>/cuenta/<str:moneda>/<slug:clave>/", movimientos, name="movimientos"),
     path("c/<slug:codigo>/ventas/", ventas, name="ventas"),
+    path("c/<slug:codigo>/ventas/mercado-libre/", liquidaciones, name="liquidaciones"),
     path("c/<slug:codigo>/mes/", mes, name="mes"),
     path("c/<slug:codigo>/buscar/", buscador, name="buscar"),
     path("c/<slug:codigo>/busqueda/", nueva_busqueda, name="nueva_busqueda"),

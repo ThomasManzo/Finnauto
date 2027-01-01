@@ -132,11 +132,11 @@ def carpeta(cliente, mes):
         if facturas:
             texto = StringIO()
             escribir = csv.writer(texto, delimiter=';')
-            escribir.writerow(('Fecha', 'Tipo', 'Punto de venta', 'Número', 'Cliente', 'Documento', 'Neto', 'Exento', 'IVA', 'Total', 'CAE'))
+            escribir.writerow(('Fecha', 'Tipo', 'Punto de venta', 'Número', 'Cliente', 'Documento', 'Neto', 'Exento', 'IVA', 'Total', 'CAE', 'Moneda', 'Tipo de cambio'))
             # Un nombre que empiece con «=» se abriría como una fórmula.
             seguro = lambda t: "'" + t if t[:1] in '=+-@\t' else t
             for f in facturas:
-                escribir.writerow((f'{f.fecha:%d/%m/%Y}', f.tipo, f.punto, f.numero, seguro(f.receptor), f.documento, *(str(x).replace('.', ',') for x in (f.neto, f.exento, f.iva, f.total)), f.cae))
+                escribir.writerow((f'{f.fecha:%d/%m/%Y}', f.tipo, f.punto, f.numero, seguro(f.receptor), f.documento, *(str(x).replace('.', ',') for x in (f.neto, f.exento, f.iva, f.total)), f.cae, f.moneda, str(f.cambio or '').replace('.', ',')))
             sumar('', f'Facturas hechas {mes:%Y-%m}.csv', texto.getvalue().encode('utf-8-sig'))
         lleva += [f'{n} {uno if n == 1 else varios}' for n, uno, varios in ((cuantos, 'comprobante', 'comprobantes'), (len(extractos), 'extracto', 'extractos'),
                   (len(libros), 'archivo de ARCA', 'archivos de ARCA'), (len(facturas), 'factura hecha', 'facturas hechas')) if n]

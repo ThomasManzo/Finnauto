@@ -4,7 +4,7 @@ import logging
 from django.db import close_old_connections
 from django.utils import timezone
 
-from . import afuera, models as m, noticias
+from . import afuera, models as m, noticias, resumen_mail
 from .avisos import avisar, avisar_equipos_nuevos, dar_senal, problemas_de_bajadas, problemas_de_envios
 from .bajadas import candado_de, correr
 from .conectores import ARCHIVOS
@@ -69,6 +69,14 @@ def correr_tanda(escribir):
             if mensaje:
                 escribir(mensaje)
             bien = bien and avisado
+            try:
+                mensaje, salio = resumen_mail.mandar(timezone.now())
+                if mensaje:
+                    escribir(mensaje)
+                bien = bien and salio
+            except Exception as error:  # Es una comodidad: no puede tirar abajo la tanda.
+                registro.error('La tanda no pudo armar el resumen del día (%s).', type(error).__name__)
+                close_old_connections()
         except Exception as error:
             registro.error('La tanda se cortó (%s).', type(error).__name__)
             escribir('La tanda se cortó antes de terminar.')

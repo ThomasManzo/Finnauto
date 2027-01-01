@@ -1,6 +1,6 @@
 {% extends 'datos/base.html' %}
 {% block titulo %}Ventas{% endblock %}
-{% block cabecera %}<h1>Ventas</h1>{% if not error %}<span class="al">{{ periodo }}{% if en_curso %} · {% if hasta_empresa %}{% for e, dia in hasta_empresa %}{{ e }} al {{ dia|date:'j M'|lower }}{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}hasta el {{ en_curso|date:'j M'|lower }}{% endif %}{% endif %}</span>{% if en_curso %}<span class="chip">Mes en curso</span>{% endif %}{% endif %}{% endblock %}
+{% block cabecera %}<h1>Ventas</h1>{% include 'datos/ventas_solapas.html' %}{% if not error %}<span class="al">{{ periodo }}{% if en_curso %} · {% if hasta_empresa %}{% for e, dia in hasta_empresa %}{{ e }} al {{ dia|date:'j M'|lower }}{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}hasta el {{ en_curso|date:'j M'|lower }}{% endif %}{% endif %}</span>{% if en_curso %}<span class="chip">Mes en curso</span>{% endif %}{% endif %}{% endblock %}
 {% block contenido %}
 {% if error %}<p role="alert">{{ error }}</p>{% else %}
 {% if origenes %}<nav class="elegir" aria-label="De dónde">{% for t, e, si in origenes %}<a href="{{ e }}"{% if si %} aria-current="true"{% endif %}>{{ t }}</a>{% endfor %}</nav>{% endif %}

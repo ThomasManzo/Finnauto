@@ -34,7 +34,7 @@ DIFERENCIA = 'Diferencias de caja'
 MESES_A_LA_VISTA = 12
 # Lo que el banco escribe siempre igual. Por palabra entera: un apellido puede tener adentro «iva» o «imp».
 DEL_BANCO = [(re.compile(patron), nombre) for patron, nombre in (
-    (r'\bIMP\w*\.?\s+(DEB|CRE)\w*\.?\s+LEY\b|\bLEY 25\.?413\b', 'Impuesto al cheque'),
+    (r'\bIMP\w*\.?\s+(DEB|CRE)\w*\.?\s+LEY\b|\bIMP\w*\.?\s+(A|SOBRE) LOS (DEB|CRED)\w*|\bLEY 25\.?413\b', 'Impuesto al cheque'),
     (r'\bING\w*\.?\s+BRUTOS\b|\bSIRCREB\b|\bIIBB\b', 'Ingresos brutos'),
     (r'^PERCEP\w*\b', 'Percepciones'),
     (r'^I\.?V\.?A\b', 'IVA'),

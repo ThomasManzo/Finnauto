@@ -108,7 +108,7 @@ class MesPrueba(Base):
 
     def test_carpeta(self):
         URL = '/c/a/mes/cierre/?mes=2026-11&carpeta'
-        self.assertEqual(self.client.get(URL).status_code, 400)
+        self.assertContains(self.client.get(URL), "todavía no tiene nada")  # Avisa, sin dar error.
         self.banco('2026-11-10', -100)
         c = m.Comprobante.objects.create(cliente=self.a, quien='Comercio/../inventado', importe=1, moneda='ARS', fecha='2026-11-03', vence='2026-12-01')
         for n in (1, 2):

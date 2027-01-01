@@ -81,6 +81,7 @@ def menu(request, cliente=None, actual='conexiones', **otros):
                 cinta=cinta_publica(cliente, hoy) if permitidas else [], noticias=para_la_cinta(timezone.now()), entrada=entrada(cliente, permitidas) if permitidas else '',
                 menu_ventas='ventas' in permitidas and tiene_ventas(cliente),
                 menu_facturas='facturas' in permitidas and m.Emisor.objects.filter(cliente=cliente).exists(),  # Quien factura en su sistema no la ve.
+                por_aprobar=m.Propuesta.objects.filter(cliente=cliente, borrado_en=None, estado=m.Propuesta.Estado.PROPUESTO).count() if 'pagos' in permitidas else 0,
                 con_tango=tango, con_cruce=bool(permitidas) and tiene_cruce(cliente),
                 menu_stock=bool(permitidas) and (not tango or hay_productos(cliente)))
 
@@ -269,7 +270,7 @@ def margenes(request, cliente, acceso):
 
 @pantalla('ventas')
 def ventas(request, cliente, acceso):
-    contexto = dict(menu(request, cliente, 'ventas'), **pantalla_ventas(cliente, request.GET))
+    contexto = dict(menu(request, cliente, 'ventas'), con_liquidaciones=m.Venta.objects.filter(cliente=cliente, canal=m.Venta.Canal.ML, moneda='ARS').exists(), **pantalla_ventas(cliente, request.GET))
     anotar(acceso, cliente, m.Venta, contexto.get('leidas', 0))
     return render(request, 'datos/ventas.html', contexto)
 

@@ -205,7 +205,7 @@ class BancosPrueba(Base):
 
     def test_y_si(self):
         self.llenar()
-        self.assertEqual([c['codigo'] for c in self.en_caja().context['casos']], ['clientes', 'vencido'])
+        self.assertEqual([c['codigo'] for c in self.en_caja().context['casos']], ['seguro', 'clientes', 'vencido'])
         r = self.en_caja('clientes')      # Los 70 del día 20 pasan al 35: quedan afuera. El cheque no se mueve.
         self.assertEqual((r.context['entra']['exacto'], r.context['queda']['exacto']), ('$ 260,00', '$ 219,00'))
         r = self.en_caja('vencido')

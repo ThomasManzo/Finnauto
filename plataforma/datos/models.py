@@ -641,6 +641,7 @@ class Emisor(HechoAca):
     ingresos_brutos = models.CharField(max_length=30, blank=True)
     inicio = models.DateField()
     punto = models.PositiveIntegerField()
+    cbu = models.CharField(max_length=22, blank=True)  # Dónde cobra las facturas de crédito MiPyME.
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=("cliente",), name="emisor_unico")]
@@ -675,6 +676,11 @@ class Factura(HechoAca):
     iva = dinero()
     total = dinero()
     alicuotas = models.JSONField(default=list)
+    moneda = models.CharField(max_length=3, choices=Moneda.choices, default=Moneda.ARS)
+    cambio = dinero(null=True)  # A cuántos pesos tomó ARCA cada dólar.
+    misma_moneda = models.BooleanField(default=False)  # Una en dólares, si además se cobra en dólares.
+    circuito = models.CharField(max_length=3, blank=True)  # Solo en las de crédito MiPyME: cómo se puede negociar.
+    anula = models.BooleanField(default=False)  # Una nota MiPyME de una factura que el cliente rechazó.
     asociada = models.ForeignKey("self", null=True, on_delete=models.PROTECT, related_name="notas")
     emisor = models.JSONField(default=dict)  # Con qué datos salió, aunque después cambien.
     cae = models.CharField(max_length=14, blank=True)

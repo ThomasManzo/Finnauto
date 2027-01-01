@@ -228,6 +228,20 @@ def autorizar(cuit, punto, tipo, detalle):
     raise Rechazo(' '.join(dict.fromkeys(t for _, t in fallas)), [c for c, _ in fallas])
 
 
+def cotizacion(cuit, moneda, del_dia):
+    """A cuántos pesos toma ARCA esa moneda. Con otro valor rechaza la factura."""
+    raiz = llamar('FEParamGetCotizacion', cuit, MonId=moneda, FchCotiz=f'{del_dia:%Y%m%d}')
+    if fallas := errores(raiz):
+        raise ErrorArca(' '.join(t for _, t in fallas), [c for c, _ in fallas])
+    try:
+        valor = Decimal(dato(raiz, 'MonCotiz') or '')
+    except InvalidOperation:
+        valor = Decimal(0)
+    if not valor.is_finite() or valor <= 0:
+        raise ErrorArca('ARCA no dijo la cotización del dólar.')
+    return valor
+
+
 def consultar(cuit, punto, tipo, numero):
     """Lo que ARCA tiene con ese número, o None si no hay nada."""
     raiz = llamar('FECompConsultar', cuit, FeCompConsReq=dict(CbteTipo=tipo, CbteNro=numero, PtoVta=punto))
@@ -238,7 +252,7 @@ def consultar(cuit, punto, tipo, numero):
     r = next(iter(todos(raiz, 'ResultGet')), None)
     try:
         entero, plata = (lambda n: None if dato(r, n) is None else int(dato(r, n))), (lambda n: None if dato(r, n) is None else Decimal(dato(r, n)))
-        return dict(documento_tipo=entero('DocTipo'), concepto=entero('Concepto'), neto=plata('ImpNeto'), exento=plata('ImpOpEx'), iva=plata('ImpIVA'), documento=int(dato(r, 'DocNro')), total=Decimal(dato(r, 'ImpTotal')), fecha=dia(dato(r, 'CbteFch')), cae=dato(r, 'CodAutorizacion') or '', vence=dia(dato(r, 'FchVto')), aprobado=dato(r, 'Resultado') == 'A')
+        return dict(moneda=dato(r, 'MonId'), documento_tipo=entero('DocTipo'), concepto=entero('Concepto'), neto=plata('ImpNeto'), exento=plata('ImpOpEx'), iva=plata('ImpIVA'), documento=int(dato(r, 'DocNro')), total=Decimal(dato(r, 'ImpTotal')), fecha=dia(dato(r, 'CbteFch')), cae=dato(r, 'CodAutorizacion') or '', vence=dia(dato(r, 'FchVto')), aprobado=dato(r, 'Resultado') == 'A')
     except (TypeError, ValueError, InvalidOperation):
         raise SinRespuesta('No se entiende lo que contestó ARCA.') from None
 
@@ -249,7 +263,7 @@ def dia(texto):
 
 def direccion_qr(f, emisor):
     """El QR que pide ARCA: la dirección con los datos del comprobante adentro."""
-    datos = dict(ver=1, fecha=f.fecha.isoformat(), cuit=int(emisor['cuit']), ptoVta=f.punto, tipoCmp=f.tipo, nroCmp=f.numero, importe=float(f.total), moneda='PES', ctz=1,
+    datos = dict(ver=1, fecha=f.fecha.isoformat(), cuit=int(emisor['cuit']), ptoVta=f.punto, tipoCmp=f.tipo, nroCmp=f.numero, importe=float(f.total), moneda='DOL' if f.moneda == 'USD' else 'PES', ctz=float(f.cambio) if f.cambio else 1,
                  **(dict(tipoDocRec=f.documento_tipo, nroDocRec=int(f.documento)) if f.documento else {}), tipoCodAut='E', codAut=int(f.cae))
     return 'https://www.arca.gob.ar/fe/qr/?p=' + b64encode(json.dumps(datos, separators=(',', ':')).encode()).decode()
 

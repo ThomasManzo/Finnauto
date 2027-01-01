@@ -44,7 +44,7 @@ class FechasPrueba(Base):
         self.assertEqual(self.en_la_caja(), [('Ganancias', date(2027, 1, 5), 950)])
         self.post(400, accion='pagar', cual=x['clave'], importe='950')
         # Pagado no vuelve a aparecer.
-        self.pagar(m.Comprobante.objects.get(), '950')
+        self.pagar(m.Comprobante.objects.get(), '950', queda='950')
         self.assertEqual(self.en_la_caja(), [])
 
     def test_ya_esta_y_sacar(self):

@@ -18,7 +18,7 @@ from django.utils import timezone
 from datos import arca, models as m
 from datos.acceso import para_usuario
 from datos.facturas import Facturador, cuentas
-from datos.pruebas.test_inicio import HOY, ZONA, InicioPrueba
+from datos.pruebas.test_inicio import HOY, ZONA, InicioPrueba, solo_lo_suyo
 from datos.vistas_facturas import cantidad
 
 URL = '/c/a/facturas/'
@@ -432,3 +432,95 @@ class Certificado(InicioPrueba):
         fuente = Path(arca.__file__).read_text()
         self.assertNotIn('servicios1', fuente)
         self.assertNotIn('//wsaa.afip', fuente)
+
+
+CBU = '01100006' + '0000000000001' + '7'
+
+
+@solo_lo_suyo
+class Especiales(Facturas):
+    """En dólares y de crédito MiPyME. Las pruebas de la clase madre no se repiten."""
+    def setUp(self):
+        super().setUp()
+        self.empresa(cbu=CBU)
+        contestar, self.cambio = self.arca.__call__, '1415.5'
+
+        def con_cambio(direccion, cuerpo, accion=''):
+            if 'FEParamGetCotizacion' in cuerpo:
+                self.arca.pedidos.append(('cotizacion', cuerpo))
+                return self.arca.responde(f'<ResultGet><MonId>DOL</MonId><MonCotiz>{self.cambio}</MonCotiz></ResultGet>')
+            return contestar(direccion, cuerpo, accion)
+        p = patch.object(arca, 'mandar', con_cambio)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def otra_empresa(self, **otros):
+        return self.una(**dict(dict(receptor='Empresa Inventada', receptor_condicion='1', documento=CLIENTE, receptor_domicilio='Calle 2'), **otros))
+
+    def pedido(self, metodo='FECAESolicitar'):
+        return arca.leer_xml([c for q, c in self.arca.pedidos if q == metodo][-1].encode())
+
+    def dato(self, nombre):
+        return arca.dato(self.pedido(), nombre)
+
+    def test_en_dolares(self):
+        f = self.otra_empresa(moneda='USD', cobra='ARS')
+        r = self.hacer(f)
+        self.assertEqual((f.estado, f.moneda, f.cambio), ('autorizada', 'USD', Decimal('1415.5')))
+        self.assertEqual((self.dato('MonId'), Decimal(self.dato('MonCotiz')), self.dato('CanMisMonExt')), ('DOL', Decimal('1415.5'), 'N'))
+        # La del lunes: «hoy» es martes.
+        self.assertEqual(arca.dato(self.pedido('cotizacion'), 'FchCotiz'), '20261221')
+        self.assertContains(r, 'Total en pesos')
+        self.assertEqual(arca.leer_qr(arca.direccion_qr(f, f.emisor))['ctz'], 1415.5)
+        self.cambio = '1500'
+        nota = self.una(url=f'nueva/?nota={f.pk}', clase='credito')
+        self.hacer(nota)
+        self.assertEqual((nota.moneda, nota.cambio), ('USD', Decimal('1415.5')))
+
+    def test_en_dolares_que_se_cobra_en_dolares(self):
+        self.hacer(self.otra_empresa(moneda='USD', cobra='USD'))
+        self.assertEqual((self.dato('MonCotiz'), self.dato('CanMisMonExt')), (None, 'S'))
+
+    def test_sin_cotizacion_vuelve_a_borrador(self):
+        self.cambio = ''
+        f = self.otra_empresa(moneda='USD')
+        self.hacer(f)
+        self.assertEqual((f.estado, f.numero), ('borrador', None))
+        self.assertNotIn('FECAESolicitar', [q for q, _ in self.arca.pedidos])
+        self.assertEqual(self.cargar(moneda='USD').status_code, 400)
+        self.assertEqual(self.cargar(moneda='EUR').status_code, 400)
+
+    def test_en_pesos_no_cambia_nada(self):
+        self.hacer(self.una())
+        self.assertEqual((self.dato('MonId'), self.dato('MonCotiz'), self.dato('CanMisMonExt'), self.dato('Opcionales'), self.dato('FchVtoPago')), ('PES', '1', None, None, None))
+
+    def test_de_credito_mipyme(self):
+        f = self.otra_empresa(mipyme='si', circuito='SCA', vence='2027-01-20')
+        r = self.hacer(f)
+        self.assertEqual((f.estado, f.tipo), ('autorizada', 201))
+        opcionales = {arca.dato(x, 'Id'): arca.dato(x, 'Valor') for x in arca.todos(self.pedido(), 'Opcional')}
+        self.assertEqual((opcionales, self.dato('FchVtoPago')), ({'2101': CBU, '27': 'SCA'}, '20270120'))
+        self.assertContains(r, 'Factura de crédito electrónica MiPyMEs (FCE)')
+        nota = self.una(url=f'nueva/?nota={f.pk}', clase='credito', anula='si')
+        self.hacer(nota)
+        opcionales = {arca.dato(x, 'Id'): arca.dato(x, 'Valor') for x in arca.todos(self.pedido(), 'Opcional')}
+        self.assertEqual((nota.tipo, opcionales, self.dato('FchVtoPago')), (203, {'22': 'S'}, None))
+
+    def test_lo_que_falta_para_una_mipyme(self):
+        bien = dict(receptor='Empresa Inventada', receptor_condicion='1', documento=CLIENTE, mipyme='si', circuito='SCA', vence='2027-01-20')
+        for malo in (dict(circuito=''), dict(vence=''), dict(vence='2026-12-01'), dict(receptor_condicion='5')):
+            self.assertEqual(self.cargar(**dict(bien, **malo)).status_code, 400, malo)
+        self.assertEqual(self.empresa(cbu=CBU[:-1] + '8').status_code, 400)
+        self.assertEqual(m.Emisor.objects.get().cbu, CBU)
+        self.empresa(cbu='')
+        self.assertEqual(self.cargar(**bien).status_code, 400)
+
+    def test_pasa_a_por_cobrar_solo_una_de_verdad(self):
+        f = self.otra_empresa()
+        self.hacer(f)
+        cobrar = lambda: self.client.post(f'{URL}{f.pk}/', dict(accion='cobrar', vence='2027-01-10')).status_code
+        self.assertEqual((cobrar(), m.Comprobante.objects.count()), (400, 0))
+        m.Factura.objects.update(ambiente='real')
+        self.assertEqual((cobrar(), cobrar()), (302, 400))
+        c = m.Comprobante.objects.get()
+        self.assertEqual((c.tipo, c.quien, c.importe, str(c.vence)), ('cobrar', 'Empresa Inventada', 121, '2027-01-10'))

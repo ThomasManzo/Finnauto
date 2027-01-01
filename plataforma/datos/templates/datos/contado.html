@@ -8,7 +8,7 @@
   <article class="kpi"><h2>Con cheque</h2><p class="gr plata" title="{{ r.cheque.exacto }}">{{ r.cheque.corto }}</p><small>el {{ r.cae|date:'d/m/Y' }}, equivale a <span class="plata">{{ r.valor_cheque.corto }}</span> de hoy</small></article>
   {% if r.justo %}<article class="kpi"><h2>Peor día si pagás hoy</h2><p class="gr plata{% if r.justo.negativo %} rojo{% endif %}" title="{{ r.justo.exacto }}">{{ r.justo.corto }}</p><small>{{ r.justo.cuando }}</small></article>{% endif %}</div>
 <p>El descuento equivale a una tasa de <strong>{{ r.equivale }}</strong> anual.</p>{% endif %}
-<form method="post" class="datos angosto">{% csrf_token %}<label>Importe sin descuento<input name="importe" class="campo dato" inputmode="decimal" required autocomplete="off" value="{{ puesto.importe }}"></label>
+<form method="post" class="datos corto">{% csrf_token %}<label>Importe sin descuento<input name="importe" class="campo dato" inputmode="decimal" required autocomplete="off" value="{{ puesto.importe }}"></label>
 <label>Descuento por pagar hoy, en %<input name="descuento" class="campo" inputmode="decimal" required autocomplete="off" value="{{ puesto.descuento }}"></label>
 <label>El cheque sería a, en días<input name="dias" class="campo" inputmode="numeric" required autocomplete="off" value="{{ puesto.dias|default:'30' }}"></label>
 <label>Cuánto te cuesta la plata, % anual<input name="tasa" class="campo" inputmode="decimal" required autocomplete="off" value="{{ puesto.tasa }}"></label><button class="bt p">Comparar</button></form>
