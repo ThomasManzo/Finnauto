@@ -47,7 +47,7 @@ def cerrado(hoy):
 def del_iva(libros, mes):
     c = iva.cuentas(libros, mes)
     manda = c['dj'] or (c if c['hay_ventas'] and c['hay_compras'] else None)
-    return manda and dict(importe=grande(manda['pagar'] or manda['tecnico'] + manda['libre']), pagar=bool(manda['pagar']), provisorio=not c['dj'] and c['tecnico_anterior'] is None, presentado=bool(c['dj']))
+    return manda and dict(importe=grande(manda['pagar'] or manda['tecnico'] + manda['libre']), pagar=bool(manda['pagar']), provisorio=not c['dj'] and (c['tecnico_anterior'] is None or not all(libros.entero(x, mes) for x in (iva.VENTAS, iva.COMPRAS))), presentado=bool(c['dj']))
 
 
 def de_ingresos_brutos(cliente, libros, mes):

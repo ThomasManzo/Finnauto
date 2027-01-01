@@ -9,6 +9,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.utils import timezone
 
 from . import models as m
 from .gestion import Gestion, leer_importe
@@ -33,13 +34,13 @@ def vendido(cliente, libros, mes):
     if suyas := libros.del_mes(VENTAS, mes):
         # Los archivos que se subieron antes de la tarea 208 no dicen cuánto fue de otros tributos.
         raro = lambda x: x['tipo'] in SIN_IVA_A_LA_VISTA and not x['iva'] and not x['neto'] or x['otros'] is None and x['neto'] + x['iva'] != x['total']
-        seguro = not any(map(raro, suyas))
+        seguro = libros.entero(VENTAS, mes) and not any(map(raro, suyas))
         return sum(((x['total'] - x['iva'] - (x['otros'] or CERO)) * signo(x['tipo']) for x in suyas), CERO), seguro
     if tiene_tango_ventas(cliente):
         del_mes = m.Carga.objects.filter(cliente=cliente, solapa=LISTA, fecha__gte=mes, fecha__lt=siguiente(mes))
         # Con varias empresas no se sabe cuál declara: se escribe a mano.
         if del_mes.exists() and m.Carga.objects.filter(cliente=cliente, solapa=LISTA).order_by().values('datos__empresa').distinct().count() == 1:
-            return total_de_la_base(cliente, mes, siguiente(mes) - date.resolution), True
+            return total_de_la_base(cliente, mes, siguiente(mes) - date.resolution), timezone.localdate() >= siguiente(mes)
     return None, False
 
 

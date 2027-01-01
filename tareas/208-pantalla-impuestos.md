@@ -22,3 +22,4 @@
   del reparto conserva su saldo; los coeficientes redondeados no dejan ventas afuera; sin ventas se muestra «Falta» y no un saldo a favor; la tarjeta dice lo que
   hay a pagar y lo que hay a favor; y los archivos de ARCA subidos antes quedan provisorios si traen importes que no se explican (quitar el archivo y subirlo de nuevo lo arregla).
 - Si en un mes hay más notas de crédito que ventas, toma cero y queda provisorio: lo define el contador.
+- Después de instalarla en la Mac: lo bajado de ARCA antes de que termine el mes queda provisorio, porque le pueden faltar comprobantes.
