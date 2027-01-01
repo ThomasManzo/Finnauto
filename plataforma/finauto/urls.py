@@ -12,6 +12,7 @@ from datos.vistas_facturas import empresa, factura, factura_cargar, facturas
 from datos.vistas_gastos import gastos
 from datos.vistas_caja import contado, deuda, dolares, esperado
 from datos.vistas_cobranza import deudor, reclamar
+from datos.vistas_fechas import fechas_impuestos
 from datos.vistas_impuestos import impuestos, ingresos_brutos
 from datos.vistas_iva import archivo as archivo_arca
 from datos.vistas_iva import iva
@@ -52,6 +53,7 @@ urlpatterns = [
     path("c/<slug:codigo>/facturas/<int:pk>/", factura, name="factura"),
     path("c/<slug:codigo>/facturas/<int:pk>/cambiar/", factura_cargar, name="factura_editar"),
     path("c/<slug:codigo>/gastos/", gastos, name="gastos"),
+    path("c/<slug:codigo>/impuestos/fechas/", fechas_impuestos, name="fechas_impuestos"),
     path("c/<slug:codigo>/impuestos/", impuestos, name="impuestos"),
     path("c/<slug:codigo>/impuestos/ingresos-brutos/", ingresos_brutos, name="ingresos_brutos"),
     path("c/<slug:codigo>/iva/", iva, name="iva"),

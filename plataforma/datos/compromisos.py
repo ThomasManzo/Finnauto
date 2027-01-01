@@ -406,11 +406,12 @@ def estimar(cliente, hoy, hasta, listados):
     return eventos, explicacion
 
 
-def para_la_caja(cliente, hoy, hasta):
+def para_la_caja(cliente, hoy, hasta, aparte=()):
+    """`aparte`: los impuestos con fecha propia (ver `impuestos_fechas.py`), que ya se restan solos."""
     if not hay_listas(cliente):
         return None
     llegaron, (eventos, parecen), facturas = fechas_listas(cliente), con_fecha(cliente, hoy), facturas_de_estimados(cliente, hoy)
-    estimados, explicacion = estimar(cliente, hoy, hasta, con_fecha(cliente, hoy, estimar=True)[0] + facturas)
+    estimados, explicacion = estimar(cliente, hoy, hasta, con_fecha(cliente, hoy, estimar=True)[0] + facturas + list(aparte))
     return dict(eventos=eventos + estimados, parecen=parecen, explicacion=explicacion, faltan=[n for s, n in NOMBRES.items() if s not in llegaron],
                 con_facturas=bool(facturas), sin_estimar=[e['nombre'] for e in explicacion if e.get('falta')],
                 listas=[dict(que=NOMBRES[s], fecha=llegaron[s], vieja=(hoy - llegaron[s]).days > DIAS_LISTA) for s in NOMBRES if s in llegaron])

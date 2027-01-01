@@ -6,6 +6,7 @@ from django.http import Http404
 from django.shortcuts import redirect, render
 from django.utils import timezone
 
+from . import bcra
 from . import models as m
 from .cobranza import Cobranza, deudores, direccion_de_whatsapp, mensaje
 from .gestion import COBROS
@@ -58,7 +59,10 @@ def deudor(request, cliente, acceso, codigo_deudor):
                 cobranza.anotar(d, request.POST)
                 avisar(request, f"Anotado: {d['quien']}.")
                 return redirect('reclamar', codigo=cliente.codigo)
-            if accion == 'borrar':
+            if accion == 'situacion':
+                cobranza.consultar_situacion(d['clave'], d['quien'])
+                avisar(request, 'Consultado.')
+            elif accion == 'borrar':
                 cobranza.borrar(d, request.POST.get('reclamo'))
                 avisar(request, 'Se sacó ese reclamo.')
             elif accion == 'contacto':
@@ -73,4 +77,4 @@ def deudor(request, cliente, acceso, codigo_deudor):
     anotar(acceso, cliente, m.Reclamo, len(d['reclamos']))
     return render(request, 'datos/deudor.html', dict(base(request, cliente, acceso, COBROS), d=presentar(d, hoy), contacto=contacto, mensaje=texto, whatsapp=direccion_de_whatsapp(contacto.telefono if contacto else '', texto),
         vencidas=[dict(f, texto=mostrar(f['importe'], 'n', f['moneda']), dias=(hoy - f['fecha']).days) for f in d['vencidas']], por_vencer=importe(d['por_vencer'], 'ARS') if d['por_vencer'] else None,
-        formas=m.Contacto.Paga.choices, puesto=request.POST, error=error), status=400 if error else 200)
+        ve_situacion=acceso.es_interno() and bcra.prendida(), situacion=bcra.presentar(contacto) if acceso.es_interno() else None, formas=m.Contacto.Paga.choices, puesto=request.POST, error=error), status=400 if error else 200)

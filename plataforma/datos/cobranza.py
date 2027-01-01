@@ -10,11 +10,12 @@ from statistics import median
 from urllib.parse import quote
 import re
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
 from django.utils import timezone
 
+from . import bcra
 from . import models as m
 from .compromisos import nombre_simple
 from .cuentas import COBRAR
@@ -150,3 +151,21 @@ class Cobranza(Gestion):
         fila.telefono, fila.mail, fila.paga, fila.cuit = leer_telefono(datos.get('telefono')), mail, paga, cuit
         self.acceso.guardar(fila)
         return fila
+
+    def consultar_situacion(self, clave, nombre):
+        """Le pregunta al Banco Central por el CUIT anotado. Solo el equipo, mientras no esté la autorización."""
+        if not self.acceso.es_interno():
+            raise PermissionDenied
+        fila = m.Contacto.objects.filter(cliente=self.cliente, clave=clave).first()
+        cuit = fila.cuit if fila else ''
+        try:
+            dice = bcra.consultar(cuit)  # Antes de trabar: puede tardar.
+        except bcra.SinRespuesta as error:
+            raise ValidationError(str(error)) from None
+        with transaction.atomic():
+            self._trabar()
+            fila.refresh_from_db()
+            if fila.cuit != cuit:
+                raise ValidationError('El CUIT cambió mientras se consultaba. Probá de nuevo.')
+            fila.situacion, fila.situacion_en = dice, timezone.now()
+            self.acceso.guardar(fila)

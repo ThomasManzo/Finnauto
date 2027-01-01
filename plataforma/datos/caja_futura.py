@@ -394,7 +394,10 @@ def reunir(cliente, hoy):
     tango = listas_tango(cliente, hoy) if tiene_tango(cliente) else None
     if tango:
         eventos += de_tango(cliente, hoy)
-    otros = para_la_caja(cliente, hoy, hasta)
+    from .impuestos_fechas import para_la_caja as impuestos_con_fecha  # «Impuestos» usa casi todo lo demás.
+    impuestos = impuestos_con_fecha(cliente, hoy, hasta)
+    eventos += impuestos
+    otros = para_la_caja(cliente, hoy, hasta, impuestos)
     if otros:
         eventos += otros['eventos']
     eventos = sin_repetir(eventos, cliente, hoy, hasta)
