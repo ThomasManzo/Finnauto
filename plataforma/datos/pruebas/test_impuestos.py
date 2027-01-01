@@ -170,6 +170,10 @@ class ImpuestosPrueba(TestCase):
         for dia, provisorio in ((29, True), (30, True)):
             m.LibroArca.objects.update(creado=datetime(2026, 11, dia, 20, tzinfo=test_inicio.ZONA))
             self.assertEqual(ver(), [provisorio] * 2)
+        # Un archivo posterior que solo trae diciembre no completa noviembre.
+        self.subir(emitidos(('2026-12-03', 11, 1000)), recibidos(('05/12/2026', 8, 400)))
+        self.assertEqual([self.del_mes()['completo'], iibb_libros(self.a).entero('compras', date(2026, 11, 1))], [False, False])
+        m.LibroArca.objects.filter(desde__gte=date(2026, 12, 1)).delete()
         m.LibroArca.objects.update(creado=datetime(2026, 12, 1, 9, tzinfo=test_inicio.ZONA))
         self.assertEqual(ver(), [False] * 2)
 

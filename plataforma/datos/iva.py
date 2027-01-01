@@ -80,7 +80,7 @@ class Libros:
 
     def entero(self, lado, mes):
         """Si ese mes se bajó de ARCA cuando ya había terminado. Antes de eso, todavía le pueden faltar comprobantes."""
-        return any(a.lado == lado and a.hasta >= mes and timezone.localdate(a.creado) >= siguiente(mes) for a in self.archivos)
+        return any(a.lado == lado and a.desde < siguiente(mes) and a.hasta >= mes and timezone.localdate(a.creado) >= siguiente(mes) for a in self.archivos)
 
 
 def siguiente(mes):
