@@ -38,3 +38,5 @@ Revisión de la tanda entera: 15 cosas para corregir antes de unir y 5 mejoras. 
 - **Facturas:** a «Por cobrar» se descuentan solo las notas autorizadas, y las que salen después ajustan lo que falta cobrar. El cambio del dólar lleva seis decimales y, si lo pone ARCA, no hay QR hasta saberlo. Una factura MiPyME rechazada se anula solo con nota de crédito.
 - **Mail de la mañana:** lleva solo etiquetas y cantidades, nada escrito por una persona. Se anota antes de mandarlo: si se corta en el medio, no llega dos veces.
 - **Mejoras:** presupuesto con más devoluciones que gastos, préstamos con una cuota incompleta, costo de los bancos sin datos, cajas juntas con saldos de días distintos, y el cierre del mes verifica los pasos ya bloqueado.
+
+Revisión de cierre (corta): marcó tres cosas. Dos se corrigieron con su prueba: el saldo cuando se cobró de más y después llega una nota de débito, y un pago de Mercado Libre repartido entre dos meses. La tercera (fotos de la caja anteriores al cambio) no aplica: la tabla nace con esta tarea. Batería completa: 1.939 pruebas bien.

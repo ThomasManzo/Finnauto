@@ -581,8 +581,10 @@ class Especiales(Facturas):
         self.assertEqual((c.importe, falta()), (100, 50))
         sale(nota('10', 'debito'))
         self.assertEqual(falta(), 60)
-        sale(nota('110'))
+        sale(nota('90'))  # Ya se cobraron 50 y quedan 20: se cobró de más.
         self.assertEqual(falta(), 0)
+        sale(nota('40', 'debito'))
+        self.assertEqual(falta(), 10)
 
     def facturador(self):
         return Facturador(para_usuario(self.usuario), self.a)

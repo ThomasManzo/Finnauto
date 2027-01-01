@@ -44,6 +44,12 @@ class Liquidaciones(InicioPrueba):
         self.assertEqual((r['suma']['entro'], dict(r['cuantas'])), (21000, dict(igual=2, otras=2)))
         self.assertEqual([(f['motivo'], f['diferencia']) for f in r['mirar']], [('menos', Decimal(-6000))])
 
+    def test_un_pago_de_dos_meses_se_reparte(self):
+        self.vende(1, 6000, [9000], dia=date(2026, 11, 30))
+        self.vende(1, 3000, dia=date(2026, 12, 1))
+        self.assertEqual([del_mes(self.a, mes, HOY)['suma']['entro'] for mes in ('2026-11', '2026-12')], [6000, 3000])
+        self.assertEqual(dict(del_mes(self.a, '2026-12', HOY)['cuantas']), dict(igual=1))
+
     def test_lo_viejo_sin_liberar_se_consulta(self):
         self.vende(1, 8500, dia=date(2026, 10, 5))
         self.vende(None, 8500, dia=date(2026, 10, 6))

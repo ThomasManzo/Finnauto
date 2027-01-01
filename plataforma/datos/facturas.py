@@ -368,7 +368,7 @@ class Facturador(Gestion):
         else:
             c.importe += cambia
             for x in m.Marca.objects.filter(cliente=self.cliente, origen=COBRO, clave=str(c.pk), tipo=m.Marca.Tipo.PAGO, deshecha_en=None):
-                x.figuraba, x.quedaba = x.figuraba + cambia, max(x.quedaba + cambia, Decimal(0))
+                x.figuraba, x.quedaba = x.figuraba + cambia, x.quedaba + cambia  # Puede dar menos de cero: se cobró de más.
                 self.acceso.guardar(x)
         self.acceso.guardar(c)
 
