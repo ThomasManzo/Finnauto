@@ -67,7 +67,7 @@ def estado(request):
 BUSQUEDAS = 10
 
 
-def menu(request, cliente=None, actual='conexiones'):
+def menu(request, cliente=None, actual='conexiones', **otros):
     acceso = para_usuario(request.user, request)
     pantallas = acceso.pantallas()
     if cliente is None and pantallas:
@@ -76,7 +76,7 @@ def menu(request, cliente=None, actual='conexiones'):
     clientes = [dict(codigo=c.codigo, nombre=c.nombre, entrada=entrada(c, p)) for c, p in pantallas]
     tango = bool(permitidas) and tiene_tango(cliente)
     hoy = timezone.localdate()
-    return dict(request=request, user=request.user, clientes_menu=clientes, cliente=cliente, actual=actual, pantallas=permitidas,
+    return dict(otros, request=request, user=request.user, clientes_menu=clientes, cliente=cliente, actual=actual, pantallas=permitidas,
                 interno=acceso.es_interno(), logo=logo_del_cliente(cliente) if permitidas else '', hoy=hoy,
                 cinta=cinta_publica(cliente, hoy) if permitidas else [], noticias=para_la_cinta(timezone.now()), entrada=entrada(cliente, permitidas) if permitidas else '',
                 menu_ventas='ventas' in permitidas and tiene_ventas(cliente),

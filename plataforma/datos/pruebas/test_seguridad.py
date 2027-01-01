@@ -76,6 +76,7 @@ class SeguridadPrueba(TransactionTestCase):
         m.Gasto.objects.create(cliente=cliente, tipo='gasto', concepto='Ejemplo', importe=1, moneda='ARS', dia='2026-12-01', cuenta='otra', envio='00000000-0000-0000-0000-000000000001')
         m.LibroArca.objects.create(cliente=cliente, lado='ventas', nombre='ejemplo.csv', sha256='0' * 64, contenido=b'x', desde='2026-12-01', hasta='2026-12-01', datos=[])
         m.IvaMes.objects.create(cliente=cliente, mes='2026-12-01')
+        m.IngresosBrutosMes.objects.create(cliente=cliente, mes='2026-12-01')
         m.Bajada.objects.create(cliente=cliente, fuente='dolar')
         m.Comprobante.objects.create(cliente=cliente, quien='Ejemplo', importe=1, moneda='ARS', fecha='2026-11-01', vence='2026-11-01')
         m.Adjunto.objects.create(cliente=cliente, nombre='ejemplo.pdf', tipo='application/pdf', sha256='0', contenido=b'%PDF-')
@@ -112,7 +113,7 @@ class SeguridadPrueba(TransactionTestCase):
                             fila.cliente_id = ajeno.pk
                 propias = para_usuario(dueno).consultar(modelo, cliente_id=propio.pk)
                 self.assertTrue(propias)
-                if modelo in (m.Membresia, m.IvaMes, m.LibroArca):  # Solo del dueño.
+                if modelo in (m.Membresia, m.IngresosBrutosMes, m.IvaMes, m.LibroArca):  # Solo del dueño.
                     self.assertEqual(para_usuario(operativo).consultar(modelo), [])
                 else:
                     self.assertTrue(para_usuario(operativo).consultar(modelo))

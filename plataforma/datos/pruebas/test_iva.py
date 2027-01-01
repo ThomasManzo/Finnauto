@@ -63,8 +63,8 @@ class LectorPrueba(SimpleTestCase):
     def test_el_csv_de_ventas(self):
         x = self.leer(emitidos(('2026-11-03', 10, 1000), ('2026-11-04', 1, 100, 8)))
         self.assertEqual((x['lado'], x['cuit'], len(x['datos'])), ('ventas', '', 2))
-        self.assertEqual({k: x['datos'][0][k] for k in ('fecha', 'tipo', 'punto', 'numero', 'neto', 'iva', 'total')},
-                         dict(fecha='2026-11-03', tipo=6, punto=3, numero=10, neto='1000.00', iva='210.00', total='1210.00'))
+        self.assertEqual({k: x['datos'][0][k] for k in ('fecha', 'tipo', 'punto', 'numero', 'neto', 'iva', 'otros', 'total')},
+                         dict(fecha='2026-11-03', tipo=6, punto=3, numero=10, neto='1000.00', iva='210.00', otros='0.00', total='1210.00'))
 
     def test_lo_que_no_cierra_se_rechaza_entero(self):
         with self.assertRaisesMessage(libro_arca.Problema, 'El renglón 2 no cierra'):

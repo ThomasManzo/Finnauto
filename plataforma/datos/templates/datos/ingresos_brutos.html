@@ -1,0 +1,24 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Ingresos Brutos{% endblock %}
+{% block cabecera %}<h1>Ingresos Brutos</h1>{% include 'datos/impuestos_solapas.html' %}{% if en_curso %}<span class="chip">Mes en curso</span>{% endif %}{% include 'datos/pasar_mes.html' %}{% endblock %}
+{% block contenido %}
+{% include 'datos/hecho.html' %}{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if c.filas %}<div class="kpis">
+  <article class="kpi"><h2>A pagar</h2>{% if ventas %}<p class="gr plata{% if c.pagar %} rojo{% endif %}" title="{{ pagar.exacto }}">{{ pagar.corto }}</p>{% else %}<p class="gr nada">Falta</p>{% endif %}<small>{% if not c.completo %}<span class="chip ambar">Provisorio</span>{% endif %}</small></article>
+  <article class="kpi"><h2>A favor para {{ proximo }}</h2>{% if ventas %}<p class="gr plata{% if c.a_favor %} verde{% endif %}" title="{{ a_favor.exacto }}">{{ a_favor.corto }}</p>{% else %}<p class="gr nada">Falta</p>{% endif %}<small></small></article>
+  <article class="kpi"><h2>Impuesto</h2>{% if ventas %}<p class="gr plata" title="{{ impuesto.exacto }}">{{ impuesto.corto }}</p>{% else %}<p class="gr nada">Falta</p>{% endif %}<small>{% if ventas %}sobre <span class="plata">{{ ventas.corto }}</span> vendidos{% endif %}</small></article>
+  <article class="kpi"><h2>Ya retenido</h2><p class="gr plata" title="{{ retenido.exacto }}">{{ retenido.corto }}</p><small>{% if banco %}El banco debitó <span class="plata">{{ banco }}</span>{% endif %}</small></article>
+</div>{% endif %}
+{% if puede or c.filas %}<section><div class="sh"><h2>Por provincia</h2></div>
+<form method="post" action="?mes={{ mes }}" class="contador">{% csrf_token %}
+  <p><label>Ventas de {{ nombre_mes|lower }} sin IVA <input name="ventas" class="campo dato num" inputmode="decimal" maxlength="20" autocomplete="off" placeholder="{{ ventas_sugeridas }}" value="{{ ventas_escritas }}"{% if not puede %} disabled{% endif %}></label></p>
+  <div class="rec" tabindex="0" aria-label="Ingresos Brutos por provincia"><table class="asientos provincias"><thead><tr><th>Provincia</th><th class="num">% de las ventas</th><th class="num">Alícuota %</th>{% if c.filas and not error %}<th class="num">Impuesto</th>{% endif %}<th class="num">Retenido</th><th class="num">A favor de antes</th>{% if c.filas and not error %}<th class="num">Queda</th>{% endif %}</tr></thead><tbody>
+  {% for f in renglones %}<tr><th scope="row"><select name="provincia" class="campo" aria-label="Provincia"{% if not puede %} disabled{% endif %}><option value="">{% if f.provincia %}Sacar{% else %}Elegir{% endif %}</option>{% for p in provincias %}<option{% if p == f.provincia %} selected{% endif %}>{{ p }}</option>{% endfor %}</select></th>
+    <td class="num"><input name="reparto" class="campo dato num" inputmode="decimal" maxlength="9" autocomplete="off" aria-label="Porcentaje de las ventas" value="{{ f.escrito_reparto }}"{% if not puede %} disabled{% endif %}></td>
+    <td class="num"><input name="alicuota" class="campo dato num" inputmode="decimal" maxlength="9" autocomplete="off" aria-label="Alícuota" value="{{ f.escrito_alicuota|default:'' }}"{% if not puede %} disabled{% endif %}></td>
+    {% if c.filas and not error %}<td class="num">{{ f.impuesto|default:'' }}</td>{% endif %}
+    <td class="num"><input name="retenido" class="campo dato num" inputmode="decimal" maxlength="20" autocomplete="off" aria-label="Retenido" placeholder="0" value="{{ f.escrito_retenido|default:'' }}"{% if not puede %} disabled{% endif %}></td>
+    <td class="num"><input name="antes" class="campo dato num" inputmode="decimal" maxlength="20" autocomplete="off" aria-label="A favor de antes" placeholder="{{ f.sugerido|default:'0' }}" value="{{ f.escrito_antes|default:'' }}"{% if not puede %} disabled{% endif %}></td>
+    {% if c.filas and not error %}<td class="num">{% if f.resultado %}<b class="{% if f.a_favor %}verde{% endif %}">{{ f.resultado }}</b>{% if f.a_favor %}<small>A favor</small>{% endif %}{% endif %}</td>{% endif %}</tr>{% endfor %}</tbody></table></div>
+  {% if puede %}<button class="bt c">Guardar</button>{% endif %}</form></section>{% else %}<section><p class="suave">Todavía no hay provincias cargadas.</p></section>{% endif %}
+{% endblock %}

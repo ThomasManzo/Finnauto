@@ -791,6 +791,17 @@ class IvaMes(HechoAca):
         constraints = [models.UniqueConstraint(fields=("cliente", "mes"), name="iva_mes")]
 
 
+class IngresosBrutosMes(HechoAca):
+    """Ingresos Brutos de un mes. Los porcentajes valen desde ese mes hasta que otro traiga nuevos (ver `iibb.py`)."""
+    mes = models.DateField()
+    provincias = models.JSONField(default=list)  # Una por renglón: provincia, reparto y alicuota, como texto. Vacío: siguen los de antes.
+    ventas = dinero(null=True)  # Sin IVA. Vacío: salen de ARCA o de Tango.
+    cargado = models.JSONField(default=dict)  # Por provincia: lo retenido y lo que había a favor, si alguien lo escribió.
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("cliente", "mes"), name="ingresos_brutos_mes")]
+
+
 class Marca(SobrePago):
     class Tipo(models.TextChoices):
         PAGO = "pago", "Pagado"
