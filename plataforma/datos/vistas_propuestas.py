@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from . import models as m
 from .gestion import PAGOS
-from .propuestas import APROBADO, PROPUESTO, RECHAZADO, Propuestas, armar, la_caja
+from .propuestas import APROBADO, PROPUESTO, RECHAZADO, Propuestas, armar, huella, la_caja
 from .vistas import anotar
 from .vistas_impuestos import grande
 from .vistas_pagos import avisar, base, pantalla_que_guarda, presentar, redondos
@@ -38,7 +38,7 @@ def aprobar(request, cliente, acceso):
         except ValidationError as e:
             error = e.messages[0]
     puestas, libres = armar(cliente, hoy)
-    mostrar_fila = lambda f: dict(presentar(f, hoy), propuesta=f.get('propuesta'), cambio=f.get('cambio'), queda=str(f['importe']), valor=f"{f['origen']} {f['clave']}")
+    mostrar_fila = lambda f: dict(presentar(f, hoy), propuesta=f.get('propuesta'), cambio=f.get('cambio'), queda=huella(f), valor=f"{f['origen']} {f['clave']}")
     secciones = [dict(estado=estado, nombre=nombre, sumas=redondos(suyas), filas=[mostrar_fila(f) for f in suyas]) for estado, nombre in ((PROPUESTO, 'Falta decidir'), (APROBADO, 'Aprobados, para pagar'), (RECHAZADO, 'No se pagan'))
                  if (suyas := [f for f in puestas if f['estado'] == estado])]
     caja = la_caja(cliente, hoy, puestas) if puestas else None

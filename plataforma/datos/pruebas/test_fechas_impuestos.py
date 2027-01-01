@@ -1,5 +1,5 @@
 """Los impuestos de todos los meses, los planes de pago y la situación en el Banco Central. Datos inventados; «hoy» es el martes 22 de diciembre de 2026."""
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from unittest.mock import patch
 import json
@@ -13,7 +13,7 @@ from datos.caja_futura import reunir
 from datos.cuentas import COBRAR
 from datos.impuestos_fechas import familia, proximos
 from datos.pruebas.test_cobranza import CUIT, Base
-from datos.pruebas.test_inicio import HOY
+from datos.pruebas.test_inicio import HOY, ZONA
 
 URL = '/c/a/impuestos/fechas/'
 
@@ -65,6 +65,26 @@ class FechasPrueba(Base):
         m.Carga.objects.create(cliente=self.a, solapa='Gastos_fijos', clave='g', fecha='2026-01-01', datos=dict(concepto='Anticipo de ganancias', proveedor='', importe_mensual='100', moneda='ARS', desde='2026-01-01', categoria='Impuestos'))
         self.assertEqual(proximos(self.a, HOY, date(2027, 1, 31)), [])
 
+    def test_lo_vencido_no_desaparece(self):
+        self.fecha('Ganancias', '18')  # Era para el 18 de diciembre.
+        m.FechaImpuesto.objects.update(creado=datetime(2026, 12, 1, tzinfo=ZONA))
+        x = proximos(self.a, HOY, date(2026, 12, 31))[0]
+        self.assertEqual(x['vence'], date(2026, 12, 18))
+        r = reunir(self.a, HOY)
+        e, = [e for e in r['eventos'] if e['quien'] == 'Ganancias' and e.get('impago')]
+        self.assertEqual((e['fecha'], e['importe']), (HOY, -900))
+        self.assertContains(self.client.get('/c/a/caja/'), 'Ganancias')
+
+    def test_un_mes_en_cero_no_dice_nada_del_que_viene(self):
+        self.fecha('Ingresos Brutos', '28', '')
+        m.IngresosBrutosMes.objects.create(cliente=self.a, mes='2026-11-01', ventas=1000, provincias=[dict(provincia='Corrientes', reparto='100', alicuota='3')], cargado={'Corrientes': dict(antes='30')})
+        self.assertEqual([(x['vence'], x['importe']) for x in proximos(self.a, HOY, date(2027, 1, 31))], [(date(2027, 1, 28), None)])
+
+    def test_el_aviso_dice_que_es_aproximado(self):
+        self.fecha('Ingresos Brutos', '23', '')
+        m.IngresosBrutosMes.objects.create(cliente=self.a, mes='2026-10-01', ventas=1000, provincias=[dict(provincia='Corrientes', reparto='100', alicuota='3')], cargado={'Corrientes': dict(antes='0')})
+        self.assertContains(self.client.get('/c/a/'), 'aproximado')
+
     def test_sin_importe_se_avisa_y_no_se_resta(self):
         self.fecha('Cargas sociales', '9', '')
         self.assertEqual(self.en_la_caja(), [])
@@ -93,6 +113,12 @@ class FechasPrueba(Base):
         self.assertEqual(m.Comprobante.objects.count(), 3)
         for malo in (dict(desde='7'), dict(cuotas='500'), dict(importe='0'), dict(vence=''), dict(envio='x'), dict(plan='')):
             self.post(400, **dict(datos, **malo))
+
+    def test_plan_no_se_confunde_con_otra_cosa(self):
+        for tipo, moneda in (('cobrar', 'ARS'), ('pagar', 'USD')):
+            m.Comprobante.objects.create(cliente=self.a, tipo=tipo, quien='Otro', importe=10, moneda=moneda, fecha=HOY, vence=date(2026, 12, 31), creado_por=self.usuario)
+        self.post(accion='plan', plan='Otro', importe='10', desde='1', cuotas='2', vence='2026-12-31', envio=str(uuid4()))
+        self.assertEqual(m.Comprobante.objects.filter(concepto__startswith='Cuota').count(), 2)
 
     def test_fin_de_mes(self):
         self.post(accion='plan', plan='Otro', importe='10', desde='1', cuotas='3', vence='2026-12-31', envio=str(uuid4()))

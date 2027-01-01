@@ -75,13 +75,14 @@ def menu(request, cliente=None, actual='conexiones', **otros):
     permitidas = next((p for c, p in pantallas if c == cliente), set())
     clientes = [dict(codigo=c.codigo, nombre=c.nombre, entrada=entrada(c, p)) for c, p in pantallas]
     tango = bool(permitidas) and tiene_tango(cliente)
+    from .propuestas import por_decidir  # Usa casi todo lo demás.
     hoy = timezone.localdate()
     return dict(otros, request=request, user=request.user, clientes_menu=clientes, cliente=cliente, actual=actual, pantallas=permitidas,
                 interno=acceso.es_interno(), logo=logo_del_cliente(cliente) if permitidas else '', hoy=hoy,
                 cinta=cinta_publica(cliente, hoy) if permitidas else [], noticias=para_la_cinta(timezone.now()), entrada=entrada(cliente, permitidas) if permitidas else '',
                 menu_ventas='ventas' in permitidas and tiene_ventas(cliente),
                 menu_facturas='facturas' in permitidas and m.Emisor.objects.filter(cliente=cliente).exists(),  # Quien factura en su sistema no la ve.
-                por_aprobar=m.Propuesta.objects.filter(cliente=cliente, borrado_en=None, estado=m.Propuesta.Estado.PROPUESTO).count() if 'pagos' in permitidas else 0,
+                por_aprobar=len(por_decidir(cliente, hoy)) if 'pagos' in permitidas else 0,
                 con_tango=tango, con_cruce=bool(permitidas) and tiene_cruce(cliente),
                 menu_stock=bool(permitidas) and (not tango or hay_productos(cliente)))
 

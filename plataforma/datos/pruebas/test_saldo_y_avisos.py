@@ -1,4 +1,5 @@
 """Del saldo a sus movimientos, los avisos nuevos de Inicio y el resumen de la mañana."""
+import smtplib
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -11,6 +12,8 @@ from datos import models as m, resumen_mail
 from datos.inicio import afecta, cajas, marca_de
 from datos.pruebas.test_inicio import HOY, ZONA, InicioPrueba, solo_lo_suyo
 from datos.saldo import explicar
+
+HOY_A_LA_MANANA = datetime(2026, 12, 22, 9, tzinfo=ZONA)
 
 
 @solo_lo_suyo
@@ -56,11 +59,15 @@ class Avisos(InicioPrueba):
 
     def test_impuesto_por_vencer_y_pagos_para_aprobar(self):
         m.FechaImpuesto.objects.create(cliente=self.a, impuesto='IVA', dia=23, importe=Decimal(5000), creado_por=self.usuario)
-        m.Propuesta.objects.create(cliente=self.a, origen='Comprobante', clave='1', importe=700, moneda='ARS', quien='Proveedor inventado', dia=HOY, creado_por=self.usuario)
+        c = m.Comprobante.objects.create(cliente=self.a, tipo='pagar', quien='Proveedor inventado', importe=700, moneda='ARS', fecha=HOY, vence=HOY, creado_por=self.usuario)
+        m.Propuesta.objects.create(cliente=self.a, origen='Comprobante', clave=str(c.pk), importe=700, moneda='ARS', quien='Proveedor inventado', dia=HOY, creado_por=self.usuario)
         r = self.client.get('/c/a/')
         self.assertContains(r, '/c/a/impuestos/fechas/')
         self.assertContains(r, 'Para aprobar')
         self.assertContains(r, 'class="numerito"')
+        c.borrado_en = HOY_A_LA_MANANA
+        c.save()
+        self.assertNotContains(self.client.get('/c/a/'), 'Para aprobar')  # Ya no está entre lo pendiente.
 
 
 @override_settings(EMAIL_HOST='mail.ejemplo', DEFAULT_FROM_EMAIL='avisos@ejemplo.test')
@@ -75,18 +82,29 @@ class Resumen(InicioPrueba):
     @override_settings(FINAUTO_RESUMEN_PARA=['uno@ejemplo.test', 'dos@ejemplo.test'])
     def test_uno_por_dia_y_sin_importes(self):
         self.deuda(HOY, importe='987654')
+        m.FechaImpuesto.objects.create(cliente=self.a, impuesto='IVA $500.000', dia=23, importe=Decimal(500000), creado_por=self.usuario)
         self.assertEqual(resumen_mail.mandar(self.MANANA - timedelta(hours=2)), ('', True))
         resumen_mail.mandar(self.MANANA)
         resumen_mail.mandar(self.MANANA + timedelta(minutes=5))
         self.assertEqual([x.to for x in mail.outbox], [['uno@ejemplo.test'], ['dos@ejemplo.test']])
-        self.assertIn('Proveedor inventado', mail.outbox[0].body)
-        self.assertNotIn('987', mail.outbox[0].body)
+        self.assertRegex(mail.outbox[0].body, 'Comercio|- ')
+        for no in ('987', 'inventado', '500'):  # Ni importes ni lo que escribió alguien, que puede traer uno.
+            self.assertNotIn(no, mail.outbox[0].body)
         resumen_mail.mandar(self.MANANA + timedelta(days=1))
         self.assertEqual(len(mail.outbox), 4)
 
     @override_settings(FINAUTO_RESUMEN_PARA=['uno@ejemplo.test'])
     def test_si_no_sale_se_reintenta(self):
-        with patch.object(resumen_mail, 'mandar_mail', return_value=False):
-            self.assertFalse(resumen_mail.mandar(self.MANANA)[1])
+        conexion = 'django.core.mail.backends.locmem.EmailBackend.'
+        for que, falla in (('open', OSError()), ('send_messages', smtplib.SMTPDataError(550, b'no'))):
+            with patch(conexion + que, side_effect=falla):
+                self.assertFalse(resumen_mail.mandar(self.MANANA)[1])
         self.assertTrue(resumen_mail.mandar(self.MANANA)[1])
         self.assertEqual(len(mail.outbox), 1)
+
+    @override_settings(FINAUTO_RESUMEN_PARA=['uno@ejemplo.test'])
+    def test_si_se_corta_en_el_medio_no_se_repite(self):
+        with patch('django.core.mail.backends.locmem.EmailBackend.send_messages', side_effect=smtplib.SMTPServerDisconnected()):
+            self.assertFalse(resumen_mail.mandar(self.MANANA)[1])
+        self.assertEqual(resumen_mail.mandar(self.MANANA), ('', True))
+        self.assertEqual(mail.outbox, [])

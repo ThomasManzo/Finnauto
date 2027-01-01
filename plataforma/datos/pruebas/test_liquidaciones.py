@@ -34,6 +34,16 @@ class Liquidaciones(InicioPrueba):
         self.assertEqual(s['esperado'] - s['pendiente'] + s['flex'] + s['otras'], s['entro'])
         self.assertEqual([(f['motivo'], f['diferencia']) for f in r['mirar']], [('menos', Decimal(-3500))])
 
+    def test_un_pago_de_varias_ventas_se_cuenta_una_vez(self):
+        self.vende(1, 8500, [17000])
+        self.vende(1, 8500)
+        self.vende(2, 5000, [3000])
+        v = self.vende(3, 5000, [1000])
+        m.Venta.objects.filter(pk=v.pk).update(ids_pago_mp=[2, 3])
+        r = del_mes(self.a, '2026-12', HOY)
+        self.assertEqual((r['suma']['entro'], dict(r['cuantas'])), (21000, dict(igual=2, otras=2)))
+        self.assertEqual([(f['motivo'], f['diferencia']) for f in r['mirar']], [('menos', Decimal(-6000))])
+
     def test_lo_viejo_sin_liberar_se_consulta(self):
         self.vende(1, 8500, dia=date(2026, 10, 5))
         self.vende(None, 8500, dia=date(2026, 10, 6))

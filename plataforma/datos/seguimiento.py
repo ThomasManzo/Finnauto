@@ -16,6 +16,7 @@ PLAZOS = (7, 15, 30)
 def fotografiar(cliente, hoy):
     """Una por día. Devuelve si guardó una nueva."""
     from .caja_futura import proyectar, reunir
+    from .gestion import por_cobrar, por_pagar
     if m.FotoCaja.objects.filter(cliente=cliente, dia=hoy).exists():
         return False
     r = reunir(cliente, hoy)
@@ -28,7 +29,9 @@ def fotografiar(cliente, hoy):
             # Lo vencido viene junto: se guarda de quién es cada parte.
             for quien, pesos in ([(q, sum(x)) for q, x in e['partes'].items()] if e.get('partes') else [(e['quien'], e['pesos'])]):
                 sumas[d['fecha'].isoformat(), quien, e['pesos'] > 0] += pesos
-    datos = dict(empieza=str(r['grupo']['total']), saldo_del=r['grupo']['ultimo'].isoformat(), dias=[[d['fecha'].isoformat(), str(d['termina'])] for d in dias],
+    # Cada cosa pendiente, con su número: después se sabe si es la misma o una nueva del mismo cliente por igual importe.
+    pendientes = [[entra, x['origen'], x['clave'], str(f['importe'])] for entra, filas in ((True, por_cobrar(cliente, hoy)), (False, por_pagar(cliente, hoy))) for f in filas if f['clave'] for x in (f, *f['gemelos'])]
+    datos = dict(pendientes=pendientes, tasa=str(r['tasa'] or ''), empieza=str(r['grupo']['total']), saldo_del=r['grupo']['ultimo'].isoformat(), dias=[[d['fecha'].isoformat(), str(d['termina'])] for d in dias],
                  eventos=[[dia, quien, str(pesos)] for (dia, quien, _), pesos in sumas.items()])
     return m.FotoCaja.objects.get_or_create(cliente=cliente, dia=hoy, defaults=dict(datos=datos))[1]
 
@@ -57,13 +60,15 @@ def comparar(cliente, hoy, foto):
         if date.fromisoformat(dia) <= hasta:
             esperaba[Decimal(pesos) > 0][nombre_simple(quien)] += abs(Decimal(pesos))
             nombres.setdefault(nombre_simple(quien), quien)
-    falta = {}
+    falta, tasa = {}, Decimal(foto.datos['tasa'] or 0)
+    estaban = {(entra, origen, clave): Decimal(importe) for entra, origen, clave, importe in foto.datos['pendientes']}
     for entra, filas in ((True, por_cobrar(cliente, hoy)), (False, por_pagar(cliente, hoy))):
         sigue = defaultdict(Decimal)
         for f in filas:
             # Lo que ya estaba vencido de un cliente no se esperaba cobrar; lo vencido con un proveedor, sí se restaba.
-            if f['moneda'] == 'ARS' and f['fecha'] and f['fecha'] <= hasta and (not entra or f['fecha'] >= foto.dia):
-                sigue[nombre_simple(f['quien'])] += f['importe']
+            antes = next((estaban[entra, x['origen'], x['clave']] for x in (f, *f['gemelos']) if (entra, x['origen'], x['clave']) in estaban), None)
+            if antes is not None and f['fecha'] and f['fecha'] <= hasta and (not entra or f['fecha'] >= foto.dia):
+                sigue[nombre_simple(f['quien'])] += min(f['importe'], antes) * (1 if f['moneda'] == 'ARS' else tasa)
         falta[entra] = sorted(((nombres[q], min(v, sigue[q])) for q, v in esperaba[entra].items() if sigue[q] > 0), key=lambda x: -x[1])
     real, previsto = grupo['total'], Decimal(esperado)
     no_entro, no_salio = (sum((v for _, v in falta[k]), CERO) for k in (True, False))

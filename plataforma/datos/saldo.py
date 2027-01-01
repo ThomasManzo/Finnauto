@@ -26,5 +26,5 @@ def explicar(cliente, cuenta, moneda, dias):
         desde_cual.append((desde, ultimo))
         filas += [f for f in reunir(cliente, desde + timedelta(days=1), ultimo + timedelta(days=1)) if f['moneda'] == moneda and normalizar(f['cuenta']) in nombres]
     entro, salio = sum((f['importe'] for f in filas if f['importe'] > 0), CERO), sum((f['importe'] for f in filas if f['importe'] < 0), CERO)
-    return dict(desde=min(d for d, _ in desde_cual), hasta=max(h for _, h in desde_cual), empezo=empezo, entro=entro, salio=salio, termino=termino, sin_explicar=termino - empezo - entro - salio,
+    return dict(desde=sorted({d for d, _ in desde_cual}), hasta=sorted({h for _, h in desde_cual}), empezo=empezo, entro=entro, salio=salio, termino=termino, sin_explicar=termino - empezo - entro - salio,
                 filas=sorted(filas, key=lambda f: f['dia'], reverse=True))

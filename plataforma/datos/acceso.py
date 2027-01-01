@@ -22,13 +22,14 @@ REGLAS.update({modelo: {'ver': {'dueno'}, 'guardar': {'dueno'}} for modelo in (m
 REGLAS.update({m.Contacto: {'ver': {'dueno'}, 'guardar': {'dueno'}}, m.Reclamo: {'ver': {'dueno'}, 'guardar': {'dueno'}}, m.Propuesta: {'ver': {'dueno'}, 'guardar': {'dueno'}}, m.FotoCaja: {'ver': {'dueno'}, 'guardar': set()}})
 # Administración: lo del día a día, sin ver resultados, impuestos ni conexiones. Lo que no está en estas dos listas no lo ve ni lo toca.
 ADMINISTRA = {m.Adjunto, m.Comprobante, m.Contacto, m.Gasto, m.Marca, m.Propuesta, m.Reclamo}
+SOLO_MIRA = {m.Cambio, m.Carga, m.Cliente, m.Compra, m.Corrida, m.Cotizacion, m.Cuenta, m.Movimiento, m.ParametroCliente, m.SaldoDiario, m.Vencimiento, m.Venta, m.VentaItem}
 for modelo, reglas in REGLAS.items():
     if modelo in ADMINISTRA:
         reglas['guardar'] = reglas['guardar'] | {'admin'}
-    if modelo in ADMINISTRA or 'operativo' in reglas['ver']:
+    if modelo in ADMINISTRA | SOLO_MIRA:
         reglas['ver'] = reglas['ver'] | {'admin'}
 # Qué pantallas ve cada persona de un cliente. Tablas, Historial y Buscar son del equipo de finauto.
-PANTALLAS = {'admin': {'pagos', 'cobros', 'gastos', 'cuentas', 'cruce', 'stock', 'conexiones'}, 'dueno': {'inicio', 'caja', 'pagos', 'cobros', 'gastos', 'facturas', 'extractos', 'cuentas', 'cruce', 'stock', 'mes', 'iva', 'ventas', 'conexiones'}, 'operativo': {'cuentas', 'cruce', 'stock', 'conexiones'}}
+PANTALLAS = {'admin': {'pagos', 'cobros', 'gastos', 'cuentas', 'cruce', 'stock'}, 'dueno': {'inicio', 'caja', 'pagos', 'cobros', 'gastos', 'facturas', 'extractos', 'cuentas', 'cruce', 'stock', 'mes', 'iva', 'ventas', 'conexiones'}, 'operativo': {'cuentas', 'cruce', 'stock', 'conexiones'}}
 # Titulares no es de ningún cliente: son noticias públicas. Las llaves de las computadoras tienen su pantalla, solo para el equipo (vistas_conexiones.py).
 SOLO_CONSOLA = {m.Aviso, m.Guardado, m.LlaveEnvio, m.Original, m.Secreto, m.RegistroAcceso, m.Titulares}
 EDITABLES = tuple(modelo for modelo, reglas in REGLAS.items() if reglas['guardar'])

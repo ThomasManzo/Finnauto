@@ -52,6 +52,7 @@ def tabla(cliente, mes, hoy):
         puesto = puestos.get(c)
         if puesto is None and real <= 0 and promedio <= 0:
             continue  # Es un ingreso.
+        real = max(real, CERO)  # Si volvió más de lo que se gastó, se gastó cero: no agranda el presupuesto.
         usado = real / puesto if puesto else None
         filas.append(dict(clave=c, nombre=nombres.get(c, c.capitalize()), real=max(real, CERO), promedio=max(promedio, CERO), puesto=puesto, usado=usado, queda=None if puesto is None else puesto - real,
                           tono='' if usado is None else 'rojo' if real > puesto else 'ambar' if usado > va + Decimal('0.15') else 'verde'))

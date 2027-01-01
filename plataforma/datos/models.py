@@ -677,7 +677,7 @@ class Factura(HechoAca):
     total = dinero()
     alicuotas = models.JSONField(default=list)
     moneda = models.CharField(max_length=3, choices=Moneda.choices, default=Moneda.ARS)
-    cambio = dinero(null=True)  # A cuántos pesos tomó ARCA cada dólar.
+    cambio = models.DecimalField(max_digits=18, decimal_places=6, null=True)  # A cuántos pesos tomó ARCA cada dólar. Admite seis decimales.
     misma_moneda = models.BooleanField(default=False)  # Una en dólares, si además se cobra en dólares.
     circuito = models.CharField(max_length=3, blank=True)  # Solo en las de crédito MiPyME: cómo se puede negociar.
     anula = models.BooleanField(default=False)  # Una nota MiPyME de una factura que el cliente rechazó.

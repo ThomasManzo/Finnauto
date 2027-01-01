@@ -23,7 +23,7 @@ SUGERIDOS = ('IVA', 'Ingresos Brutos', 'Cargas sociales', 'Ganancias', 'Retencio
 FAMILIAS = (('iva', r'\bIVA\b'), ('iibb', r'INGRESOS BRUTOS|\bIIBB\b|CONVENIO MULTILATERAL'), ('sociales', r'CARGAS SOCIALES|\bSUSS\b|F\.? ?931|APORTES Y CONTRIB'), ('ganancias', r'GANANCIAS'),
             ('retenciones', r'RETENCION|SICORE'), ('autonomos', r'AUTONOMO'), ('monotributo', r'MONOTRIBUTO'))
 PLAN = re.compile(r'\b(PLAN|CUOTA|MORATORIA|FACILIDADES|RETENIDO|PERCEPCION)')
-ATRAS = 20       # Uno que venció hace más ya no se pregunta.
+ATRAS = 60       # Uno que venció hace más ya no se pregunta.
 CUOTAS_MAXIMO = 120
 
 
@@ -72,7 +72,7 @@ def proximos(cliente, hoy, hasta):
         return []
     (estan, fijos), libros, lista = ya_estan(cliente), iva.Libros(cliente), []
     for f in suyas:
-        codigo, mes, ultimo = familia(f.impuesto), anterior(hoy.replace(day=1)), None
+        codigo, mes, ultimo = familia(f.impuesto), anterior(anterior(hoy.replace(day=1))), None
         while mes <= hasta:
             vence, periodo = mes.replace(day=min(f.dia, monthrange(mes.year, mes.month)[1])), anterior(mes)
             sale = None if f.importe is not None else calculado(cliente, codigo, periodo, libros) if periodo < hoy.replace(day=1) else None
@@ -82,6 +82,8 @@ def proximos(cliente, hoy, hasta):
             fijo = any(codigo in nombres and vigente(g, anterior(mes)) for g, nombres in fijos)
             if desde <= vence <= hasta and (codigo, mes) not in estan and not fijo:
                 importe, firme = (f.importe, True) if f.importe is not None else sale or (ultimo and (ultimo[0], False)) or (None, False)
+                if not importe and not firme:
+                    importe = None  # Que el último haya dado cero no dice nada del que viene.
                 if importe is None or importe > 0:
                     lista.append(dict(fila=f, clave=f'{codigo} {mes:%Y-%m}', impuesto=f.impuesto, vence=vence, periodo=periodo, importe=importe, aproximado=importe is not None and not firme))
             mes = siguiente(mes)
@@ -89,7 +91,8 @@ def proximos(cliente, hoy, hasta):
 
 
 def para_la_caja(cliente, hoy, hasta):
-    return [dict(fecha=x['vence'], tipo='impuestos', quien=x['impuesto'], concepto=f"de {x['periodo']:%m/%Y}", importe=-x['importe'], moneda='ARS', estimado=x['aproximado']) for x in proximos(cliente, hoy, hasta) if x['importe'] and x['vence'] >= hoy]
+    """Lo que ya venció va aparte, como lo vencido de las listas: se sigue debiendo, pero no se sabe qué día se paga."""
+    return [dict(fecha=max(x['vence'], hoy), impago=x['vence'] < hoy, tipo='impuestos', quien=x['impuesto'], concepto=f"de {x['periodo']:%m/%Y}", importe=-x['importe'], moneda='ARS', estimado=x['aproximado']) for x in proximos(cliente, hoy, hasta) if x['importe']]
 
 
 class Impuestos(Gestion):
@@ -155,7 +158,7 @@ class Impuestos(Gestion):
         if m.Comprobante.objects.filter(cliente=self.cliente, envio=uuid5(envio, str(primera))).exists():
             raise ValidationError('Ese plan ya se cargó.')
         ya = [(nombre_simple(d['impuesto']), Decimal(d['importe']), date.fromisoformat(d['vencimiento'])) for d in datos(self.cliente, IMPUESTOS)]
-        ya += [(nombre_simple(c.quien), c.importe, c.vence) for c in comprobantes(self.cliente)]
+        ya += [(nombre_simple(c.quien), c.importe, c.vence) for c in comprobantes(self.cliente).filter(tipo=m.Comprobante.Tipo.PAGAR, moneda='ARS')]
         cargadas = 0
         for n in range(primera, total + 1):
             corrido = vence.month - 1 + n - primera

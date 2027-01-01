@@ -10,10 +10,16 @@ from django.db import transaction
 from django.utils import timezone
 
 from . import models as m
+from .compromisos import nombre_simple
 from .gestion import Gestion, leer_dia, por_pagar
 
 MAXIMO = 60
 PROPUESTO, APROBADO, RECHAZADO = m.Propuesta.Estado.values
+
+
+def huella(f):
+    """Lo que vio quien decide: cuánto, en qué moneda y a quién."""
+    return f"{f['importe']} {f['moneda']} {nombre_simple(f['quien'])}"
 
 
 def armar(cliente, hoy):
@@ -26,11 +32,18 @@ def armar(cliente, hoy):
         p = next((vigentes[x['origen'], x['clave']] for x in (f, *f['gemelos']) if (x['origen'], x['clave']) in vigentes), None)
         if p:
             # Se aprobó un importe: si ahora hay que pagar más, no está aprobado. Si se pagó una parte, queda aprobado el resto.
-            cambio = f['importe'] > p.importe or f['moneda'] != p.moneda
+            cambio = f['importe'] > p.importe or f['moneda'] != p.moneda or nombre_simple(f['quien']) != nombre_simple(p.quien)
             puestas.append(dict(f, propuesta=p, cambio=cambio, estado=PROPUESTO if cambio else p.estado))
         elif f['cuando'] is None or (f['cuando'] - hoy).days <= 30:
             libres.append(f)
     return puestas, libres
+
+
+def por_decidir(cliente, hoy):
+    """Lo que hoy espera una decisión: sin lo que ya se pagó y con lo aprobado que después aumentó."""
+    if not m.Propuesta.objects.filter(cliente=cliente, borrado_en=None).exists():
+        return []
+    return [f for f in armar(cliente, hoy)[0] if f['estado'] == PROPUESTO]
 
 
 class Propuestas(Gestion):
@@ -66,15 +79,15 @@ class Propuestas(Gestion):
         p, fila = self._una(pk)
         if estado not in (APROBADO, RECHAZADO):
             raise ValidationError('No se entendió qué hacer.')
-        if queda != str(fila['importe']):
-            raise ValidationError('El importe cambió mientras lo mirabas. Fijate y volvé a decidir.')
-        p.estado, p.importe, p.moneda, p.resuelto_en, p.resuelto_por = estado, fila['importe'], fila['moneda'], timezone.now(), self.acceso.usuario
+        if queda != huella(fila):
+            raise ValidationError('Ese pago cambió mientras lo mirabas. Fijate y volvé a decidir.')
+        p.estado, p.importe, p.moneda, p.quien, p.resuelto_en, p.resuelto_por = estado, fila['importe'], fila['moneda'], fila['quien'], timezone.now(), self.acceso.usuario
         self.acceso.guardar(p)
         return fila
 
     @transaction.atomic
     def aprobar_todo(self, vistas):
-        """Solo lo que estaba a la vista, con el importe que se vio."""
+        """Solo lo que estaba a la vista, como se vio."""
         filas = [self.decidir(pk, APROBADO, queda) for pk, _, queda in (v.partition(' ') for v in dict.fromkeys(vistas))]
         if not filas:
             raise ValidationError('No hay nada para aprobar.')

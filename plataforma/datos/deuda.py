@@ -29,13 +29,14 @@ def prestamos(cliente, hoy):
     lista = []
     for (banco, empresa, linea), cuotas in grupos.items():
         por_venir = [c for c in cuotas if c['fecha'] >= hoy]
-        capital = sum((c['capital'] or CERO for c in cuotas), CERO)
+        # Si a una cuota le falta el dato, la suma sería una parte y parecería el total.
+        entero = lambda campo: sum((c[campo] for c in cuotas), CERO) if all(c[campo] is not None for c in cuotas) else None
         proxima = por_venir[0] if por_venir else None
         resto = sum((c['capital'] or CERO for c in por_venir), CERO)
         # Entre una cuota y la siguiente hay un período: con una sola no se sabe de cuántos días es.
         dias = (por_venir[1]['fecha'] - por_venir[0]['fecha']).days if len(por_venir) > 1 else None
         tasa = proxima['interes'] / resto * 365 / dias * 100 if proxima and proxima['interes'] and resto and dias and 5 <= dias <= 370 and all(c['capital'] for c in por_venir) else None
-        lista.append(dict(banco=banco, empresa=empresa, linea=linea, cuotas=len(cuotas), capital=capital, interes=sum((c['interes'] or CERO for c in cuotas), CERO), total=sum((c['importe'] for c in cuotas), CERO),
+        lista.append(dict(banco=banco, empresa=empresa, linea=linea, cuotas=len(cuotas), capital=entero('capital'), interes=entero('interes'), total=sum((c['importe'] for c in cuotas), CERO),
                           vencido=sum((c['importe'] for c in cuotas if c['fecha'] < hoy), CERO), vencidas=sum(c['fecha'] < hoy for c in cuotas), proxima=proxima, termina=cuotas[-1]['fecha'], tasa=tasa))
     return sorted(lista, key=lambda p: -p['total'])
 
@@ -67,18 +68,18 @@ def costo(cliente, hoy):
 
 
 def en_dolares(cliente, hoy):
-    """Lo que hay que pagar en dólares, por fecha, contra los que hay. None si no hay nada."""
+    """Lo que hay que pagar en dólares, por fecha, contra los que hay. None si no hay nada. Sin un saldo informado no se dice cuánto falta."""
     from .gestion import por_pagar
-    filas = [f for f in por_pagar(cliente, hoy) if f['moneda'] == 'USD' and f['importe'] > 0]
+    filas = [f for f in por_pagar(cliente, hoy) if f['moneda'] == 'USD' and f['importe'] > 0 and not f.get('aparte')]
     if not filas:
         return None
-    hay = next((g['total'] for g in cajas(cliente, hoy) if g['moneda'] == 'USD' and g['total'] is not None), CERO)
+    hay = next((g['total'] for g in cajas(cliente, hoy) if g['moneda'] == 'USD' and g['total'] is not None), None)
     filas.sort(key=lambda f: f['cuando'] or date.max)
-    queda = hay
+    total = CERO
     for f in filas:
-        queda -= f['importe']
-        f['queda'] = queda
-    return dict(hay=hay, total=hay - queda, faltan=max(-queda, CERO), filas=filas)
+        total += f['importe']
+        f['queda'] = None if hay is None else hay - total
+    return dict(hay=hay, total=total, faltan=None if hay is None else max(total - hay, CERO), filas=filas)
 
 
 def contado_o_cheque(importe, descuento, dias, tasa, cae):

@@ -23,6 +23,20 @@ def meses(cliente):
     return [f'{x:%Y-%m}' for x in fechas]
 
 
+def por_pago(ventas):
+    """Una compra de varias cosas son varias ventas con un solo pago: se miran juntas, porque lo que entra es uno."""
+    grupo_de, grupos = {}, []
+    for v in ventas:
+        suyos = [v]
+        for g in {id(g): g for i in v.ids_pago_mp if (g := grupo_de.get(str(i)))}.values():
+            suyos = g + suyos
+            grupos = [x for x in grupos if x is not g]
+        grupos.append(suyos)
+        for x in suyos:
+            grupo_de.update({str(i): suyos for i in x.ids_pago_mp})
+    return grupos
+
+
 def del_mes(cliente, mes, hoy):
     desde, hasta = limites_mes(mes)
     ventas = [v for v in m.Venta.objects.filter(cliente=cliente, canal=m.Venta.Canal.ML, moneda='ARS', fecha__date__gte=desde, fecha__date__lt=hasta).order_by('fecha', 'pk').prefetch_related('items') if not motivo_exclusion(v)]
@@ -32,26 +46,29 @@ def del_mes(cliente, mes, hoy):
     suma = defaultdict(Decimal)
     r, cuantas, mirar = dict(ventas=len(ventas)), defaultdict(int), []
     for v in ventas:
-        pagos = [str(i) for i in v.ids_pago_mp]
-        liberado, falta = sum((entro[i] for i in pagos if i in entro), CERO), not pagos or any(i not in entro for i in pagos)
         suma['vendido'] += v.bruto
         suma['cargos'] += v.cargos
         suma['esperado'] += v.total
+    for juntas in por_pago(ventas):
+        v, pagos = juntas[0], {str(i) for x in juntas for i in x.ids_pago_mp}
+        total = sum((x.total for x in juntas), CERO)
+        liberado, falta = sum((entro[i] for i in pagos if i in entro), CERO), not pagos or any(i not in entro for i in pagos)
         suma['entro'] += liberado
-        diferencia, es_flex = liberado - v.total, v.forma_entrega.casefold().strip() == FLEX
-        fila = dict(venta=v.id_externo, fecha=v.fecha, titulo=next((i.titulo for i in v.items.all() if i.titulo), ''), esperado=v.total, entro=liberado, diferencia=diferencia)
+        diferencia, es_flex, n = liberado - total, any(x.forma_entrega.casefold().strip() == FLEX for x in juntas), len(juntas)
+        titulo = next((i.titulo for x in juntas for i in x.items.all() if i.titulo), '')
+        fila = dict(venta=v.id_externo, fecha=v.fecha, titulo=titulo + f' y {n - 1} más' * (n > 1), esperado=total, entro=liberado, diferencia=diferencia)
         if falta:
             suma['pendiente'] += -diferencia
-            cuantas['pendiente'] += 1
+            cuantas['pendiente'] += n
             if (hoy - v.fecha.date()).days > TARDA and -diferencia >= MINIMO:
                 mirar.append(dict(fila, motivo='demora'))
         elif abs(diferencia) <= IGUAL:
-            cuantas['igual'] += 1
+            cuantas['igual'] += n
         else:
             clase = 'flex' if es_flex else 'otras'
             suma[clase] += diferencia
-            cuantas[clase] += 1
-            if not es_flex and -diferencia >= max(MINIMO, v.bruto * PARTE):
+            cuantas[clase] += n
+            if not es_flex and -diferencia >= max(MINIMO, sum((x.bruto for x in juntas), CERO) * PARTE):
                 mirar.append(dict(fila, motivo='menos'))
     suma['otros'] = suma['esperado'] - suma['vendido'] - suma['cargos']
     return dict(r, suma=suma, cuantas=cuantas, mirar=sorted(mirar, key=lambda f: f['diferencia']))

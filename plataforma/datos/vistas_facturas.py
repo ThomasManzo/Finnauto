@@ -13,7 +13,7 @@ from django.utils.safestring import mark_safe
 
 from . import arca, models as m
 from .acceso import es_del_equipo
-from .facturas import A_MONOTRIBUTO, CLASES, CONCEPTOS, CONDICIONES, CREDITO, CUIT, DE_TIPO, DNI, CIRCUITOS, FACTURA, FINAL, IVA, MONOTRIBUTO, PRODUCTOS, RENGLONES, SIN_IVA, Facturador, es_mipyme, titulo
+from .facturas import A_MONOTRIBUTO, CLASES, CONCEPTOS, CONDICIONES, CREDITO, CUIT, DE_TIPO, DNI, CIRCUITOS, FACTURA, FINAL, IVA, MONOTRIBUTO, PRODUCTOS, RENGLONES, SIN_IVA, Facturador, es_mipyme, falta_cambio, titulo
 from .lectura import con_guiones
 from .tablas import mostrar
 from .vistas import anotar, menu
@@ -125,7 +125,7 @@ def papel(f, emisor):
     filas = [dict(detalle=r['detalle'], cantidad=cantidad(r['cantidad']), iva=dict(TASAS).get(r['iva'], ''), subtotal=plata(r['neto' if letra == 'A' else 'final']),
                   unidad=plata((Decimal(r['neto' if letra == 'A' else 'final']) / Decimal(r['cantidad'])).quantize(Decimal('0.01')))) for r in f.renglones]
     qr = ''
-    if f.cae:
+    if f.cae and not falta_cambio(f):
         # Lo dibuja esta máquina con los datos de ARCA: no hay nada escrito por una persona adentro.
         svg = zxingcpp.create_barcode(arca.direccion_qr(f, e), zxingcpp.BarcodeFormat.QRCode).to_svg(add_quiet_zones=False)
         svg = svg[svg.index('<svg'):]
@@ -169,4 +169,4 @@ def factura(request, cliente, acceso, pk):
     notas = [en_lista(n) for n in f.notas.filter(borrado_en=None).order_by('pk')]
     es_de_cobrar = puede and f.estado == 'autorizada' and f.ambiente != arca.PRUEBA and DE_TIPO[f.tipo][1] == FACTURA and not m.Comprobante.objects.filter(cliente=cliente, envio=facturador.envio_cobro(f)).exists()
     return render(request, 'datos/factura.html', dict(menu(request, cliente, 'facturas'), hecho=request.session.pop('hecho', None), error=error, puede=puede, cobrar=es_de_cobrar, vence=f.vence or f.fecha, es_prueba=f.ambiente == arca.PRUEBA, f=f, titulo=titulo(f), papel=papel(f, facturador.emisor()), notas=notas, conectado=arca.conectado(),
-                                                      es_factura=DE_TIPO[f.tipo][1] == FACTURA), status=400 if error else 200)
+                                                      es_factura=DE_TIPO[f.tipo][1] == FACTURA, falta_cambio=falta_cambio(f)), status=400 if error else 200)

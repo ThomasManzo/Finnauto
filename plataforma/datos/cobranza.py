@@ -77,7 +77,7 @@ def deudores(cliente, hoy):
         dias = max((hoy - f['fecha']).days for f in vencidas)
         estado = 'prometio' if promesa and promesa >= hoy else 'fallo' if promesa else 'esperar' if ultimo and (hoy - ultimo.dia).days < ESPERA else 'reclamar'
         lista.append(dict(clave=clave, codigo=codigo(clave), quien=vencidas[-1]['quien'], filas=filas, vencidas=sorted(vencidas, key=lambda f: f['fecha']), debe=suma(vencidas, 'ARS'), dolares=suma(vencidas, 'USD'),
-                          por_vencer=suma([f for f in filas if f['fecha'] >= hoy], 'ARS'), dias=dias, ultimo=ultimo, promesa=promesa, estado=estado, reclamos=reclamos[clave], contacto=contactos.get(clave), demora=tarda.get(clave)))
+                          por_vencer=suma([f for f in filas if f['fecha'] >= hoy], 'ARS'), dolares_por_vencer=suma([f for f in filas if f['fecha'] >= hoy], 'USD'), dias=dias, ultimo=ultimo, promesa=promesa, estado=estado, reclamos=reclamos[clave], contacto=contactos.get(clave), demora=tarda.get(clave)))
     return sorted(lista, key=lambda d: (-d['debe'], -d['dolares'], d['quien']))
 
 

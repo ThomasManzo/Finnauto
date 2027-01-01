@@ -39,6 +39,10 @@ class MesPrueba(Base):
         self.assertEqual(self.client.get(URL + '?mes=2026-11').context['filas'][0]['puesto'], 400)
         self.post(URL, categoria='FLETES', importe='')
         self.assertIsNone(self.client.get(URL).context['filas'][0]['puesto'])
+        self.banco('2026-12-07', 800, categoria='FLETES')  # Volvió más de lo que se gastó.
+        self.post(URL, categoria='FLETES', importe='600')
+        f, = self.client.get(URL).context['filas']
+        self.assertEqual((f['real'], f['queda'], f['por_ciento']), (0, 600, 0))
         self.post(URL, 400, categoria='FLETES', importe='mucho')
         self.post(URL, 400, categoria='OTRA', importe='1')
 
@@ -123,5 +127,7 @@ class MesPrueba(Base):
         persona = get_user_model().objects.create_user(username='operativo')
         m.Membresia.objects.create(cliente=self.a, usuario=persona, rol='admin')
         self.client.force_login(persona)
-        for url in ('presupuesto', 'revisar', 'cierre'):
-            self.assertEqual(self.client.get(f'/c/a/mes/{url}/').status_code, 404)
+        for url in ('mes/presupuesto', 'mes/revisar', 'mes/cierre', 'conexiones', 'iva', 'impuestos/fechas'):
+            self.assertEqual(self.client.get(f'/c/a/{url}/').status_code, 404, url)
+        for url in ('pagos', 'cobros', 'gastos'):
+            self.assertEqual(self.client.get(f'/c/a/{url}/').status_code, 200, url)

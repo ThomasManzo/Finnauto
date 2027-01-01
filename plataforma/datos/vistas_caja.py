@@ -42,7 +42,7 @@ def deuda(request, cliente, acceso):
     hoy = timezone.localdate()
     lista, rojo, (costos, meses) = prestamos(cliente, hoy), en_rojo(cliente, hoy), costo(cliente, hoy)
     suma = lambda campo: sum((p[campo] for p in lista), Decimal(0))
-    total_mes = [sum(v[n] for _, v in costos) for n in range(len(meses))]
+    total_mes = [sum((v[n] for _, v in costos), Decimal(0)) for n in range(len(meses))]
     numeros = [('Préstamos', grande(suma('total')), f"{len(lista)} préstamo{'s' * (len(lista) != 1)}", '')] * bool(lista) + [('Cuotas vencidas', grande(suma('vencido')), f"{sum(p['vencidas'] for p in lista)} cuotas", 'rojo')] * bool(suma('vencido')) + [
         ('Descubierto usado', grande(sum((c['usa'] for c in rojo), Decimal(0))), ', '.join(c['nombre'] for c in rojo), 'rojo')] * bool(rojo) + [
         ('Costo por mes', grande(sum(total_mes, Decimal(0)) / max(len(meses), 1)), f"promedio de {len(meses)} mes{'es' * (len(meses) > 1)}, sin las cuotas", '')] * bool(costos)
@@ -61,8 +61,8 @@ def dolares(request, cliente, acceso):
     oficial = next((x['fila'] for x in cotizaciones(cliente, hoy) if x['tipo'] == 'oficial' and x['fila'].venta), None)
     usd = lambda v: dict(importe(v, 'USD'), corto=importe(v, 'USD')['corto'].removesuffix(',00'))
     if d:
-        d = dict(d, numeros=[('Hay que pagar', usd(d['total']), ''), ('Hay', usd(d['hay']), ''), ('Faltan', usd(d['faltan']), 'rojo' if d['faltan'] else 'verde')], en_pesos=grande(d['faltan'] * oficial.venta) if oficial and d['faltan'] else None,
-                 filas=[dict(f, texto=mostrar(f['importe'], 'n', 'USD'), texto_queda=mostrar(abs(f['queda']), 'n', 'USD'), falta=f['queda'] < 0) for f in d['filas']])
+        d = dict(d, numeros=[('Hay que pagar', usd(d['total']), '')] + ([] if d['hay'] is None else [('Hay', usd(d['hay']), ''), ('Faltan', usd(d['faltan']), 'rojo' if d['faltan'] else 'verde')]), en_pesos=grande((d['total'] if d['hay'] is None else d['faltan']) * oficial.venta) if oficial and d['faltan'] != 0 else None,
+                 filas=[dict(f, texto=mostrar(f['importe'], 'n', 'USD'), texto_queda='' if f['queda'] is None else mostrar(abs(f['queda']), 'n', 'USD'), falta=f['queda'] is not None and f['queda'] < 0) for f in d['filas']])
     anotar(acceso, cliente, m.Carga, len(d['filas']) if d else 0)
     return render(request, 'datos/dolares.html', dict(menu(request, cliente, 'caja', solapa='dolares'), d=d, oficial=oficial and mostrar(oficial.venta, 'n', 'ARS')))
 

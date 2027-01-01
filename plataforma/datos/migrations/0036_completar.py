@@ -27,7 +27,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='factura',
             name='cambio',
-            field=models.DecimalField(decimal_places=2, max_digits=18, null=True),
+            field=models.DecimalField(decimal_places=6, max_digits=18, null=True),
         ),
         migrations.AddField(
             model_name='factura',

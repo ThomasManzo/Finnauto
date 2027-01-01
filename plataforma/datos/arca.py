@@ -252,7 +252,7 @@ def consultar(cuit, punto, tipo, numero):
     r = next(iter(todos(raiz, 'ResultGet')), None)
     try:
         entero, plata = (lambda n: None if dato(r, n) is None else int(dato(r, n))), (lambda n: None if dato(r, n) is None else Decimal(dato(r, n)))
-        return dict(moneda=dato(r, 'MonId'), documento_tipo=entero('DocTipo'), concepto=entero('Concepto'), neto=plata('ImpNeto'), exento=plata('ImpOpEx'), iva=plata('ImpIVA'), documento=int(dato(r, 'DocNro')), total=Decimal(dato(r, 'ImpTotal')), fecha=dia(dato(r, 'CbteFch')), cae=dato(r, 'CodAutorizacion') or '', vence=dia(dato(r, 'FchVto')), aprobado=dato(r, 'Resultado') == 'A')
+        return dict(moneda=dato(r, 'MonId') or None, cambio=plata('MonCotiz'), documento_tipo=entero('DocTipo'), concepto=entero('Concepto'), neto=plata('ImpNeto'), exento=plata('ImpOpEx'), iva=plata('ImpIVA'), documento=int(dato(r, 'DocNro')), total=Decimal(dato(r, 'ImpTotal')), fecha=dia(dato(r, 'CbteFch')), cae=dato(r, 'CodAutorizacion') or '', vence=dia(dato(r, 'FchVto')), aprobado=dato(r, 'Resultado') == 'A')
     except (TypeError, ValueError, InvalidOperation):
         raise SinRespuesta('No se entiende lo que contestó ARCA.') from None
 

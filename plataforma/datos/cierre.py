@@ -82,7 +82,9 @@ class Cierre(Gestion):
                 fila.creado, fila.creado_por = timezone.now(), self.acceso.usuario
             self.acceso.guardar(fila)
 
+    @transaction.atomic
     def cerrar(self, mes, hecho):
+        self._trabar()  # Antes de mirar: que nadie desmarque un paso mientras se cierra.
         lista, _ = pasos(self.cliente, mes, self.hoy)
         if hecho and mes >= self.hoy.replace(day=1):
             raise ValidationError('El mes todavía no terminó.')

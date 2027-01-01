@@ -8,7 +8,7 @@ from datos import cobranza, models as m
 from datos.cuentas import COBRAR
 from datos.pruebas import test_gestion
 from datos.pruebas.test_inicio import HOY, ZONA
-from datos.propuestas import armar
+from datos.propuestas import armar, huella, por_decidir
 
 
 class Base(TestCase):
@@ -48,6 +48,15 @@ class CobranzaPrueba(Base):
     def termina(self, *casos):
         r = self.client.get('/c/a/caja/', dict(si=casos))
         return {d['fecha']: d['termina'] for d in r.context['detalle']}, [c['codigo'] for c in r.context['casos']]
+
+    def test_dolares_aparte(self):
+        for n, dias, importe in ((1, -10, 1000), (2, 20, 300)):
+            m.Comprobante.objects.create(cliente=self.a, tipo='cobrar', quien='Exterior', importe=importe, moneda='USD', fecha=HOY - timedelta(days=30), vence=HOY + timedelta(days=dias), creado_por=self.usuario)
+        r = self.client.get('/c/a/cobros/reclamar/')
+        self.assertEqual([[i['corto'].replace('\xa0', ' ') for i in sumas] for _, sumas, _, _ in r.context['numeros'][:2]], [['US$ 1.000']] * 2)
+        self.assertContains(self.client.get(self.ficha()), '300,00')
+        self.factura(1, -10, '50', 'Uno')
+        self.assertEqual(len(self.client.get('/c/a/cobros/reclamar/').context['numeros'][0][1]), 2)
 
     def test_orden_y_estados(self):
         self.factura(1, -10, '300', 'Uno')
@@ -128,6 +137,9 @@ class AprobarPrueba(Base):
     def proponer(self, *filas, estado=302):
         return self.post(estado, accion='proponer', dia=str(HOY), pago=[f'{f.solapa} {f.clave}' for f in filas])
 
+    def visto(self, pk):
+        return next(huella(f) for f in armar(self.a, HOY)[0] if f['propuesta'].pk == pk)
+
     def estados(self):
         return [(f['quien'], f['estado'], f['importe']) for f in armar(self.a, HOY)[0]]
 
@@ -136,14 +148,14 @@ class AprobarPrueba(Base):
         self.entrar('admin')
         self.proponer(uno, dos, tres)
         p = {x.quien: x.pk for x in m.Propuesta.objects.all()}
-        self.assertEqual(self.client.post(self.URL, dict(accion='aprobar', propuesta=p['Uno'], queda='100')).status_code, 403)
+        self.assertEqual(self.client.post(self.URL, dict(accion='aprobar', propuesta=p['Uno'], queda=self.visto(p['Uno']))).status_code, 403)
         self.assertNotContains(self.client.get(self.URL), 'Aprobar todo')
         self.entrar('dueno')
         r = self.client.get(self.URL)
         self.assertContains(r, 'Aprobar todo')
         self.assertEqual([r.context['caja'][k]['exacto'].replace('\xa0', ' ') for k in ('hoy', 'todo', 'queda')], ['$ 1.000,00', '$ 600,00', '$ 400,00'])
-        self.post(accion='aprobar', propuesta=p['Uno'], queda='100')
-        self.post(accion='rechazar', propuesta=p['Dos'], queda='200')
+        self.post(accion='aprobar', propuesta=p['Uno'], queda=self.visto(p['Uno']))
+        self.post(accion='rechazar', propuesta=p['Dos'], queda=self.visto(p['Dos']))
         self.post(accion='postergar', propuesta=p['Tres'], dia=str(HOY + timedelta(days=20)))
         self.assertEqual(self.estados(), [('Uno', 'aprobado', 100), ('Dos', 'rechazado', 200)])
         self.assertIn(('Tres', 300, '2027-01-11'), self.lista())
@@ -154,14 +166,25 @@ class AprobarPrueba(Base):
         f = self.tango(1, 2)
         self.proponer(f)
         pk = m.Propuesta.objects.get().pk
-        self.post(400, accion='aprobar', propuesta=pk, queda='99')
-        self.post(accion='todo', visto=[f'{pk} 100'])
+        bien = self.visto(pk)
+        for malo in ('99', '100', bien.replace('ARS', 'USD'), bien.replace('INVENTADO', 'CAMBIADO')):
+            self.assertNotEqual(malo, bien)
+            self.post(400, accion='aprobar', propuesta=pk, queda=malo)
+            self.post(400, accion='todo', visto=[f'{pk} {malo}'])
+        self.assertEqual(len(por_decidir(self.a, HOY)), 1)
+        self.post(accion='todo', visto=[f'{pk} {bien}'])
+        self.assertEqual(por_decidir(self.a, HOY), [])
         self.pagar(f, '40')
         self.assertEqual(self.estados(), [('Proveedor inventado', 'aprobado', 60)])
         self.deshacer()
         m.Carga.objects.filter(pk=f.pk).update(datos=dict(f.datos, pendiente='150', total='150'))
         self.assertEqual(self.estados(), [('Proveedor inventado', 'propuesto', 150)])
-        self.assertContains(self.client.get(self.URL), 'Cambió el importe')
+        self.assertEqual(len(por_decidir(self.a, HOY)), 1)
+        r = self.client.get(self.URL)
+        self.assertContains(r, 'Cambió')
+        self.assertContains(r, 'class="numerito"')
+        m.Carga.objects.filter(pk=f.pk).update(datos=dict(f.datos, proveedor='Otro'))
+        self.assertEqual(self.estados(), [('Otro', 'propuesto', 100)])
         m.Carga.objects.filter(pk=f.pk).update(datos=f.datos)
         self.pagar(f)
         self.assertEqual(self.estados(), [])

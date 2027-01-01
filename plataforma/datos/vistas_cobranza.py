@@ -33,14 +33,19 @@ def presentar(d, hoy):
     return dict(d, chips=chips, texto=mostrar(d['debe'], 'n', 'ARS') if d['debe'] or not d['dolares'] else '', texto_dolares=mostrar(d['dolares'], 'n', 'USD') if d['dolares'] else '', cuantas=len(d['vencidas']))
 
 
+def sumas(suyos):
+    """Pesos y dólares no se suman: uno por moneda, y los pesos solos si no hay nada."""
+    en_pesos, dolares = (sum((d[k] for d in suyos), Decimal(0)) for k in ('debe', 'dolares'))
+    usd = dict(importe(dolares, 'USD'), corto=importe(dolares, 'USD')['corto'].removesuffix(',00'))
+    return [grande(en_pesos)] * bool(en_pesos or not dolares) + [usd] * bool(dolares)
+
+
 @pantalla('cobros')
 def reclamar(request, cliente, acceso):
     hoy = timezone.localdate()
     todos = deudores(cliente, hoy)
-    suma = lambda *estados: sum((d['debe'] for d in todos if d['estado'] in estados), Decimal(0))
-    numeros = [('Vencido', grande(sum((d['debe'] for d in todos), Decimal(0))), len(todos), 'rojo'), ('Para reclamar', grande(suma('fallo', 'reclamar')), sum(d['estado'] in ('fallo', 'reclamar') for d in todos), ''),
-               ('Prometido', grande(suma('prometio')), sum(d['estado'] == 'prometio' for d in todos), 'verde')]
-    secciones = [dict(nombre=nombre, rojo=rojo, suma=grande(sum((d['debe'] for d in suyos), Decimal(0))), filas=[presentar(d, hoy) for d in suyos])
+    numeros = [(nombre, sumas(suyos), len(suyos), color) for nombre, estados, color in (('Vencido', None, 'rojo'), ('Para reclamar', ('fallo', 'reclamar'), ''), ('Prometido', ('prometio',), 'verde')) for suyos in [[d for d in todos if estados is None or d['estado'] in estados]]]
+    secciones = [dict(nombre=nombre, rojo=rojo, sumas=sumas(suyos), filas=[presentar(d, hoy) for d in suyos])
                  for estado, nombre, rojo in SECCIONES if (suyos := [d for d in todos if d['estado'] == estado])]
     anotar(acceso, cliente, m.Reclamo, len(todos))
     return render(request, 'datos/cobranza.html', dict(base(request, cliente, acceso, COBROS), reclamar_a_la_vista=True, numeros=numeros, secciones=secciones))
@@ -76,5 +81,5 @@ def deudor(request, cliente, acceso, codigo_deudor):
     texto, contacto = mensaje(d, cliente.nombre), d['contacto']
     anotar(acceso, cliente, m.Reclamo, len(d['reclamos']))
     return render(request, 'datos/deudor.html', dict(base(request, cliente, acceso, COBROS), d=presentar(d, hoy), contacto=contacto, mensaje=texto, whatsapp=direccion_de_whatsapp(contacto.telefono if contacto else '', texto),
-        vencidas=[dict(f, texto=mostrar(f['importe'], 'n', f['moneda']), dias=(hoy - f['fecha']).days) for f in d['vencidas']], por_vencer=importe(d['por_vencer'], 'ARS') if d['por_vencer'] else None,
+        vencidas=[dict(f, texto=mostrar(f['importe'], 'n', f['moneda']), dias=(hoy - f['fecha']).days) for f in d['vencidas']], por_vencer=' y '.join(mostrar(v, 'n', moneda) for v, moneda in ((d['por_vencer'], 'ARS'), (d['dolares_por_vencer'], 'USD')) if v),
         ve_situacion=acceso.es_interno() and bcra.prendida(), situacion=bcra.presentar(contacto) if acceso.es_interno() else None, formas=m.Contacto.Paga.choices, puesto=request.POST, error=error), status=400 if error else 200)

@@ -364,25 +364,26 @@ def avisos_impuestos(cliente, hoy):
     for x in proximos(cliente, hoy, hoy + timedelta(days=DIAS_AVISO)):
         dias, cuanto = (x['vence'] - hoy).days, plata(importe(x['importe'], 'ARS')['corto']) if x['importe'] is not None else None
         verbo = 'Venció' if dias < 0 else 'Vence'
-        avisos.append(dict(orden=(0 if dias <= 1 else 1, x['vence']), titulo=format_html('{}: {}', x['impuesto'], cuanto or 'falta el importe'), detalle=f"De {x['periodo']:%m/%Y}. {verbo} {en_palabras(dias)}, el {dia_y_mes(x['vence'])}.",
-            chip='Vencido' if dias < 0 else f'Vence {en_palabras(dias)}' if dias <= 1 else f"Vence el {dia_corto(x['vence'])}", cabeza=cuanto or 'Falta el importe', bajada=f"{x['impuesto']} de {x['periodo']:%m/%Y}",
+        avisos.append(dict(orden=(0 if dias <= 1 else 1, x['vence']), titulo=format_html('{}: {}', x['impuesto'], cuanto or 'falta el importe'), detalle=f"De {x['periodo']:%m/%Y}{', aproximado' * x['aproximado']}. {verbo} {en_palabras(dias)}, el {dia_y_mes(x['vence'])}.",
+            chip='Vencido' if dias < 0 else f'Vence {en_palabras(dias)}' if dias <= 1 else f"Vence el {dia_corto(x['vence'])}", cabeza=cuanto or 'Falta el importe', bajada=f"{x['impuesto']} de {x['periodo']:%m/%Y}" + ', aproximado' * x['aproximado'],
             enlace=reverse('fechas_impuestos', args=[cliente.codigo]), accion='Ver impuestos'))
     return avisos
 
 
-def avisos_decidir(cliente):
-    filas = list(m.Propuesta.objects.filter(cliente=cliente, borrado_en=None, estado=m.Propuesta.Estado.PROPUESTO).order_by('dia'))
+def avisos_decidir(cliente, hoy):
+    from .propuestas import por_decidir
+    filas = sorted(por_decidir(cliente, hoy), key=lambda f: f['propuesta'].dia)
     if not filas:
         return []
     suma = ' y '.join(mostrar(v, 'n', moneda) for moneda, v in sorted(sumar_monedas(filas).items()))
     pagos_ = f"{len(filas)} pago{'s' * (len(filas) > 1)}"
-    return [dict(orden=(1, filas[0].dia), titulo=f'{pagos_} para aprobar', detalle=f'Son {suma}.', chip='Para aprobar', cabeza=plata(suma), bajada=pagos_, enlace=reverse('aprobar', args=[cliente.codigo]), accion='Decidir')]
+    return [dict(orden=(1, filas[0]['propuesta'].dia), titulo=f'{pagos_} para aprobar', detalle=f'Son {suma}.', chip='Para aprobar', cabeza=plata(suma), bajada=pagos_, enlace=reverse('aprobar', args=[cliente.codigo]), accion='Decidir')]
 
 
 def sumar_monedas(filas):
     suma = defaultdict(Decimal)
     for f in filas:
-        suma[f.moneda] += f.importe
+        suma[f['moneda']] += f['importe']
     return suma
 
 
@@ -578,7 +579,7 @@ def pantalla_inicio(cliente, interno=True):
     fuentes = panel_bajadas([dict(id=cliente.pk, nombre=cliente.nombre)])[0]['fuentes']
     lista_pagos, contenedores = pagos(cliente, hoy), contenedores_en_camino(cliente)
     tango = resumen_inicio(cliente, hoy) if tiene_tango(cliente) else None
-    avisos = por_resolver(cliente, fuentes, lista_pagos, contenedores, hoy, avisos_caja(cliente, hoy, dias) + avisos_impuestos(cliente, hoy) + avisos_decidir(cliente) + avisos_revisar(cliente, hoy) + avisos_tango(cliente, tango, hoy) + avisos_cobros(cliente, hoy) + avisos_listas(cliente, hoy) + avisos_cheques(cliente, hoy) + avisos_cruce(cliente, hoy), interno)
+    avisos = por_resolver(cliente, fuentes, lista_pagos, contenedores, hoy, avisos_caja(cliente, hoy, dias) + avisos_impuestos(cliente, hoy) + avisos_decidir(cliente, hoy) + avisos_revisar(cliente, hoy) + avisos_tango(cliente, tango, hoy) + avisos_cobros(cliente, hoy) + avisos_listas(cliente, hoy) + avisos_cheques(cliente, hoy) + avisos_cruce(cliente, hoy), interno)
 
     ultima = m.Venta.objects.filter(cliente=cliente, fecha__date__lte=hoy).aggregate(fecha=Max('fecha'))['fecha']
     mes, datos, cinta = None, None, cinta_publica(cliente, hoy)

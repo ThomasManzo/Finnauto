@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from . import arca, models as m
 from .acceso import es_del_equipo
-from .gestion import Gestion, leer_dia, leer_importe
+from .gestion import COBRO, Gestion, leer_dia, leer_importe
 
 INSCRIPTO, EXENTO, FINAL, MONOTRIBUTO = 1, 4, 5, 6
 CONDICIONES = {FINAL: 'Consumidor final', INSCRIPTO: 'Responsable inscripto', MONOTRIBUTO: 'Monotributo', EXENTO: 'IVA exento'}
@@ -49,6 +49,10 @@ def letra_de(condicion_emisor, condicion_receptor):
 
 def es_mipyme(f):
     return f.tipo > MIPYME
+
+
+def falta_cambio(f):
+    return f.estado == E_.AUTORIZADA and f.moneda != 'ARS' and not f.cambio
 
 
 def habil_anterior(dia):
@@ -185,6 +189,8 @@ class Facturador(Gestion):
             if letra == 'A' and quien['documento_tipo'] != CUIT:
                 raise ValidationError('Para una factura A hace falta el CUIT.')
         mipyme = es_mipyme(asociada) if asociada else bool(datos.get('mipyme'))
+        if mipyme and clase == DEBITO and datos.get('anula'):
+            raise ValidationError('Una factura rechazada se anula con una nota de crédito.')
         moneda = asociada.moneda if asociada else datos.get('moneda') or 'ARS'
         if moneda not in MONEDAS:
             raise ValidationError('Elegí la moneda.')
@@ -265,12 +271,13 @@ class Facturador(Gestion):
         precio = leer_importe(r.get('precio'), f'el precio de «{detalle}»')
         return dict(detalle=detalle, cantidad=leer_cantidad(r.get('cantidad') or '1'), precio=precio, iva=tasa)
 
-    def sin_devolver(self, factura, menos=None):
-        """Lo que falta anular de una factura: su total más las notas de débito, menos las de crédito que ya existen, aunque estén en borrador."""
+    def sin_devolver(self, factura, menos=None, firmes=False):
+        """Lo que falta anular de una factura: su total más las notas de débito, menos las de crédito que ya existen, aunque estén en borrador. `firmes`: solo las autorizadas."""
         queda = factura.total
         for n in m.Factura.objects.filter(cliente=self.cliente, asociada=factura, borrado_en=None).exclude(pk=menos if str(menos or '').isdigit() else None):
             clase = DE_TIPO[n.tipo][1]
-            queda += -n.total if clase == CREDITO else n.total if n.estado == E_.AUTORIZADA else 0
+            autorizada = n.estado == E_.AUTORIZADA
+            queda += (0 if firmes and not autorizada else -n.total) if clase == CREDITO else n.total if autorizada else 0
         return queda
 
     def _cabe(self, factura, total, menos=None):
@@ -345,7 +352,25 @@ class Facturador(Gestion):
             return f
         for k, v in cambios.items():
             setattr(f, k, v)
-        return self.acceso.guardar(f)
+        self.acceso.guardar(f)
+        if f.estado == E_.AUTORIZADA and f.asociada and f.ambiente != arca.PRUEBA:
+            self._descontar(f)
+        return f
+
+    def _descontar(self, nota):
+        """La factura ya estaba en «Por cobrar» cuando salió la nota: se cobra más o menos, también sobre lo que ya se cobró en parte."""
+        c = m.Comprobante.objects.filter(cliente=self.cliente, envio=self.envio_cobro(nota.asociada), borrado_en=None).first()
+        if c is None:
+            return
+        cambia = -nota.total if DE_TIPO[nota.tipo][1] == CREDITO else nota.total
+        if c.importe + cambia <= 0:
+            c.borrado_en = timezone.now()
+        else:
+            c.importe += cambia
+            for x in m.Marca.objects.filter(cliente=self.cliente, origen=COBRO, clave=str(c.pk), tipo=m.Marca.Tipo.PAGO, deshecha_en=None):
+                x.figuraba, x.quedaba = x.figuraba + cambia, max(x.quedaba + cambia, Decimal(0))
+                self.acceso.guardar(x)
+        self.acceso.guardar(c)
 
     def _volver(self, pk, motivo):
         return self._anotar(pk, estado=E_.BORRADOR, numero=None, enviada_en=None, motivo=motivo)
@@ -353,7 +378,7 @@ class Facturador(Gestion):
     def emitir(self, pk):
         f = self._empezar(pk)
         try:
-            if f.moneda != 'ARS':
+            if f.moneda != 'ARS' and not f.misma_moneda:  # Si se cobra en dólares, el cambio lo pone ARCA y se le pregunta después.
                 # Una nota va al mismo cambio que su factura.
                 cambio = f.asociada.cambio if f.asociada else arca.cotizacion(f.emisor['cuit'], MONEDAS[f.moneda], habil_anterior(min(f.fecha, self.hoy)))
                 f = self._anotar(pk, cambio=cambio)
@@ -372,11 +397,28 @@ class Facturador(Gestion):
             return self._volver(pk, str(e))
         except arca.ErrorArca as e:
             return self._anotar(pk, motivo=str(e))
-        return self._anotar(pk, estado=E_.AUTORIZADA, cae=r['cae'], cae_vence=r['vence'], motivo=' '.join(r['notas']))
+        return self._traer_cambio(self._anotar(pk, estado=E_.AUTORIZADA, cae=r['cae'], cae_vence=r['vence'], motivo=' '.join(r['notas'])))
+
+    def _traer_cambio(self, f):
+        """El cambio que puso ARCA en una que se cobra en dólares. Si no contesta, la factura ya salió: queda sin imprimir hasta saberlo."""
+        if not falta_cambio(f):
+            return f
+        try:
+            hay = arca.consultar(f.emisor['cuit'], f.punto, f.tipo, f.numero)
+        except arca.ErrorArca:
+            return f
+        if hay and hay['cae'] == f.cae and hay['moneda'] == MONEDAS[f.moneda] and hay['cambio']:
+            f.cambio = hay['cambio']
+            self.acceso.guardar(f)
+        return f
 
     def comprobar(self, pk):
         """Para una que quedó sin confirmar: qué hizo ARCA con ese número."""
         f = self.suya(pk)
+        if f and falta_cambio(f):
+            if falta_cambio(f := self._traer_cambio(f)):
+                raise ValidationError('ARCA todavía no informó el cambio. Probá en un rato.')
+            return f
         if f is None or f.estado != E_.ENVIANDO:
             raise ValidationError('Esa factura no está esperando una respuesta.')
         if timezone.now() - f.enviada_en < ESPERA:
@@ -390,13 +432,15 @@ class Facturador(Gestion):
             return self._anotar(f.pk, motivo=str(e))
         if hay is None and pedir:
             return self._pedir(f)
-        suyo = dict(total=f.total, fecha=f.fecha, documento=int(f.documento or 0), documento_tipo=f.documento_tipo, concepto=f.concepto, neto=f.neto, exento=f.exento, iva=f.iva)
-        es_esta = hay and hay.get('moneda') in (None, MONEDAS[f.moneda]) and hay['aprobado'] and hay['cae'] and all(hay[k] in (None, v) for k, v in suyo.items())
+        suyo = dict(total=f.total, fecha=f.fecha, documento=int(f.documento or 0), documento_tipo=f.documento_tipo, concepto=f.concepto, neto=f.neto, exento=f.exento, iva=f.iva, moneda=MONEDAS[f.moneda])
+        if f.moneda != 'ARS':
+            suyo['cambio'] = hay and hay['cambio'] if f.misma_moneda else f.cambio
+        es_esta = hay and hay['aprobado'] and hay['cae'] and all(hay[k] in (None, v) for k, v in suyo.items())
         if not es_esta:
             return self._volver(f.pk, motivo)
         if any(hay[k] is None for k in suyo):  # Lo que falta podría ser justo lo que la distingue de otra: sigue sin confirmar.
             return self._anotar(f.pk, motivo='ARCA contestó sin todos los datos. Probá de nuevo en un rato.')
-        return self._anotar(f.pk, estado=E_.AUTORIZADA, cae=hay['cae'], cae_vence=hay['vence'], motivo='')
+        return self._anotar(f.pk, estado=E_.AUTORIZADA, cae=hay['cae'], cae_vence=hay['vence'], motivo='', cambio=suyo.get('cambio'))
 
     @transaction.atomic
     def a_cobrar(self, pk, vence):
@@ -407,7 +451,7 @@ class Facturador(Gestion):
             raise ValidationError('Esa factura no se puede pasar a «Por cobrar».')
         if m.Comprobante.objects.filter(cliente=self.cliente, envio=self.envio_cobro(f)).exists():
             raise ValidationError('Esa factura ya está en «Por cobrar».')
-        queda = self.sin_devolver(f)
+        queda = self.sin_devolver(f, firmes=True)
         if queda <= 0:
             raise ValidationError('De esa factura no queda nada para cobrar.')
         vence = leer_dia(vence, 'cuándo vence', f.fecha, self.hoy + timedelta(days=1100), 'El vencimiento no puede ser anterior a la factura.')

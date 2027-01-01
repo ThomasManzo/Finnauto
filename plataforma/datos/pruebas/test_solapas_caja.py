@@ -49,6 +49,17 @@ class SolapasCajaPrueba(Base):
         self.assertContains(r, 'Tenía que entrar y no entró')
         no_paga.delete()
         self.assertEqual(comparar(self.a, dia(7), elegir(self.a, dia(7), 7))['no_entro'], [])
+        self.cobrar(9, 3, '300', 'No paga')  # Otra, del mismo cliente y por lo mismo: no es la que se esperaba.
+        self.assertEqual(comparar(self.a, dia(7), elegir(self.a, dia(7), 7))['no_entro'], [])
+
+    def test_esperado_en_dolares(self):
+        m.Cotizacion.objects.create(cliente=self.a, origen='ejemplo', tipo='oficial', fecha=HOY, compra=1000, venta=1000, fuente='Inventada')
+        self.deuda(dia(3), importe='2', moneda='USD')
+        self.assertTrue(fotografiar(self.a, HOY))
+        self.saldo(self.galicia, dia(6), 1000)
+        self.en(7)
+        c = comparar(self.a, dia(7), elegir(self.a, dia(7), 7))
+        self.assertEqual([x for _, x in c['no_salio']], [2000])
 
     def test_sin_saldo_nuevo_no_compara(self):
         fotografiar(self.a, HOY)
@@ -86,6 +97,12 @@ class SolapasCajaPrueba(Base):
         d = en_dolares(self.a, HOY)
         self.assertEqual((d['hay'], d['total'], d['faltan'], [f['queda'] for f in d['filas']]), (120, 140, 20, [20, -20]))
         self.assertContains(self.client.get('/c/a/caja/dolares/'), 'Faltan')
+        m.SaldoDiario.objects.all().delete()
+        d = en_dolares(self.a, HOY)
+        self.assertEqual((d['hay'], d['total'], d['faltan']), (None, 140, None))
+        r = self.client.get('/c/a/caja/dolares/')
+        self.assertContains(r, 'No hay un saldo en dólares')
+        self.assertNotContains(r, 'Faltan')
 
     def test_contado_o_cheque(self):
         r = contado_o_cheque(Decimal(1000), Decimal(5), 30, Decimal(36), dia(30))
