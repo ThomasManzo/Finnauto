@@ -1,4 +1,5 @@
 """Llevar lo cargado a mano de una plataforma a otra. Datos inventados."""
+import base64
 import json
 from datetime import date, datetime
 from decimal import Decimal
@@ -6,6 +7,7 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from django.apps import apps
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.core.management import call_command
@@ -32,7 +34,7 @@ class CargadoPrueba(TestCase):
 
     def subir(self, cliente, contenido):
         _, leido = iva.leer(ContentFile(contenido, name='recibidos.xlsx'))
-        desde, hasta = iva.periodo(leido)
+        desde, hasta = iva.periodo(leido, date(2026, 12, 31))
         return m.LibroArca.objects.create(cliente=cliente, lado=leido['lado'], nombre='recibidos.xlsx', sha256=f'{desde}', contenido=contenido, cuit=leido['cuit'], desde=desde, hasta=hasta, datos=leido['datos'])
 
     def sacar(self):
@@ -53,6 +55,19 @@ class CargadoPrueba(TestCase):
         self.assertEqual(cobranza.demoras(self.otro), {'DEUDOR INVENTADO': 10})
         self.assertEqual(cobranza.demoras(self.otro), cobranza.demoras(self.cliente))
 
+    def test_traer_de_nuevo_no_cuenta_dos_veces_un_cobro(self):
+        cargado.sumar(self.otro, self.sacar())
+        corrida = m.Corrida.objects.create(cliente=self.otro, fuente='Tango_a_cobrar A', inicio=timezone.now(), fin=timezone.now(), estado='ok')
+        for n, (cliente, suya) in enumerate(((self.cliente, m.Corrida.objects.get(cliente=self.cliente)), (self.otro, corrida))):
+            m.Carga.todos.create(cliente=cliente, solapa='Tango_a_cobrar', clave='nueva', datos=dict(cliente='Deudor inventado', vencimiento='2026-05-01'), corrida_alta=suya, corrida_baja=suya, baja_en=timezone.now())
+        self.assertEqual(len(cobranza.pagadas(self.otro)['DEUDOR INVENTADO']), 4)
+        cargado.sumar(self.otro, self.sacar())
+        self.assertEqual(len(cobranza.pagadas(self.otro)['DEUDOR INVENTADO']), 4)
+
+    def test_todo_lo_que_se_carga_a_mano_viaja_o_se_avisa(self):
+        suyos = {x for x in apps.get_app_config('datos').get_models() if issubclass(x, m.HechoAca)}
+        self.assertEqual(suyos - {f[0] for f in cargado.LISTAS.values()} - {m.LibroArca} - set(cargado.NO_VIAJAN), set())
+
     def test_no_pisa_lo_que_ya_estaba(self):
         m.Clasificacion.objects.create(cliente=self.otro, clave='PROVEEDOR', entra=False, texto='x', cuenta='Otra cosa')
         m.ParametroCliente.objects.create(cliente=self.otro, nombre='factor_costo', valor=2)
@@ -62,7 +77,8 @@ class CargadoPrueba(TestCase):
 
     def test_lo_que_no_sirve_no_deja_nada_a_medias(self):
         bueno = json.loads(self.sacar())
-        malos = [b'', b'[]', '{"formato": 1}', json.dumps(bueno | {'cliente': 'a'}), json.dumps(bueno | {'formato': 9}), json.dumps(bueno | {'pagadas': {'X': ['1']}}), json.dumps(bueno | {'lecturas': {'cuentas': {'../x': {}}}}),
+        malos = [b'', b'[]', '{"formato": 1}', json.dumps(bueno | {'cliente': 'a'}), json.dumps(bueno | {'formato': 9}), *(json.dumps(bueno | {'pagadas': x}) for x in ([1], {}, dict(bueno['pagadas'], dias={'X': ['1']}), dict(bueno['pagadas'], hasta='2099-01-01T00:00:00+00:00'))),
+                 json.dumps(bueno | {'lecturas': [1]}), json.dumps(bueno | {'libros': [dict(bueno['libros'][0], contenido=base64.b64encode(recibidos(('10/05/2014', 1, 100))).decode())]}), json.dumps(bueno | {'lecturas': {'cuentas': {'../x': {}}}}),
                  json.dumps(bueno | {'iva': [dict(bueno['iva'][0], cliente_id=self.cliente.pk)]}), json.dumps(bueno | {'libros': [dict(bueno['libros'][0], contenido='QUJD')]}),
                  json.dumps(bueno | {'clasificaciones': [dict(bueno['clasificaciones'][0], clave='')]})]
         for malo in malos:

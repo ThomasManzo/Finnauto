@@ -7,7 +7,7 @@ import base64
 import hashlib
 import json
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
@@ -27,7 +27,8 @@ LISTAS = {
     'iva': (m.IvaMes, ('creado', 'mes', 'importacion', 'a_cuenta'), ('mes',)),
 }
 # Otras cosas que se cargan a mano y todavía no viajan: si hay alguna, se avisa en vez de dejarla en silencio.
-NO_VIAJAN = (m.Comprobante, m.Compra, m.Gasto, m.Marca, m.Adjunto, m.Extracto, m.Factura, m.Emisor, m.CuentaContable, m.FechaImpuesto, m.IngresosBrutosMes, m.Presupuesto, m.Revisado)
+NO_VIAJAN = (m.Comprobante, m.Compra, m.Gasto, m.Marca, m.Adjunto, m.Extracto, m.Factura, m.Emisor, m.CuentaContable, m.FechaImpuesto, m.IngresosBrutosMes, m.Presupuesto, m.Revisado,
+             m.Contacto, m.Reclamo, m.Propuesta)
 
 
 def juntar(cliente):
@@ -37,7 +38,7 @@ def juntar(cliente):
         sale[nombre] = list(modelo.objects.filter(cliente=cliente).order_by('pk').values(*campos))
     sale['libros'] = [dict(creado=x.creado, nombre=x.nombre, contenido=base64.b64encode(bytes(x.contenido)).decode()) for x in iva.vigentes(cliente)]
     sale['lecturas'] = memoria.leer_propio(cliente, BANCOS, LECTURAS)
-    sale['pagadas'] = cobranza.pagadas(cliente)
+    sale['pagadas'] = dict(hasta=timezone.now(), dias=cobranza.pagadas(cliente))
     return json.dumps(sale, default=lambda v: v.isoformat() if hasattr(v, 'isoformat') else str(v), ensure_ascii=False), \
         [x._meta.model_name for x in NO_VIAJAN if x.objects.filter(cliente=cliente).exists()]
 
@@ -68,7 +69,7 @@ def _sumar_libros(cliente, libros):
         cuits = set(estan.exclude(cuit='').values_list('cuit', flat=True))
         if leido['cuit'] and cuits and leido['cuit'] not in cuits:
             raise ValidationError('Un archivo de ARCA es de otra empresa.')
-        desde, hasta = iva.periodo(leido)
+        desde, hasta = iva.periodo(leido, timezone.localdate())
         dato = m.LibroArca(cliente=cliente, creado=m.LibroArca._meta.get_field('creado').to_python(libro['creado']), lado=leido['lado'], nombre=iva.limpiar_nombre(libro['nombre'], 'arca'),
                            sha256=huella, contenido=contenido, cuit=leido['cuit'], desde=desde, hasta=hasta, datos=leido['datos'])
         dato.save()
@@ -78,31 +79,36 @@ def _sumar_libros(cliente, libros):
 
 def _sumar_lecturas(cliente, lecturas):
     """Lo que cada banco dejaba usar, día por día. Un día que ya está no se toca."""
-    if not lecturas:
-        return 0
-    guardado = memoria.leer_propio(cliente, BANCOS, LECTURAS) or dict(visto=0, cuentas={})
     hoy, nuevas = timezone.localdate(), 0
-    for cuenta, dias in lecturas['cuentas'].items():
+    cuentas = lecturas['cuentas'] if lecturas != {} else {}
+    for cuenta, dias in cuentas.items():
         if not re.fullmatch(r'\w{1,20} \w{1,40}', cuenta):
             raise ValueError
         for dia, da in dias.items():
-            if date.fromisoformat(dia) > hoy + timedelta(days=1) or not Decimal(da).is_finite():
+            if date.fromisoformat(dia) > hoy + timedelta(days=1) or not isinstance(da, str) or not Decimal(da).is_finite():
                 raise ValueError
-            if dia not in guardado['cuentas'].setdefault(cuenta, {}):
-                guardado['cuentas'][cuenta][dia] = str(Decimal(da))
-                nuevas += 1
-    memoria.guardar_propio(cliente, BANCOS, LECTURAS, guardado)
+    guardado = memoria.leer_propio(cliente, BANCOS, LECTURAS) or dict(visto=0, cuentas={})
+    for cuenta, dias in cuentas.items():
+        for dia in dias.keys() - guardado['cuentas'].setdefault(cuenta, {}).keys():
+            guardado['cuentas'][cuenta][dia] = str(Decimal(dias[dia]))
+            nuevas += 1
+    if nuevas:
+        memoria.guardar_propio(cliente, BANCOS, LECTURAS, guardado)
     return nuevas
 
 
 def _sumar_pagadas(cliente, pagadas):
-    """Cuánto tardó en pagar cada uno. Se trae una sola vez: lo que se pague después ya se ve acá, y traerlo de nuevo lo contaría dos veces."""
-    if not pagadas or memoria.leer_propio(cliente, *cobranza.HISTORIA):
-        return 0
-    if not all(isinstance(quien, str) and all(type(d) is int and abs(d) < 20000 for d in dias) for quien, dias in pagadas.items()):
+    """Cuánto tardó en pagar cada uno, hasta el momento en que se sacó. Traerla de nuevo la cambia por la más nueva: no se acumulan."""
+    hasta, dias = datetime.fromisoformat(pagadas['hasta']), pagadas['dias']
+    if timezone.is_naive(hasta) or hasta > timezone.now() + timedelta(minutes=10):
         raise ValueError
+    if not all(isinstance(quien, str) and isinstance(suyos, list) and all(type(d) is int and abs(d) < 20000 for d in suyos) for quien, suyos in dias.items()):
+        raise ValueError
+    antes = memoria.leer_propio(cliente, *cobranza.HISTORIA)
+    if not dias or antes and datetime.fromisoformat(antes['hasta']) >= hasta:
+        return 0
     memoria.guardar_propio(cliente, *cobranza.HISTORIA, pagadas)
-    return sum(map(len, pagadas.values()))
+    return max(0, sum(map(len, dias.values())) - sum(map(len, antes.get('dias', {}).values())))
 
 
 @transaction.atomic

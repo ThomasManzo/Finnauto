@@ -36,10 +36,16 @@ def codigo(clave):
 
 def pagadas(cliente):
     """{quién: [cuántos días después del vencimiento pagó cada una]}. Una factura que dejó de estar pendiente en Tango se pagó cerca de ese día."""
-    dias = defaultdict(list, memoria.leer_propio(cliente, *HISTORIA))
-    for d, baja in m.Carga.todos.filter(cliente=cliente, solapa=COBRAR).exclude(baja_en=None).values_list('datos', 'baja_en'):
+    antes = memoria.leer_propio(cliente, *HISTORIA)
+    dias = defaultdict(list, antes.get('dias', {}))
+    # Lo que trajo la otra plataforma llega hasta un momento: de ahí en adelante se cuenta lo de acá, así nada vale dos veces.
+    bajas = m.Carga.todos.filter(cliente=cliente, solapa=COBRAR).exclude(baja_en=None)
+    marcas = m.Marca.objects.filter(cliente=cliente, tipo=m.Marca.Tipo.PAGO, origen=COBRO, repetida=False, deshecha_en=None).exclude(vencia=None)
+    if antes:
+        bajas, marcas = bajas.filter(baja_en__gt=antes['hasta']), marcas.filter(creado__gt=antes['hasta'])
+    for d, baja in bajas.values_list('datos', 'baja_en'):
         dias[nombre_simple(d['cliente'])].append((timezone.localdate(baja) - date.fromisoformat(d['vencimiento'])).days)
-    for quien, dia, vencia in m.Marca.objects.filter(cliente=cliente, tipo=m.Marca.Tipo.PAGO, origen=COBRO, repetida=False, deshecha_en=None).exclude(vencia=None).values_list('quien', 'dia', 'vencia'):
+    for quien, dia, vencia in marcas.values_list('quien', 'dia', 'vencia'):
         dias[nombre_simple(quien)].append((dia - vencia).days)
     return dias
 
