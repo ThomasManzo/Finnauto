@@ -10,5 +10,6 @@
   <label>Ingresos brutos<input name="ingresos_brutos" class="campo dato" maxlength="30" autocomplete="off" value="{{ puesto.ingresos_brutos }}"></label>
   <label>Inicio de actividades<input type="date" name="inicio" class="campo" required value="{{ puesto.inicio }}"></label>
   <label>Punto de venta<input name="punto" class="campo dato" inputmode="numeric" maxlength="5" required autocomplete="off" value="{{ puesto.punto }}"></label>
+  <label class="ancho">CBU, para facturas de crédito MiPyME<input name="cbu" class="campo dato" inputmode="numeric" maxlength="26" autocomplete="off" value="{{ puesto.cbu }}"></label>
   <div class="ancho"><button class="bt p">Guardar</button> <a class="lk" href="{% url 'facturas' cliente.codigo %}">Cancelar</a></div></div></form>
 {% endblock %}

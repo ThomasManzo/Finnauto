@@ -4,11 +4,12 @@ import logging
 from django.db import close_old_connections
 from django.utils import timezone
 
-from . import afuera, models as m, noticias
+from . import afuera, models as m, noticias, resumen_mail
 from .avisos import avisar, avisar_equipos_nuevos, dar_senal, problemas_de_bajadas, problemas_de_envios
 from .bajadas import candado_de, correr
 from .conectores import ARCHIVOS
 from .cruce import preparar
+from .seguimiento import fotografiar
 
 registro = logging.getLogger(__name__)
 # El orden de ARCHIVOS importa: una fuente puede necesitar lo que recién bajó otra.
@@ -45,6 +46,12 @@ def correr_tanda(escribir):
                 except Exception as error:  # Es un aviso de Inicio: no puede frenar el respaldo ni los mails.
                     registro.error('La tanda no pudo preparar el cruce (%s).', type(error).__name__)
                     close_old_connections()
+            for cliente in m.Cliente.objects.filter(activo=True):
+                try:
+                    fotografiar(cliente, timezone.localdate())
+                except Exception as error:  # Sin la foto de un día solo falta una comparación.
+                    registro.error('La tanda no pudo guardar la foto de la caja (%s).', type(error).__name__)
+                    close_old_connections()
             try:
                 noticias.actualizar(timezone.now())
             except Exception as error:  # Un título de diario no puede frenar el respaldo ni los mails.
@@ -62,6 +69,14 @@ def correr_tanda(escribir):
             if mensaje:
                 escribir(mensaje)
             bien = bien and avisado
+            try:
+                mensaje, salio = resumen_mail.mandar(timezone.now())
+                if mensaje:
+                    escribir(mensaje)
+                bien = bien and salio
+            except Exception as error:  # Es una comodidad: no puede tirar abajo la tanda.
+                registro.error('La tanda no pudo armar el resumen del día (%s).', type(error).__name__)
+                close_old_connections()
         except Exception as error:
             registro.error('La tanda se cortó (%s).', type(error).__name__)
             escribir('La tanda se cortó antes de terminar.')

@@ -24,6 +24,14 @@ ZONA = ZoneInfo('America/Argentina/Buenos_Aires')
 HOY = date(2026, 12, 22)
 
 
+def solo_lo_suyo(clase):
+    """Para usar las ayudas de otra clase de pruebas sin volver a correr las de ella."""
+    for nombre in dir(clase):
+        if nombre.startswith('test') and nombre not in vars(clase):
+            setattr(clase, nombre, None)
+    return clase
+
+
 class InicioPrueba(TestCase):
     def setUp(self):
         reloj = patch('django.utils.timezone.now', return_value=datetime(2026, 12, 22, 10, tzinfo=ZONA))

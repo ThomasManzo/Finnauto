@@ -1,0 +1,14 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}A quién reclamar{% endblock %}
+{% block cabecera %}{% include 'datos/pagos_cabecera.html' %}{% endblock %}
+{% block contenido %}
+{% include 'datos/hecho.html' %}
+<div class="kpis">{% for nombre, sumas, n, color in numeros %}<article class="kpi"><h2>{{ nombre }}</h2>{% for i in sumas %}<p class="gr plata{% if n and color %} {{ color }}{% endif %}" title="{{ i.exacto }}">{{ i.corto }}</p>{% endfor %}<small>{{ n }} cliente{{ n|pluralize }}</small></article>{% endfor %}</div>
+{% for s in secciones %}<section><div class="sh"><h2{% if s.rojo %} class="rojo"{% endif %}>{{ s.nombre }} <span class="cuantos">{{ s.filas|length }}</span></h2><span class="sumas">{% for i in s.sumas %}<span class="gr plata" title="{{ i.exacto }}">{{ i.corto }}</span>{% endfor %}</span></div>
+  <table class="pagos"><thead class="saltar"><tr><th>Atraso</th><th>Quién</th><th>Vencido</th><th>Acciones</th></tr></thead><tbody>{% for d in s.filas %}<tr>
+    <td class="cuando">{{ d.dias }} día{{ d.dias|pluralize }}<small>de atraso</small></td>
+    <th scope="row"><a href="{% url 'deudor' cliente.codigo d.codigo %}">{{ d.quien }}</a><small>{{ d.cuantas }} factura{{ d.cuantas|pluralize }}{% if d.demora > 0 %} · suele pagar {{ d.demora }} día{{ d.demora|pluralize }} tarde{% endif %}</small>{% for t, color in d.chips %}<span class="chip {{ color|default:'gris' }}">{{ t }}</span> {% endfor %}</th>
+    <td class="num">{{ d.texto }}{% if d.texto_dolares %}<small>{{ d.texto_dolares }}</small>{% endif %}</td>
+    <td class="hacer"><a class="bt c" href="{% url 'deudor' cliente.codigo d.codigo %}">{% if puede %}Reclamar{% else %}Ver{% endif %}<span class="saltar"> a {{ d.quien }}</span></a></td></tr>{% endfor %}</tbody></table></section>
+{% empty %}<section><p class="suave">Nadie debe nada vencido.</p></section>{% endfor %}
+{% endblock %}

@@ -31,7 +31,7 @@ def es_impuesto(f):
 
 def grande(v):
     """Para los números de arriba: sin centavos. El exacto sale al pasar el mouse."""
-    return dict(importe(v, 'ARS'), corto=importe(v.quantize(Decimal(1), ROUND_HALF_UP), 'ARS')['corto'].removesuffix(',00'))
+    return dict(importe(v, 'ARS'), corto=importe(Decimal(v).quantize(Decimal(1), ROUND_HALF_UP), 'ARS')['corto'].removesuffix(',00'))
 
 
 def porcentaje(v):

@@ -365,7 +365,7 @@ class ArranquePrueba(TransactionTestCase):
         cargar, web = 'sync: false', {'DB_URL', 'SECRET_KEY', 'CLAVES_CIFRADO'}
         self.assertEqual(tiene['finauto-plataforma'], dict.fromkeys(web, cargar))  # Ni respaldos ni mail.
         self.assertEqual(tiene['finauto-tanda'], dict.fromkeys(web | {'RESPALDO_URL', 'RESPALDO_USUARIO', 'RESPALDO_SECRETO', 'CLAVE_RESPALDO', 'MAIL_SERVIDOR',
-                                                                      'MAIL_PUERTO', 'MAIL_USUARIO', 'MAIL_CLAVE', 'MAIL_DE', 'AVISOS_PARA', 'URL_LATIDO'}, cargar))
+                                                                      'MAIL_PUERTO', 'MAIL_USUARIO', 'MAIL_CLAVE', 'MAIL_DE', 'AVISOS_PARA', 'RESUMEN_PARA', 'URL_LATIDO'}, cargar))
         self.assertEqual(tiene['finauto-instalar'], {'SECRET_KEY': 'generateValue: true', 'DB_URL': 'fromDatabase:', 'DB_CLAVE_APP': cargar})
         self.assertEqual(set(tiene['finauto-comun']), {'PYTHON_VERSION', 'ALLOWED_HOSTS', 'CSRF_TRUSTED_ORIGINS', 'DETRAS_DE_PROXY', 'PROXIES_CONFIABLES', 'NOTICIAS'})
         self.assertIn('ipAllowList: []', receta)

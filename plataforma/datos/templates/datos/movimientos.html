@@ -1,0 +1,8 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}{{ entidad }}{% endblock %}
+{% block cabecera %}<h1>{{ entidad }}</h1>{% if numero %}<span class="al">{{ numero }}</span>{% endif %}<nav class="elegir" aria-label="Qué período">{% for n in periodos %}<a href="?dias={{ n }}"{% if n == dias %} aria-current="true"{% endif %}>{{ n }} días</a>{% endfor %}</nav>{% endblock %}
+{% block contenido %}
+<section><h2>Por qué da este saldo</h2><table><thead class="saltar"><tr><th>Qué</th><th>Importe</th></tr></thead><tbody>{% for t, v, c in pasos %}<tr{% if c == 'total' %} class="total"{% endif %}><td>{{ t }}</td><td class="num{% if c == 'rojo' %} rojo{% endif %}">{{ v }}</td></tr>{% endfor %}</tbody></table></section>
+<section><h2>Movimientos <span class="cuantos">{{ son }}</span></h2>{% if filas %}<div class="rec" tabindex="0" aria-label="Movimientos"><table><thead><tr><th>Fecha</th><th>Detalle</th><th class="num">Importe</th></tr></thead><tbody>{% for f in filas %}<tr><td class="cuando" style="white-space:nowrap">{{ f.dia|date:'j M'|lower }}</td><td>{{ f.detalle|default:f.contra|truncatechars:90 }}<small>{{ f.contra }}{% if juntas %} · {{ f.cuenta }}{% endif %}</small></td><td class="num{% if f.sale %} rojo{% endif %}">{{ f.texto }}</td></tr>{% endfor %}</tbody></table></div>{% if mas %}<p class="suave">Y {{ mas }} más.</p>{% endif %}{% else %}<p class="suave">No hubo movimientos.</p>{% endif %}</section>
+<p><a class="lk" href="{{ volver }}">Volver a Inicio</a></p>
+{% endblock %}

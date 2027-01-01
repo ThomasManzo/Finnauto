@@ -172,6 +172,7 @@ EMAIL_HOST_PASSWORD = os.environ.get('FINAUTO_MAIL_CLAVE', '')
 DEFAULT_FROM_EMAIL = os.environ.get('FINAUTO_MAIL_DE', '').strip()
 EMAIL_TIMEOUT = 20
 FINAUTO_AVISOS_PARA = lista_entorno('FINAUTO_AVISOS_PARA')
+FINAUTO_RESUMEN_PARA = lista_entorno('FINAUTO_RESUMEN_PARA')  # Solo gente de finauto: lleva lo de todas las empresas. Vacío, no se manda.
 try:
     EMAIL_PORT = int(os.environ.get('FINAUTO_MAIL_PUERTO') or 587)
 except ValueError:

@@ -6,9 +6,10 @@
 {% if f.motivo %}<p{% if f.estado != 'autorizada' %} role="alert"{% endif %}>{{ f.motivo }}</p>{% endif %}
 <div class="hacer-factura">{% if puede %}{% if f.estado == 'borrador' %}<form method="post">{% csrf_token %}<button class="bt p" name="accion" value="emitir"{% if not conectado %} disabled{% endif %}>Autorizar en modo prueba</button>
     <a class="bt c" href="{% url 'factura_editar' cliente.codigo f.pk %}">Cambiar</a> <button class="bt c" name="accion" value="descartar">Descartar</button></form>{% if not conectado %}<span class="chip ambar">Falta conectar ARCA</span>{% endif %}
-  {% elif f.estado == 'enviando' %}<form method="post">{% csrf_token %}<button class="bt p" name="accion" value="comprobar">Volver a intentar</button></form>
+  {% elif f.estado == 'enviando' or falta_cambio %}<form method="post">{% csrf_token %}<button class="bt p" name="accion" value="comprobar">Volver a intentar</button></form>
   {% else %}<button type="button" class="bt p" data-imprimir>Imprimir o guardar PDF</button> {% if es_factura %}<a class="bt c" href="{% url 'factura_cargar' cliente.codigo %}?nota={{ f.pk }}">Hacer una nota</a> <a class="bt c" href="{% url 'factura_cargar' cliente.codigo %}?como={{ f.pk }}">Repetir</a>{% endif %}{% endif %}{% endif %}</div>
-<article class="papel"><p class="sello-prueba">Prueba, sin validez fiscal</p>
+{% if cobrar %}<form method="post" class="datos corto no-papel">{% csrf_token %}<label>Vence<input type="date" name="vence" class="campo" required value="{{ vence|date:'Y-m-d' }}"></label><button class="bt p" name="accion" value="cobrar">Pasar a Por cobrar</button></form>{% endif %}
+<article class="papel">{% if es_prueba %}<p class="sello-prueba">Prueba, sin validez fiscal</p>{% endif %}
   <header><div><h2>{{ papel.e.nombre }}</h2><p>{{ papel.e.domicilio }}<br>{{ papel.e.condicion }}</p></div>
     <p class="letra"><b>{{ papel.letra }}</b><small>COD. {{ papel.codigo }}</small></p>
     <div><h2>{{ papel.clase }}</h2><p>{% if papel.numero %}Nº {{ papel.numero }}<br>{% endif %}Fecha {{ f.fecha|date:'d/m/Y' }}<br>CUIT {{ papel.e.cuit }}{% if papel.e.ingresos_brutos %}<br>Ingresos brutos {{ papel.e.ingresos_brutos }}{% endif %}<br>Inicio de actividades {{ papel.e.inicio|date:'d/m/Y' }}</p></div></header>
@@ -16,6 +17,7 @@
   <table><thead><tr><th>Detalle</th><th class="num">Cantidad</th><th class="num">Precio</th>{% if papel.letra == 'A' %}<th class="num">IVA</th>{% endif %}<th class="num">Subtotal</th></tr></thead>
     <tbody>{% for r in papel.filas %}<tr><td>{{ r.detalle }}</td><td class="num">{{ r.cantidad }}</td><td class="num">{{ r.unidad }}</td>{% if papel.letra == 'A' %}<td class="num">{{ r.iva }}</td>{% endif %}<td class="num">{{ r.subtotal }}</td></tr>{% endfor %}</tbody></table>
   <dl>{% if papel.letra == 'A' %}<dt>Neto gravado</dt><dd>{{ papel.neto }}</dd>{% if papel.exento %}<dt>Exento</dt><dd>{{ papel.exento }}</dd>{% endif %}{% for tasa, importe in papel.alicuotas %}<dt>IVA {{ tasa }} %</dt><dd>{{ importe }}</dd>{% endfor %}{% endif %}<dt class="total">Total</dt><dd class="total">{{ papel.total }}</dd></dl>
+  {% if papel.cambio %}<p>Total en pesos: {{ papel.en_pesos }}, al tipo de cambio de {{ papel.cambio }} por dólar.</p>{% endif %}{% if papel.cbu %}<p>Vence el {{ f.vence|date:'d/m/Y' }} · CBU del emisor {{ papel.cbu }} · {{ papel.circuito }}</p>{% endif %}
   {% if papel.contenido %}<p><b>Régimen de Transparencia Fiscal al Consumidor (Ley 27.743)</b><br>IVA Contenido: {{ papel.contenido }}<br>Otros Impuestos Nacionales Indirectos: $ 0,00</p>{% endif %}
   {% if papel.leyenda %}<p>{{ papel.leyenda }}</p>{% endif %}
   {% if f.cae %}<footer>{{ papel.qr }}<p>CAE {{ f.cae }}<br>Vence el {{ f.cae_vence|date:'d/m/Y' }}</p></footer>{% endif %}

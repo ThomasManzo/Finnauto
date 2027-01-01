@@ -390,6 +390,7 @@ servicio quedaría en rojo y no notaría una caída posterior.
 | `FINAUTO_MAIL_SERVIDOR`, `FINAUTO_MAIL_PUERTO` | Servidor de mail. El puerto, si falta, es 587. Siempre va cifrado. |
 | `FINAUTO_MAIL_USUARIO`, `FINAUTO_MAIL_CLAVE`, `FINAUTO_MAIL_DE` | Obligatorias si se definió el servidor. |
 | `FINAUTO_AVISOS_PARA` | Quién recibe los avisos, separados por coma. |
+| `FINAUTO_RESUMEN_PARA` | Quién del equipo recibe a las 7:30 el resumen de todas las empresas, sin importes. Vacía, no se manda. |
 | `FINAUTO_NOTICIAS` | `1` para traer títulos de Ámbito a la cinta de Inicio, una vez por hora. Sin ella no se pide nada. |
 | `FINAUTO_LOGOS` | Carpeta con el logo de cada cliente, `<código>.png`. Queda fuera del programa: el repositorio es público. Sin ella va la inicial. |
 | `FINAUTO_URL_LATIDO` | Dirección de la señal de vida. Funciona como una clave: no compartirla. |

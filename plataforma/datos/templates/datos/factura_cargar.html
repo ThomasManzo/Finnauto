@@ -13,8 +13,13 @@
   <label>Qué se factura<select name="concepto" class="campo">{% for k, nombre in conceptos %}<option value="{{ k }}"{% if puesto.concepto == k|stringformat:'s' %} selected{% endif %}>{{ nombre }}</option>{% endfor %}</select></label>
   <label data-servicio>Desde<input type="date" name="desde" class="campo" value="{{ puesto.desde }}"></label>
   <label data-servicio>Hasta<input type="date" name="hasta" class="campo" value="{{ puesto.hasta }}"></label>
-  <label data-servicio>Vence<input type="date" name="vence" class="campo" value="{{ puesto.vence }}"></label>
-  {% if inscripto %}<label>Precios<select name="con_iva" class="campo"><option value="si">Con IVA incluido</option><option value="no"{% if puesto.con_iva == 'no' %} selected{% endif %}>Más IVA</option></select></label>{% endif %}</div>
+  <label data-vence>Vence<input type="date" name="vence" class="campo" value="{{ puesto.vence }}"></label>
+  {% if inscripto %}<label>Precios<select name="con_iva" class="campo"><option value="si">Con IVA incluido</option><option value="no"{% if puesto.con_iva == 'no' %} selected{% endif %}>Más IVA</option></select></label>{% endif %}
+  {% if not asociada %}<label>Moneda<select name="moneda" class="campo"><option value="ARS">Pesos</option><option value="USD"{% if puesto.moneda == 'USD' %} selected{% endif %}>Dólares</option></select></label>
+  <label data-dolares>Se cobra en<select name="cobra" class="campo"><option value="ARS">Pesos</option><option value="USD"{% if puesto.cobra == 'USD' %} selected{% endif %}>Dólares</option></select></label>
+  <label class="tilde"><input type="checkbox" name="mipyme" value="si"{% if puesto.mipyme %} checked{% endif %}> De crédito MiPyME</label>
+  <label data-mipyme>Cómo se negocia<select name="circuito" class="campo">{% for k, nombre in circuitos %}<option value="{{ k }}"{% if puesto.circuito == k %} selected{% endif %}>{{ nombre }}</option>{% endfor %}</select></label>
+  {% elif nota_mipyme %}<label class="tilde"><input type="checkbox" name="anula" value="si"{% if puesto.anula %} checked{% endif %}> El cliente rechazó la factura</label>{% endif %}</div>
   <fieldset class="renglones de-factura{% if not inscripto %} sin-iva{% endif %}"><legend>Renglones</legend>
     <div class="titulos" aria-hidden="true"><span>Detalle</span><span>Cantidad</span><span>Precio</span>{% if inscripto %}<span>IVA</span>{% endif %}</div>
     {% for r in renglones %}<div><input name="detalle" class="campo" maxlength="200" autocomplete="off" aria-label="Detalle" placeholder="Detalle" value="{{ r.detalle }}"><input name="cantidad" class="campo dato" inputmode="decimal" autocomplete="off" aria-label="Cantidad" value="{{ r.cantidad|default:'1' }}"><input name="precio" class="campo dato" inputmode="decimal" autocomplete="off" aria-label="Precio" placeholder="Precio" value="{{ r.precio }}">{% if inscripto %}<select name="iva" class="campo" aria-label="IVA">{% for k, nombre in tasas %}<option value="{{ k }}"{% if r.iva == k %} selected{% endif %}>{{ nombre }}</option>{% endfor %}</select>{% else %}<input type="hidden" name="iva" value="exento">{% endif %}</div>{% endfor %}

@@ -1,0 +1,28 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}{{ d.quien }}{% endblock %}
+{% block cabecera %}<a class="lk" href="{% url 'reclamar' cliente.codigo %}">← A quién reclamar</a><span class="aire"></span>{% endblock %}
+{% block contenido %}
+{% include 'datos/hecho.html' %}
+<article id="ficha" class="ficha">
+  <h1 tabindex="-1">{{ d.quien }}</h1>
+  <p class="gr plata">{{ d.texto }}{% if d.texto_dolares %} {{ d.texto_dolares }}{% endif %}</p>
+  {% for t, color in d.chips %}<span class="chip {{ color|default:'gris' }}">{{ t }}</span> {% endfor %}{% if d.demora > 0 %}<span class="chip gris">Suele pagar {{ d.demora }} día{{ d.demora|pluralize }} tarde</span>{% endif %}
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% if puede %}<section class="partes"><h2>Mensaje</h2><textarea id="mensaje" class="campo ancho" rows="8" aria-label="Mensaje">{{ mensaje }}</textarea>
+    <p>{% if whatsapp %}<a class="bt p" href="{{ whatsapp }}" data-whatsapp target="_blank" rel="noopener noreferrer">Abrir en WhatsApp</a> {% endif %}<button type="button" class="bt{% if not whatsapp %} p{% endif %}" data-copiar="mensaje">Copiar</button></p></section>
+  <details class="paso" open><summary>Anotar el reclamo</summary><form method="post" class="datos">{% csrf_token %}
+    <label class="ancho">Qué contestó<input name="nota" class="campo dato" maxlength="300" autocomplete="off" value="{{ puesto.nota }}"></label>
+    <label>Qué día paga<input type="date" name="promesa" class="campo" min="{{ hoy|date:'Y-m-d' }}" value="{{ puesto.promesa }}"></label>
+    <button class="bt p" name="accion" value="anotar">Guardar</button></form></details>
+  <details class="paso"{% if puesto.accion == 'contacto' %} open{% endif %}><summary>Datos del cliente</summary><form method="post" class="datos">{% csrf_token %}
+    <label>Teléfono<input name="telefono" class="campo dato" inputmode="tel" autocomplete="off" value="{% if puesto.accion == 'contacto' %}{{ puesto.telefono }}{% else %}{{ contacto.telefono }}{% endif %}"></label>
+    <label>Mail<input name="mail" type="email" class="campo dato" autocomplete="off" value="{% if puesto.accion == 'contacto' %}{{ puesto.mail }}{% else %}{{ contacto.mail }}{% endif %}"></label>
+    <label>CUIT<input name="cuit" class="campo dato" inputmode="numeric" autocomplete="off" value="{% if puesto.accion == 'contacto' %}{{ puesto.cuit }}{% else %}{{ contacto.cuit }}{% endif %}"></label>
+    <label>Cómo paga<select name="paga" class="campo"><option value="">Sin definir</option>{% for v, n in formas %}<option value="{{ v }}"{% if contacto.paga == v %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+    <button class="bt p" name="accion" value="contacto">Guardar datos</button></form></details>{% endif %}
+  {% if ve_situacion or situacion %}<section class="partes"><div class="sh"><h2>En los bancos</h2>{% if ve_situacion and puede %}<form method="post">{% csrf_token %}<button class="bt c" name="accion" value="situacion">{% if situacion %}Consultar de nuevo{% else %}Consultar{% endif %}</button></form>{% endif %}</div>
+  {% if situacion %}<p><span class="chip {{ situacion.color }}">{{ situacion.nombre }}</span> <small>Banco Central{% if situacion.periodo %}, {{ situacion.periodo }}{% endif %}. Consultado el {{ situacion.cuando|date:'d/m/Y' }}.</small></p>{% if situacion.deudas %}<table class="angosta">{% for x in situacion.deudas %}<tr><td>{{ x.banco }}<small>{{ x.nombre }}{% if x.juicio %} · en juicio{% endif %}</small></td><td class="num" title="{{ x.importe.exacto }}">{{ x.importe.corto }}</td></tr>{% endfor %}</table>{% endif %}{% endif %}</section>{% endif %}
+  <section class="partes"><h2>Lo vencido</h2><table class="angosta">{% for f in vencidas %}<tr><td>{{ f.concepto|capfirst }}{% if f.empresa %} · {{ f.empresa }}{% endif %}<small>Venció el {{ f.fecha|date:'d/m/Y' }}, hace {{ f.dias }} día{{ f.dias|pluralize }}</small></td><td class="num">{% if f.clave %}<a href="{% url 'pago' cliente.codigo f.origen f.clave %}">{{ f.texto }}</a>{% else %}{{ f.texto }}{% endif %}</td></tr>{% endfor %}</table>{% if por_vencer %}<p class="suave">Además tiene <span class="plata">{{ por_vencer }}</span> por vencer.</p>{% endif %}</section>
+  {% if d.reclamos %}<section class="partes"><h2>Reclamos</h2><ul>{% for r in d.reclamos %}<li><span>{{ r.dia|date:'d/m/Y' }}: {{ r.nota|default:'reclamado' }}{% if r.promesa %}. Paga el {{ r.promesa|date:'d/m/Y' }}{% endif %}{% if r.creado_por %}<small>Lo anotó {{ r.creado_por.get_username }}</small>{% endif %}</span>{% if puede %}<form method="post" class="enlinea">{% csrf_token %}<input type="hidden" name="reclamo" value="{{ r.pk }}"><button name="accion" value="borrar">Sacar</button></form>{% endif %}</li>{% endfor %}</ul></section>{% endif %}
+</article>
+{% endblock %}

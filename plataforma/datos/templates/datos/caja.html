@@ -1,6 +1,6 @@
 {% extends 'datos/base.html' %}
 {% block titulo %}Cash flow{% endblock %}
-{% block cabecera %}<h1>Cash flow</h1>{% if not error %}<span class="al">{{ hoy|date:'j M'|lower }} al {{ hasta_corto }}</span>{% if hay_casos %}<span class="chip">Prueba</span><a class="lk" href="{% url 'caja' cliente.codigo %}">Volver a como está</a>{% endif %}{% endif %}{% endblock %}
+{% block cabecera %}<h1>Cash flow</h1>{% include 'datos/caja_solapas.html' %}{% if not error %}<span class="al">{{ hoy|date:'j M'|lower }} al {{ hasta_corto }}</span>{% if hay_casos %}<span class="chip">Prueba</span><a class="lk" href="{% url 'caja' cliente.codigo %}">Volver a como está</a>{% endif %}{% endif %}{% endblock %}
 {% block contenido %}
 {% if error %}<p role="alert">{{ error }}</p>{% if con_tango %}<p><a class="lk" href="{% url 'cuentas' cliente.codigo %}">Ver lo que falta cobrar y pagar en Tango</a></p>{% endif %}{% else %}
 {% if ojo %}<details class="alerta"><summary>{{ ojo|length }} dato{{ ojo|length|pluralize }} a revisar</summary><ul>{% for a in ojo %}<li>{{ a }}</li>{% endfor %}</ul></details>{% endif %}

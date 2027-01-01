@@ -78,6 +78,13 @@ class SeguridadPrueba(TransactionTestCase):
         m.IvaMes.objects.create(cliente=cliente, mes='2026-12-01')
         m.IngresosBrutosMes.objects.create(cliente=cliente, mes='2026-12-01')
         m.Bajada.objects.create(cliente=cliente, fuente='dolar')
+        m.Contacto.objects.create(cliente=cliente, clave='EJEMPLO', nombre='Ejemplo')
+        m.Reclamo.objects.create(cliente=cliente, clave='EJEMPLO', dia='2026-12-01')
+        m.Propuesta.objects.create(cliente=cliente, origen='Deudas', clave='0', importe=1, moneda='ARS', quien='Ejemplo', dia='2026-12-01')
+        m.FotoCaja.objects.create(cliente=cliente, dia='2026-12-01', datos={})
+        m.Presupuesto.objects.create(cliente=cliente, categoria='Viajes', desde='2026-12-01', importe=1)
+        m.FechaImpuesto.objects.create(cliente=cliente, impuesto='IVA', dia=20)
+        m.Revisado.objects.create(cliente=cliente, que='fuga', clave='0')
         m.Comprobante.objects.create(cliente=cliente, quien='Ejemplo', importe=1, moneda='ARS', fecha='2026-11-01', vence='2026-11-01')
         m.Adjunto.objects.create(cliente=cliente, nombre='ejemplo.pdf', tipo='application/pdf', sha256='0', contenido=b'%PDF-')
         m.Marca.objects.create(cliente=cliente, origen='Deudas', clave='0', tipo='fecha', dia='2026-11-01', figuraba=1, quedaba=1, quien='Ejemplo', moneda='ARS')
@@ -113,7 +120,7 @@ class SeguridadPrueba(TransactionTestCase):
                             fila.cliente_id = ajeno.pk
                 propias = para_usuario(dueno).consultar(modelo, cliente_id=propio.pk)
                 self.assertTrue(propias)
-                if modelo in (m.Membresia, m.IngresosBrutosMes, m.IvaMes, m.LibroArca):  # Solo del dueño.
+                if modelo in (m.Membresia, m.IngresosBrutosMes, m.IvaMes, m.LibroArca, m.Contacto, m.Reclamo, m.Propuesta, m.FotoCaja, m.Presupuesto, m.FechaImpuesto, m.Revisado):  # Solo del dueño.
                     self.assertEqual(para_usuario(operativo).consultar(modelo), [])
                 else:
                     self.assertTrue(para_usuario(operativo).consultar(modelo))
