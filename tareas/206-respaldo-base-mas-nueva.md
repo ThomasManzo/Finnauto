@@ -14,3 +14,6 @@ número interno (`pg_attver`) que las versiones anteriores rechazan. PostgreSQL 
 ## Qué hice (Claude, 31/12/2026)
 - Dos pruebas nuevas: el filtro, y que un corte a la mitad no deje nada.
 - Probado en el servidor de prueba con datos inventados: 46 tablas, 28.477 filas, igual al original.
+- Astra marcó tres puntos. Corregidos: la orden de guardar va aparte y al final (con prueba), y el filtro no toca renglones con otra terminación.
+  Un texto igual dentro de una función saltaría en el control posterior, que compara su huella. Queda como mejora, porque ya era así: validar en una
+  base descartable antes de habilitar la definitiva.

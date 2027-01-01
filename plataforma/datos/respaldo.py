@@ -29,7 +29,7 @@ PARTE_CIFRADA_MAXIMA = 2 * PARTE
 INVENTARIO, DATOS, FINAL = b'I', b'D', b'F'
 PROGRAMAS = Path(embedded_postgres.__file__).parent / 'pginstall' / 'bin'
 # Desde la 18.7, Postgres anota en cada columna un número interno que las versiones anteriores rechazan. No es un dato: la base nueva pone el suyo.
-NUMERO_INTERNO = re.compile(rb'ALTER TABLE ONLY .+ ALTER COLUMN .+ SET \(pg_attver=\d+\);\r?\n')
+NUMERO_INTERNO = re.compile(rb'ALTER TABLE ONLY .+ ALTER COLUMN .+ SET \(pg_attver=\d+\);\n')
 
 
 class ErrorRespaldo(Exception):
@@ -334,18 +334,20 @@ def pasar(archivo, llave, numero, conexion):
 
     hilo = Thread(target=alimentar, daemon=True)
     try:
-        base = programa('psql', conexion, '--no-psqlrc', '--quiet', '--single-transaction', '--set=ON_ERROR_STOP=1', '--file=-',
+        base = programa('psql', conexion, '--no-psqlrc', '--quiet', '--set=ON_ERROR_STOP=1', '--file=-',
                         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
         hilo.start()
         try:
+            # La orden de guardar va aparte y al final, con la lectura completa: si este programa muere antes, la base descarta todo.
+            base.stdin.write(b'BEGIN;\n')
             for renglon in sin_numeros_internos(lector.stdout):
                 base.stdin.write(renglon)
-            # Recién con la lectura completa se le avisa a la base que terminó: antes, guardaría una parte.
             hilo.join()
             if fallas:
                 raise fallas[0]
             if lector.wait():
                 return False
+            base.stdin.write(b'COMMIT;\n')
             base.stdin.close()
         except BrokenPipeError:
             return False

@@ -9,7 +9,7 @@ import urllib.error
 import urllib.request
 from io import StringIO
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import urlencode
 
 import psycopg
@@ -246,6 +246,22 @@ class RespaldoPrueba(TransactionTestCase):
         dejar = [b'ALTER TABLE ONLY public.venta ALTER COLUMN id SET (n_distinct=5);\n', b'COPY public.venta (id, nota) FROM stdin;\n', numero,
                  b'7\tCOPY x FROM stdin;\n', b'\\.\n', b'CREATE INDEX a ON public.venta USING btree (id);\n']
         self.assertEqual(list(respaldo.sin_numeros_internos([numero, *dejar, numero])), dejar)
+
+    def test_sin_la_orden_final_no_se_guarda(self):
+        """Como si el programa muriera: la base recibe renglones completos y de golpe no llega nada más."""
+        with respaldo.postgres_descartable() as destino:
+            original = respaldo.programa
+
+            def sin_final(*argumentos, **opciones):
+                base = original(*argumentos, **opciones)
+                escribir = base.stdin.write
+                base.stdin = Mock(write=lambda b: None if b == b'COMMIT;\n' else escribir(b), close=base.stdin.close)
+                return base
+            ruta, _ = self.crear()
+            with patch('datos.respaldo.programa', sin_final):
+                self.assertTrue(respaldo.restaurar(ruta, destino)[1])  # El control nota que falta todo.
+            with psycopg.connect(**destino) as c:
+                self.assertEqual(respaldo.objetos(c), set())
 
     def test_si_se_corta_a_la_mitad_no_queda_nada(self):
         ruta, _ = self.crear()
