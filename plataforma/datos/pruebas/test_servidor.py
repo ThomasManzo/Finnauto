@@ -240,6 +240,33 @@ class RespaldoPrueba(TransactionTestCase):
         self.assertEqual(ruta.read_bytes(), antes)
         self.assertEqual(list(self.carpeta.iterdir()), [ruta])
 
+    def test_numeros_internos_de_una_base_mas_nueva(self):
+        """Render corre una versión más nueva que los programas de respaldo: lo que agrega no puede frenar la recuperación."""
+        numero = b'ALTER TABLE ONLY public.venta ALTER COLUMN "mi columna" SET (pg_attver=84113424);\n'
+        dejar = [b'ALTER TABLE ONLY public.venta ALTER COLUMN id SET (n_distinct=5);\n', b'COPY public.venta (id, nota) FROM stdin;\n', numero,
+                 b'7\tCOPY x FROM stdin;\n', b'\\.\n', b'CREATE INDEX a ON public.venta USING btree (id);\n']
+        self.assertEqual(list(respaldo.sin_numeros_internos([numero, *dejar, numero])), dejar)
+
+    def test_si_se_corta_a_la_mitad_no_queda_nada(self):
+        ruta, _ = self.crear()
+        original = respaldo.partes
+        with open(ruta, 'rb') as archivo:
+            comprobado = respaldo.revisar(archivo, respaldo.cifrador())
+
+        def cortadas(*argumentos):
+            datos = [p for p in original(*argumentos) if p[0] == respaldo.DATOS]
+            entero = b''.join(p[1] for p in datos)
+            yield respaldo.DATOS, entero[:len(entero) * 9 // 10]
+            raise respaldo.ErrorRespaldo('Se cortó la lectura.')
+
+        with respaldo.postgres_descartable() as destino:
+            with patch('datos.respaldo.revisar', return_value=comprobado), patch('datos.respaldo.partes', cortadas), \
+                    self.assertRaisesRegex(respaldo.ErrorRespaldo, 'Se cortó'):
+                respaldo.restaurar(ruta, destino)
+            with psycopg.connect(**destino) as c:
+                self.assertEqual(respaldo.objetos(c), set())
+            self.assertEqual(respaldo.restaurar(ruta, destino)[1], [])
+
     def test_la_contrasena_no_va_en_los_argumentos(self):
         with patch('datos.respaldo.subprocess.Popen') as abrir:
             respaldo.programa('pg_dump', dict(dbname='x', password='Secreta-inventada'), '--format=custom')
