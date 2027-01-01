@@ -1,5 +1,5 @@
 """«Impuestos»: lo que vence y la cuenta de Ingresos Brutos. Datos inventados y un «hoy» fijo: martes 22 de diciembre de 2026."""
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -161,6 +161,21 @@ class ImpuestosPrueba(TestCase):
         self.assertEqual((brutos['importe']['exacto'], brutos['pagar'], brutos['provisorio']), ('$ 20,00', False, False))
         self.declarar(texto_dj('210,00', '84,00', arca='126,00'))
         self.assertTrue(self.client.get(RESUMEN).context['tarjetas'][0][2]['presentado'])
+
+    def test_lo_bajado_antes_de_fin_de_mes_es_provisorio(self):
+        self.declarar(texto_dj('0,00', '0,00', mes='202610'))
+        self.subir(emitidos(('2026-11-03', 10, 1000)), recibidos(('05/11/2026', 7, 400)))
+        self.guardar(('Corrientes', '100', '3', '', '0'))
+        ver = lambda: [x['provisorio'] for _, _, x in self.client.get(RESUMEN).context['tarjetas']]
+        for dia, provisorio in ((29, True), (30, True)):
+            m.LibroArca.objects.update(creado=datetime(2026, 11, dia, 20, tzinfo=test_inicio.ZONA))
+            self.assertEqual(ver(), [provisorio] * 2)
+        # Un archivo posterior que solo trae diciembre no completa noviembre.
+        self.subir(emitidos(('2026-12-03', 11, 1000)), recibidos(('05/12/2026', 8, 400)))
+        self.assertEqual([self.del_mes()['completo'], iibb_libros(self.a).entero('compras', date(2026, 11, 1))], [False, False])
+        m.LibroArca.objects.filter(desde__gte=date(2026, 12, 1)).delete()
+        m.LibroArca.objects.update(creado=datetime(2026, 12, 1, 9, tzinfo=test_inicio.ZONA))
+        self.assertEqual(ver(), [False] * 2)
 
     def test_la_tarjeta_dice_las_dos_cosas(self):
         self.guardar(('Corrientes', '60', '3', '0', '0'), ('Chaco', '40', '2,5', '50', '0'), ventas='1.000')
