@@ -52,7 +52,7 @@ def del_iva(libros, mes):
 
 def de_ingresos_brutos(cliente, libros, mes):
     c = iibb.cuentas(cliente, libros, mes)
-    return dict(importe=grande(c['pagar'] or c['a_favor']), pagar=bool(c['pagar']), provisorio=not c['completo']) if c['filas'] and c['ventas'] is not None else None
+    return dict(importe=grande(c['pagar'] or c['a_favor']), pagar=bool(c['pagar']), aparte=grande(c['a_favor']) if c['pagar'] and c['a_favor'] else None, provisorio=not c['completo']) if c['filas'] and c['ventas'] is not None else None
 
 
 @pantalla('iva')
@@ -74,13 +74,13 @@ def debitado(cliente, mes):
     return -sum((f['importe'] for f in reunir(cliente, mes, iva.siguiente(mes)) if f['contra'] == 'Ingresos brutos' and f['moneda'] == 'ARS'), iibb.CERO)
 
 
-def para_mostrar(filas, puesto):
+def para_mostrar(filas, puesto, hay_ventas):
     """Los renglones del formulario. Después de un error vuelve lo que la persona había escrito."""
     if puesto:
         return [dict(provincia=p, escrito_reparto=r, escrito_alicuota=a, escrito_retenido=t, escrito_antes=x) for p, r, a, t, x in puesto]
     lista = [dict(provincia=f['provincia'], escrito_reparto=porcentaje(f['reparto']), escrito_alicuota=porcentaje(f['alicuota']), escrito_retenido=para_escribir(f['retenido']),
                   escrito_antes=(para_escribir(f['antes']) or '0') if f['antes_escrito'] else '', sugerido=mostrar(f['antes'], 'n', 'ARS').replace('$ ', '') if f['antes'] is not None else 'Falta',
-                  base=pesos(f['base']), impuesto=pesos(f['impuesto']), resultado=pesos(f['pagar'] or f['a_favor']), a_favor=bool(f['a_favor'])) for f in filas]
+                  **(dict(impuesto=pesos(f['impuesto']), resultado=pesos(f['pagar'] or f['a_favor']), a_favor=bool(f['a_favor'])) if hay_ventas else {})) for f in filas]
     return lista + [dict(provincia='', escrito_reparto='' if lista else '100')] * (1 if lista else RENGLONES_LIBRES)
 
 
@@ -113,5 +113,5 @@ def ingresos_brutos(request, cliente, acceso):
     sale, _ = iibb.vendido(cliente, libros, mes)
     return render(request, 'datos/ingresos_brutos.html', dict(menu(request, cliente, 'impuestos', solapa='iibb'), **pasar(meses, elegido, hoy), hecho=request.session.pop('hecho', None), error=error, puede=puede, c=c,
         pagar=grande(c['pagar']), a_favor=grande(c['a_favor']), impuesto=grande(c['impuesto']), retenido=grande(c['retenido']), ventas=grande(c['ventas']) if c['ventas'] is not None else None,
-        banco=pesos(banco) if banco > 0 else '', proximo=nombre_mes(f'{iva.siguiente(mes):%Y-%m}').split()[0].lower(), provincias=iibb.PROVINCIAS, renglones=para_mostrar(c['filas'], puesto),
+        banco=pesos(banco) if banco > 0 else '', proximo=nombre_mes(f'{iva.siguiente(mes):%Y-%m}').split()[0].lower(), provincias=iibb.PROVINCIAS, renglones=para_mostrar(c['filas'], puesto, c['ventas'] is not None),
         ventas_escritas=request.POST.get('ventas', '') if puesto else ('' if c['ventas_a_mano'] is None else para_escribir(c['ventas_a_mano']) or '0'), ventas_sugeridas='Falta' if sale is None else pesos(sale).replace('$ ', '')), status=400 if error else 200)

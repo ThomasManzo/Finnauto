@@ -18,3 +18,7 @@
 ## Qué hice (Claude, 01/01/2027)
 - `datos/iibb.py`, `datos/vistas_impuestos.py`, migración 0035 (una tabla nueva, no toca las que están).
 - Los archivos de ARCA guardan además «otros tributos»: las percepciones cobradas a un cliente no son ventas.
+- Astra (26.022 tokens) marcó seis fallas y se corrigieron todas, cada una con su prueba: un mes sin ventas deja provisorios a los que siguen; una provincia que sale
+  del reparto conserva su saldo; los coeficientes redondeados no dejan ventas afuera; sin ventas se muestra «Falta» y no un saldo a favor; la tarjeta dice lo que
+  hay a pagar y lo que hay a favor; y los archivos de ARCA subidos antes quedan provisorios si traen importes que no se explican (quitar el archivo y subirlo de nuevo lo arregla).
+- Si en un mes hay más notas de crédito que ventas, toma cero y queda provisorio: lo define el contador.

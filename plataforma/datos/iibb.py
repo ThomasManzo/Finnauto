@@ -13,6 +13,7 @@ from django.db import transaction
 from . import models as m
 from .gestion import Gestion, leer_importe
 from .iva import VENTAS, signo, siguiente
+from .resumen_mes import repartir
 from .ventas import LISTA, tiene_tango_ventas, total_de_la_base
 
 CERO, CIEN, CENTAVO = Decimal(0), Decimal(100), Decimal('0.01')
@@ -30,8 +31,10 @@ def a_centavos(v):
 def vendido(cliente, libros, mes):
     """(ventas del mes sin IVA, si es seguro). Sale de ARCA; si no, de Tango cuando hay una sola empresa. None si no se sabe."""
     if suyas := libros.del_mes(VENTAS, mes):
-        seguro = not any(x['tipo'] in SIN_IVA_A_LA_VISTA and not x['iva'] and not x['neto'] for x in suyas)
-        return sum(((x['total'] - x['iva'] - x['otros']) * signo(x['tipo']) for x in suyas), CERO), seguro
+        # Los archivos que se subieron antes de la tarea 208 no dicen cuánto fue de otros tributos.
+        raro = lambda x: x['tipo'] in SIN_IVA_A_LA_VISTA and not x['iva'] and not x['neto'] or x['otros'] is None and x['neto'] + x['iva'] != x['total']
+        seguro = not any(map(raro, suyas))
+        return sum(((x['total'] - x['iva'] - (x['otros'] or CERO)) * signo(x['tipo']) for x in suyas), CERO), seguro
     if tiene_tango_ventas(cliente):
         del_mes = m.Carga.objects.filter(cliente=cliente, solapa=LISTA, fecha__gte=mes, fecha__lt=siguiente(mes))
         # Con varias empresas no se sabe cuál declara: se escribe a mano.
@@ -49,8 +52,8 @@ def cuentas(cliente, libros, hasta):
         fila = guardados.get(mes)
         vigentes = fila.provincias if fila and fila.provincias else vigentes
         r = cuenta_del_mes(cliente, libros, mes, vigentes, fila, sobro)
-        # Sin las ventas de un mes no se sabe qué sobró en ese mes.
-        sobro = {x['provincia']: x['a_favor'] for x in r['filas']} if r['ventas'] is not None else {}
+        # Sin las ventas de un mes no se sabe qué sobró. Una provincia que ese mes no está conserva lo suyo.
+        sobro.update({x['provincia']: (x['a_favor'] if r['ventas'] is not None else None, x['firme']) for x in r['filas']})
         mes = siguiente(mes)
     return r
 
@@ -60,21 +63,23 @@ def cuenta_del_mes(cliente, libros, mes, vigentes, fila, sobro):
     a_mano = fila.ventas if fila else None
     if a_mano is not None:
         ventas, seguro = a_mano, True
+    seguro = seguro and ventas >= 0  # Más notas de crédito que ventas: lo ve el contador.
     cargado, filas = fila.cargado if fila else {}, []
-    for p in vigentes:
+    # Los coeficientes vienen redondeados: se reparte en proporción, así no queda nada afuera.
+    bases = repartir(a_centavos(max(ventas or CERO, CERO)), [Decimal(p['reparto']) for p in vigentes]) if vigentes else []
+    for p, base in zip(vigentes, bases):
         nombre, puesto = p['provincia'], cargado.get(p['provincia'], {})
         escrito = puesto.get('antes')
-        antes = Decimal(escrito) if escrito is not None else sobro.get(nombre)
+        antes, firme = (Decimal(escrito), True) if escrito is not None else sobro.get(nombre, (None, False))
         retenido, reparto, alicuota = Decimal(puesto.get('retenido', 0)), Decimal(p['reparto']), Decimal(p['alicuota'])
-        base = a_centavos(max(ventas or CERO, CERO) * reparto / CIEN)
         impuesto = a_centavos(base * alicuota / CIEN)
         queda = impuesto - retenido - (antes or CERO)
-        filas.append(dict(provincia=nombre, reparto=reparto, alicuota=alicuota, base=base, impuesto=impuesto, retenido=retenido, antes=antes, antes_escrito=escrito is not None,
+        filas.append(dict(provincia=nombre, reparto=reparto, alicuota=alicuota, base=base, impuesto=impuesto, retenido=retenido, antes=antes, antes_escrito=escrito is not None, firme=firme and seguro,
                           pagar=max(queda, CERO), a_favor=max(-queda, CERO)))
     suma = lambda campo: sum((x[campo] for x in filas), CERO)
     return dict(mes=mes, ventas=ventas, seguro=seguro, ventas_a_mano=a_mano, filas=filas, impuesto=suma('impuesto'), retenido=suma('retenido'), pagar=suma('pagar'), a_favor=suma('a_favor'),
                 # De dónde arranca: sin saber qué venía a favor, la cuenta puede dar de más.
-                completo=bool(filas) and ventas is not None and seguro and all(x['antes'] is not None for x in filas))
+                completo=bool(filas) and all(x['firme'] for x in filas))
 
 
 # --- Guardar ---------------------------------------------------------------------------------

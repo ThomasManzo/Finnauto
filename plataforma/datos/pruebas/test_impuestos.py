@@ -72,6 +72,37 @@ class ImpuestosPrueba(TestCase):
         self.guardar(('Corrientes', '100', '3'), ventas='1000')
         self.assertEqual(self.del_mes('2026-12')['filas'][0]['antes'], 30)
 
+    def test_un_mes_sin_datos_deja_provisorios_los_que_siguen(self):
+        self.guardar(('Corrientes', '100', '3', '130', '0'), mes='2026-09', ventas='1000')  # Octubre queda sin ventas.
+        self.guardar(('Corrientes', '100', '3'), ventas='1000')
+        self.guardar(('Corrientes', '100', '3', '50'), mes='2026-12', ventas='1000')
+        self.assertEqual([self.del_mes(x)['completo'] for x in ('2026-09', '2026-10', '2026-11', '2026-12')], [True, False, False, False])
+        r = self.client.get(f'{URL}?mes=2026-10')
+        self.assertContains(r, 'Falta</p>', 3)
+        self.assertNotContains(r, '<small>A favor</small>')
+        self.guardar(('Corrientes', '100', '3'), mes='2026-10', ventas='1000')
+        self.assertEqual([(x['completo'], x['a_favor']) for x in map(self.del_mes, ('2026-10', '2026-11', '2026-12'))], [(True, 70), (True, 40), (True, 60)])
+
+    def test_una_provincia_que_sale_y_vuelve_conserva_lo_suyo(self):
+        self.guardar(('Corrientes', '50', '3', '', '0'), ('Chaco', '50', '2', '50', '0'), mes='2026-10', ventas='1000')
+        self.guardar(('Corrientes', '100', '3'), ventas='1000')
+        self.guardar(('Corrientes', '50', '3'), ('Chaco', '50', '2'), mes='2026-12', ventas='1000')
+        self.assertEqual(self.del_mes('2026-12')['filas'][1]['antes'], 40)
+
+    def test_los_coeficientes_redondeados_no_pierden_ventas(self):
+        self.guardar(*((p, '33,33', '3') for p in ('Corrientes', 'Chaco', 'Salta')), ventas='100.000.000,01')
+        self.assertEqual(sum(x['base'] for x in self.del_mes()['filas']), Decimal('100000000.01'))
+
+    def test_un_archivo_de_antes_sin_los_otros_tributos(self):
+        for total, seguro in (('1240.00', False), ('1210.00', True)):
+            m.LibroArca.objects.all().delete()
+            self.subir(emitidos(('2026-11-03', 10, 1000)))
+            libro = m.LibroArca.objects.get()
+            del libro.datos[0]['otros']
+            libro.datos[0]['total'] = total
+            libro.save()
+            self.assertEqual(iibb.vendido(self.a, iibb_libros(self.a), date(2026, 11, 1))[1], seguro)
+
     def test_lo_escrito_a_mano_manda_y_se_puede_borrar(self):
         self.subir(emitidos(('2026-11-03', 10, 1000)))
         self.guardar(('Corrientes', '100', '3', '', '0'), ventas='500')
@@ -130,6 +161,11 @@ class ImpuestosPrueba(TestCase):
         self.assertEqual((brutos['importe']['exacto'], brutos['pagar'], brutos['provisorio']), ('$ 20,00', False, False))
         self.declarar(texto_dj('210,00', '84,00', arca='126,00'))
         self.assertTrue(self.client.get(RESUMEN).context['tarjetas'][0][2]['presentado'])
+
+    def test_la_tarjeta_dice_las_dos_cosas(self):
+        self.guardar(('Corrientes', '60', '3', '0', '0'), ('Chaco', '40', '2,5', '50', '0'), ventas='1.000')
+        brutos = self.client.get(RESUMEN).context['tarjetas'][1][2]
+        self.assertEqual((brutos['importe']['corto'], brutos['aparte']['corto']), ('$ 18', '$ 40'))
 
     # --- Quién puede
 

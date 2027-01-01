@@ -5,8 +5,8 @@
 {% include 'datos/hecho.html' %}{% if error %}<p role="alert">{{ error }}</p>{% endif %}
 {% if c.filas %}<div class="kpis">
   <article class="kpi"><h2>A pagar</h2>{% if ventas %}<p class="gr plata{% if c.pagar %} rojo{% endif %}" title="{{ pagar.exacto }}">{{ pagar.corto }}</p>{% else %}<p class="gr nada">Falta</p>{% endif %}<small>{% if not c.completo %}<span class="chip ambar">Provisorio</span>{% endif %}</small></article>
-  <article class="kpi"><h2>A favor para {{ proximo }}</h2><p class="gr plata{% if c.a_favor %} verde{% endif %}" title="{{ a_favor.exacto }}">{{ a_favor.corto }}</p><small></small></article>
-  <article class="kpi"><h2>Impuesto</h2><p class="gr plata" title="{{ impuesto.exacto }}">{{ impuesto.corto }}</p><small>{% if ventas %}sobre <span class="plata">{{ ventas.corto }}</span> vendidos{% endif %}</small></article>
+  <article class="kpi"><h2>A favor para {{ proximo }}</h2>{% if ventas %}<p class="gr plata{% if c.a_favor %} verde{% endif %}" title="{{ a_favor.exacto }}">{{ a_favor.corto }}</p>{% else %}<p class="gr nada">Falta</p>{% endif %}<small></small></article>
+  <article class="kpi"><h2>Impuesto</h2>{% if ventas %}<p class="gr plata" title="{{ impuesto.exacto }}">{{ impuesto.corto }}</p>{% else %}<p class="gr nada">Falta</p>{% endif %}<small>{% if ventas %}sobre <span class="plata">{{ ventas.corto }}</span> vendidos{% endif %}</small></article>
   <article class="kpi"><h2>Ya retenido</h2><p class="gr plata" title="{{ retenido.exacto }}">{{ retenido.corto }}</p><small>{% if banco %}El banco debitó <span class="plata">{{ banco }}</span>{% endif %}</small></article>
 </div>{% endif %}
 {% if puede or c.filas %}<section><div class="sh"><h2>Por provincia</h2></div>
