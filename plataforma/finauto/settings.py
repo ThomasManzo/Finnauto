@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 
@@ -10,6 +11,17 @@ if not SECRET_KEY:
     if not DEBUG:
         raise ImproperlyConfigured("Definí FINAUTO_SECRET_KEY para iniciar Finauto.")
     SECRET_KEY = "django-insecure-solo-para-desarrollo-local"
+
+# En el servidor, el mail y los respaldos se cargan juntos en una sola variable. Completa las que están vacías; no pisa ninguna.
+if os.environ.get("FINAUTO_SERVICIOS", "").strip():
+    try:
+        servicios = json.loads(os.environ["FINAUTO_SERVICIOS"])
+        if not all(isinstance(v, str) and k.startswith(("FINAUTO_MAIL_", "FINAUTO_RESPALDO_", "FINAUTO_AVISOS_PARA", "FINAUTO_RESUMEN_PARA")) for k, v in servicios.items()):
+            raise ValueError
+    except (ValueError, AttributeError):
+        raise ImproperlyConfigured("FINAUTO_SERVICIOS no tiene la forma esperada.") from None
+    os.environ.update({k: v for k, v in servicios.items() if not os.environ.get(k, "").strip()})
+    del servicios
 
 # Con una clave repetida, quien consigue una tiene también lo que protegen las otras.
 CLAVES = [v.strip() for nombre in ("FINAUTO_SECRET_KEY", "FINAUTO_CLAVE_RESPALDO", "FINAUTO_CLAVES_CIFRADO")

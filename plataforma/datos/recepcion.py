@@ -6,6 +6,7 @@ se guarda la huella, no la llave: con lo que hay en la base nadie puede mandar n
 """
 import hashlib
 import io
+import json
 import logging
 import re
 import zipfile
@@ -30,7 +31,9 @@ from .seguridad import ip_del_pedido
 registro = logging.getLogger(__name__)
 # Qué comando importa cada paquete y cómo recibe lo que llegó: la carpeta entera o el único archivo.
 PAQUETES = {'csv': ('importar_csv', 'carpeta'), 'tango': ('importar_tango', 'carpeta'), 'bancos': ('importar_bancos', 'carpeta'),
-            'planilla': ('importar_planilla', 'carpeta'), 'cargas': ('importar_cargas', 'archivo')}
+            'planilla': ('importar_planilla', 'carpeta'), 'cargas': ('importar_cargas', 'archivo'),
+            'cargado': ('cargado_a_mano', 'archivo')}
+RANGOS = 'rangos.json'  # Con el Excel de cargas puede venir qué bloques viejos de Ventas hay que sumar: ["Hoja!A1:X20"].
 EXTENSIONES = {'.csv', '.json', '.xlsx'}
 MAXIMO, MAXIMO_ABIERTO, MAXIMO_ARCHIVOS = 30 * 2**20, 120 * 2**20, 100
 MAXIMO_EXCEL, PARTES_EXCEL = 200 * 2**20, 1000  # Un Excel también es un paquete: esto es lo que ocupa al abrirlo.
@@ -128,14 +131,30 @@ class Salida(io.StringIO):
         return super().write(texto)
 
 
+def leer_rangos(archivos):
+    if not archivos:
+        return []
+    try:
+        rangos = json.loads(archivos[0].read_text(encoding='utf-8'))
+        if not isinstance(rangos, list) or len(archivos) > 1 or len(rangos) > 20 or not all(isinstance(r, str) and len(r) < 100 for r in rangos):
+            raise ValueError
+    except (ValueError, RecursionError):
+        raise Rechazado(400, 'La lista de bloques no tiene la forma esperada.') from None
+    return rangos
+
+
 def importar(cliente, tipo, archivos, carpeta, revisar=lambda: None):
     """Corre el comando de siempre. Devuelve si salió todo bien y lo que dijo de cada archivo."""
     comando, recibe = PAQUETES[tipo]
+    opciones = {}
+    if tipo == 'cargas':
+        opciones['rangos_mostrador'] = leer_rangos([a for a in archivos if a.name == RANGOS])
+        archivos = [a for a in archivos if a.name != RANGOS]
     if recibe == 'archivo' and len(archivos) != 1:
         raise Rechazado(400, 'Este paquete tiene que traer un solo archivo.')
     salida = Salida(revisar)
     try:
-        call_command(comando, '--cliente', cliente.codigo, f'--{recibe}', str(archivos[0] if recibe == 'archivo' else carpeta), stdout=salida)
+        call_command(comando, '--cliente', cliente.codigo, f'--{recibe}', str(archivos[0] if recibe == 'archivo' else carpeta), stdout=salida, **opciones)
     except CommandError as error:
         return False, [str(error)]
     lineas = [l for l in salida.getvalue().splitlines() if l.strip()]

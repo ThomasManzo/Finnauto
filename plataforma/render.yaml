@@ -91,7 +91,7 @@ services:
         sync: false
       - key: FINAUTO_AVISOS_PARA
         sync: false
-      - key: FINAUTO_RESUMEN_PARA
+      - key: FINAUTO_SERVICIOS  # El mail, los respaldos y a quién avisar, juntos. Completa las de arriba que estén vacías.
         sync: false
       - key: FINAUTO_URL_LATIDO
         sync: false
