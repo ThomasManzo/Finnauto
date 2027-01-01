@@ -16,6 +16,7 @@ from . import models as m
 from .cargas import normalizar
 from .compromisos import DIA_GASTOS, buscar_repetida, nombre_simple, para_la_caja, vigente
 from .cuentas import COBRAR, DIAS_FOTO, NOMBRES, PAGAR, PROPIOS, TERCEROS, es_posterior, fotos, pendientes, tiene_tango
+from .cobranza import SIN_HISTORIA, para_la_caja as como_pagan
 from .gastos import GASTO, vigentes
 from .gestion import COMPROBANTE, a_mano, cheques_usados, deudas_cargadas, falta_en_el_saldo
 from .inicio import cajas, dia_corto, dia_y_mes, dolares, pagos, plata
@@ -206,6 +207,37 @@ def separar_vencido(eventos, de_quien):
             yield {**e, **juntar_vencido(quedan)}
 
 
+def segun_quien(eventos, casos, como, hoy):
+    """Cuánto creerle a cada cobro. Seguro: solo clientes que pagan en fecha. Probable: cada uno con su demora, lo vencido cuando prometió pagarlo, y sin los dudosos."""
+    paga, tarda, promesa = como
+    for e in eventos:
+        if e['tipo'] != COBRAR:
+            yield e
+            continue
+        quien = nombre_simple(e['quien'])
+        if 'seguro' in casos:
+            yield e if paga.get(quien) == 'seguro' and not e.get('vencido') else dict(e, no_seguro=True)
+            continue
+        if e.get('vencido'):
+            partes, quedan = e.get('partes') or {e['quien']: [e['importe']]}, {}
+            for cual, importes in partes.items():
+                dia = promesa.get(nombre_simple(cual))
+                if paga.get(nombre_simple(cual)) == 'dudoso':
+                    yield dict(juntar_vencido({cual: importes}), fecha=None, tipo=COBRAR, quien=cual, moneda=e['moneda'], no_seguro=True)
+                elif dia:
+                    yield dict(juntar_vencido({cual: importes}), fecha=dia, tipo=COBRAR, quien=cual, moneda=e['moneda'])
+                else:
+                    quedan[cual] = importes
+            if quedan:
+                yield {**e, **(juntar_vencido(quedan) if e.get('partes') else {})}
+            continue
+        if paga.get(quien) == 'dudoso':
+            yield dict(e, no_seguro=True)
+            continue
+        demora = max(tarda.get(quien, SIN_HISTORIA if paga.get(quien) == 'tarde' else 0), 0)
+        yield dict(e, fecha=e['fecha'] + timedelta(days=demora)) if e['fecha'] and demora else e
+
+
 def listas_tango(cliente, hoy):
     """Qué lista de Tango no llegó y cuál está vieja: lo que falte ahí, falta en la cuenta."""
     llegaron = fotos(cliente)
@@ -216,9 +248,11 @@ def listas_tango(cliente, hoy):
                 viejas=[dict(que=de(s, e), fecha=d) for (s, e), d in sorted(llegaron.items()) if (hoy - d).days > DIAS_FOTO])
 
 
-def proyectar(inicial, eventos, tasa, hoy, casos=(), cambios=()):
+def proyectar(inicial, eventos, tasa, hoy, casos=(), cambios=(), como=None):
     """Aplica los «¿Y si…?» y arma el saldo de cada día. Devuelve también lo que queda afuera y por qué."""
     hasta = hoy + timedelta(days=DIAS)
+    if como and {'seguro', 'probable'} & set(casos):
+        eventos = segun_quien(eventos, casos, como, hoy)
     eventos, de_quien = [*eventos, *agregados(cambios, hoy, hasta, MONEDA)], movidos(cambios)
     if tasa is not None and 'dolar' in casos:
         tasa *= SUBA
@@ -245,7 +279,7 @@ def proyectar(inicial, eventos, tasa, hoy, casos=(), cambios=()):
             if not valor:
                 continue
         e = dict(e, pesos=valor, atrasado=bool(fecha and fecha < hoy and e['tipo'] != 'mp'), prevista=fecha)
-        motivo = ('repetida' if e.get('repetida') else 'sin_confirmar' if e.get('sin_confirmar') else 'vencido' if e.get('vencido') and fecha is None else 'impago' if e.get('impago') and 'impago' not in casos else 'socios' if e.get('socios') and 'socios' not in casos else 'sin_fecha' if fecha is None else
+        motivo = ('repetida' if e.get('repetida') else 'no_seguro' if e.get('no_seguro') else 'sin_confirmar' if e.get('sin_confirmar') else 'vencido' if e.get('vencido') and fecha is None else 'impago' if e.get('impago') and 'impago' not in casos else 'socios' if e.get('socios') and 'socios' not in casos else 'sin_fecha' if fecha is None else
                   'despues' if fecha > hasta else 'sin_cotizacion' if valor is None else '')
         if cambio and not motivo:
             if cambio == NO:
@@ -383,8 +417,11 @@ def pantalla_caja(cliente, pedidos=(), armados=()):
 
     # Un caso solo se ofrece si cambia algo.
     suman = lambda filas: plata(mostrar(abs(sum(e['importe'] for e in filas)), 'n', MONEDA))
-    de_socios = [e for e in eventos if e.get('socios')]
-    ofrecer = [('mp', f'Mercado Pago libera {DEMORA} días más tarde', '', any(e['tipo'] == 'mp' for e in eventos)),
+    de_socios, como = [e for e in eventos if e.get('socios')], como_pagan(cliente, hoy)
+    hay_cobros = any(e['tipo'] == COBRAR for e in eventos)
+    ofrecer = [('seguro', 'Solo los cobros seguros', 'Mercado Pago, cheques y los clientes anotados como «Paga en fecha».', hay_cobros),
+               ('probable', 'Los cobros más probables', 'Cada cliente paga con su demora de siempre, lo vencido entra el día que prometieron y los dudosos no pagan.', hay_cobros and any(como)),
+               ('mp', f'Mercado Pago libera {DEMORA} días más tarde', '', any(e['tipo'] == 'mp' for e in eventos)),
                ('dolar', 'El dólar oficial sube 10%', format_html('Pasaría a {}.', mostrar((tasa * SUBA).quantize(CENTAVO), 'n', MONEDA)) if tasa else '',
                 bool(tasa and any(e['moneda'] == 'USD' and ('socios' in pedidos or not e.get('socios')) for e in eventos))),
                ('socios', 'La empresa paga lo de los socios', 'Son los contenedores cargados con pago de los socios.', bool(de_socios)),
@@ -401,7 +438,7 @@ def pantalla_caja(cliente, pedidos=(), armados=()):
     escritos = escribir_cambios(armados, cobros, a_pagar)
     cambios = [c['cambio'] for c in escritos]
     prueba = bool(elegidos or cambios)
-    dias, afuera = proyectar(grupo['total'], eventos, tasa, hoy, elegidos, cambios) if prueba else (base, _)
+    dias, afuera = proyectar(grupo['total'], eventos, tasa, hoy, elegidos, cambios, como) if prueba else (base, _)
     justo, final = mas_justo(dias), dias[-1]
     semanas = por_semana(dias)
     antes = por_semana(base) if prueba else [None] * len(semanas)
@@ -411,7 +448,7 @@ def pantalla_caja(cliente, pedidos=(), armados=()):
         original=mostrar(abs(e['importe']), 'n', e['moneda']) if e['moneda'] != MONEDA else '',
         estimado=e.get('estimado'), atrasado=e['prevista'] if e['atrasado'] else None) for e in sorted(d['eventos'], key=lambda e: (e['pesos'] < 0, e['quien']))])
         for d in dias if d['eventos']]
-    motivos = (('repetida', 'Está cargado a mano y también en Tango o en otra lista: se cuenta una sola vez'), ('sin_confirmar', f'Era para el {DIA_GASTOS} y no se sabe si se pagó: si falta, hay que restarlo'), ('vencido', 'Ya venció y no se sabe cuándo entra'), ('impago', 'Figura vencido y sin pagar'), ('bancos', 'Cuotas que no se pagan en esta prueba'), ('no_va', 'No se cobra o no se paga en esta prueba'), ('socios', 'Lo pagan los socios'), ('sin_fecha', 'No tiene fecha cargada'), ('despues', f'Es después del {dia_y_mes(hasta)}'),
+    motivos = (('no_seguro', 'Cobros que no se cuentan en esta prueba'), ('repetida', 'Está cargado a mano y también en Tango o en otra lista: se cuenta una sola vez'), ('sin_confirmar', f'Era para el {DIA_GASTOS} y no se sabe si se pagó: si falta, hay que restarlo'), ('vencido', 'Ya venció y no se sabe cuándo entra'), ('impago', 'Figura vencido y sin pagar'), ('bancos', 'Cuotas que no se pagan en esta prueba'), ('no_va', 'No se cobra o no se paga en esta prueba'), ('socios', 'Lo pagan los socios'), ('sin_fecha', 'No tiene fecha cargada'), ('despues', f'Es después del {dia_y_mes(hasta)}'),
                ('sin_cotizacion', 'Falta la cotización para pasarlo a pesos'))
     aparte = [dict(titulo=t, filas=escribir(afuera[k], juntar=k != 'no_va')) for k, t in motivos if afuera[k]]
     if otros and otros['parecen']:

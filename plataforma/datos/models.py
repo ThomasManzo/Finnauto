@@ -56,6 +56,7 @@ class Membresia(DatoCliente):
     class Rol(models.TextChoices):
         DUENO = "dueno", "Dueño"
         OPERATIVO = "operativo", "Operativo"
+        ADMINISTRACION = "admin", "Administración"  # Carga, reclama y propone pagos. No los aprueba ni ve resultados.
 
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     rol = models.CharField(max_length=12, choices=Rol.choices)
@@ -789,6 +790,99 @@ class IvaMes(HechoAca):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=("cliente", "mes"), name="iva_mes")]
+
+
+class Contacto(HechoAca):
+    """Lo que hace falta para reclamarle a un cliente y saber si paga. Se reconoce por el nombre simple (ver `compromisos.nombre_simple`)."""
+    class Paga(models.TextChoices):
+        SEGURO = "seguro", "Paga en fecha"
+        TARDE = "tarde", "Paga tarde"
+        DUDOSO = "dudoso", "Dudoso"
+
+    clave = models.CharField(max_length=250)
+    nombre = models.CharField(max_length=250)
+    telefono = models.CharField(max_length=20, blank=True)  # Solo números, con el código de país.
+    mail = models.EmailField(blank=True)
+    cuit = models.CharField(max_length=11, blank=True)
+    paga = models.CharField(max_length=6, choices=Paga.choices, blank=True)
+    situacion = models.JSONField(null=True)  # Lo último que dijo la Central de Deudores del Banco Central.
+    situacion_en = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("cliente", "clave"), name="contacto_clave")]
+
+
+class Reclamo(HechoAca):
+    """Cada vez que se le reclamó a alguien y qué contestó."""
+    clave = models.CharField(max_length=250)
+    dia = models.DateField()
+    nota = models.CharField(max_length=300, blank=True)
+    promesa = models.DateField(null=True)
+    borrado_en = models.DateTimeField(null=True)
+
+    class Meta:
+        indexes = [models.Index(fields=("cliente", "clave"), name="reclamo_clave")]
+
+
+class Propuesta(SobrePago):
+    """Un pago que se propone hacer. Quien decide lo aprueba o no; el pago se hace afuera y después se marca en «Por pagar»."""
+    class Estado(models.TextChoices):
+        PROPUESTO = "propuesto", "Falta decidir"
+        APROBADO = "aprobado", "Aprobado"
+        RECHAZADO = "rechazado", "No se paga"
+
+    importe = dinero()
+    moneda = models.CharField(max_length=3, choices=Moneda.choices)
+    quien = models.CharField(max_length=250)
+    dia = models.DateField()
+    estado = models.CharField(max_length=9, choices=Estado.choices, default=Estado.PROPUESTO)
+    resuelto_en = models.DateTimeField(null=True)
+    resuelto_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name='+')
+    borrado_en = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("cliente", "origen", "clave"), condition=models.Q(borrado_en=None), name="propuesta_vigente")]
+
+
+class FotoCaja(DatoCliente):
+    """Lo que se esperaba de la caja un día. Se guarda sola, una por día, y no se corrige: sirve para comparar con lo que pasó."""
+    dia = models.DateField()
+    datos = models.JSONField()
+    creado = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("cliente", "dia"), name="foto_caja_dia")]
+
+
+class Presupuesto(HechoAca):
+    """Cuánto se piensa gastar por mes en una categoría. Vale desde ese mes hasta que otro lo cambie."""
+    categoria = models.CharField(max_length=120)
+    desde = models.DateField()
+    importe = dinero(null=True)  # Vacío: desde ese mes no hay presupuesto.
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("cliente", "categoria", "desde"), name="presupuesto_desde")]
+
+
+class FechaImpuesto(HechoAca):
+    """Qué día del mes vence cada impuesto de este cliente. El importe sale de «IVA» e «Ingresos Brutos», o se escribe."""
+    impuesto = models.CharField(max_length=60)
+    dia = models.PositiveSmallIntegerField()
+    importe = dinero(null=True)
+    borrado_en = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("cliente", "impuesto"), condition=models.Q(borrado_en=None), name="fecha_impuesto_vigente")]
+
+
+class Revisado(HechoAca):
+    """Algo que la plataforma marcó y una persona ya miró: no se vuelve a mostrar. También, un paso del cierre de mes."""
+    que = models.CharField(max_length=30)
+    clave = models.CharField(max_length=120)
+    nota = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("cliente", "que", "clave"), name="revisado_clave")]
 
 
 class IngresosBrutosMes(HechoAca):

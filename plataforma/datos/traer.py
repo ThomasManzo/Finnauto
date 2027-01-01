@@ -168,6 +168,12 @@ def traer(escribir, codigo=None, forzar=False):
                 if resultado := traer_uno(cliente, comando, ruta, otros, forzar):
                     todo = todo and resultado[0]
                     escribir(f'{cual} · {comando}: {resultado[1]}')
+            try:
+                from .seguimiento import fotografiar  # Esa pantalla usa casi todo lo demás.
+                fotografiar(cliente, timezone.localdate())
+            except Exception as error:  # Sin la foto de un día solo falta una comparación.
+                registro.error('No se pudo guardar la foto de la caja (%s).', type(error).__name__)
+                close_old_connections()
         return todo
 
 

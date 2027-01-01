@@ -9,6 +9,7 @@ from .avisos import avisar, avisar_equipos_nuevos, dar_senal, problemas_de_bajad
 from .bajadas import candado_de, correr
 from .conectores import ARCHIVOS
 from .cruce import preparar
+from .seguimiento import fotografiar
 
 registro = logging.getLogger(__name__)
 # El orden de ARCHIVOS importa: una fuente puede necesitar lo que recién bajó otra.
@@ -44,6 +45,12 @@ def correr_tanda(escribir):
                     preparar(cliente)  # Lo que falta cargar cambia con los días, aunque no entre nada nuevo.
                 except Exception as error:  # Es un aviso de Inicio: no puede frenar el respaldo ni los mails.
                     registro.error('La tanda no pudo preparar el cruce (%s).', type(error).__name__)
+                    close_old_connections()
+            for cliente in m.Cliente.objects.filter(activo=True):
+                try:
+                    fotografiar(cliente, timezone.localdate())
+                except Exception as error:  # Sin la foto de un día solo falta una comparación.
+                    registro.error('La tanda no pudo guardar la foto de la caja (%s).', type(error).__name__)
                     close_old_connections()
             try:
                 noticias.actualizar(timezone.now())

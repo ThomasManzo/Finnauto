@@ -1,0 +1,8 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Para revisar{% endblock %}
+{% block cabecera %}<h1>Para revisar</h1>{% include 'datos/mes_solapas.html' %}{% endblock %}
+{% block contenido %}
+{% include 'datos/hecho.html' %}
+{% for g in grupos %}<section><h2>{{ g.titulo }} <span class="cuantos">{{ g.filas|length }}</span></h2><table class="pagos"><thead class="saltar"><tr><th>Fecha</th><th>Qué</th><th>Importe</th><th>Acciones</th></tr></thead><tbody>{% for x in g.filas %}<tr><td class="cuando">{{ x.fecha|date:'j M'|lower }}</td><th scope="row"><span class="dato">{{ x.quien }}</span><small class="dato">{{ x.detalle }}</small></th><td class="num">{{ x.texto }}</td>{% if puede %}<td class="hacer"><form method="post">{% csrf_token %}<button class="bt c" name="cual" value="{{ x.clave }}">Está bien<span class="saltar">: {{ x.quien }}</span></button></form></td>{% endif %}</tr>{% endfor %}</tbody></table></section>
+{% empty %}<section><p class="suave">No hay nada raro en los últimos 45 días.</p></section>{% endfor %}
+{% endblock %}

@@ -1,0 +1,10 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Esperado y real{% endblock %}
+{% block cabecera %}<h1>Cash flow</h1>{% include 'datos/caja_solapas.html' %}{% endblock %}
+{% block contenido %}
+{% if not c or c.esperando %}<section><p class="suave">{% if c %}Falta un saldo posterior al {{ c.foto|date:'d/m/Y' }} para comparar.{% elif primera %}La primera foto es del {{ primera|date:'d/m/Y' }}. Mañana ya se puede comparar.{% else %}Todavía no hay ninguna foto de la caja: se guarda una por día.{% endif %}</p></section>
+{% else %}<div class="barra"><nav class="elegir" aria-label="Desde cuándo">{% for p in plazos %}<a href="?dias={{ p }}"{% if p == plazo %} aria-current="true"{% endif %}>{{ p }} días</a>{% endfor %}</nav><span class="suave">Lo que se esperaba el {{ c.foto|date:'d/m' }} para el {{ c.hasta|date:'d/m' }}</span></div>
+<div class="kpis">{% for nombre, i, color in c.numeros %}<article class="kpi"><h2>{{ nombre }}</h2><p class="gr plata {{ color }}" title="{{ i.exacto }}">{{ i.corto }}</p></article>{% endfor %}</div>
+{% for l in c.listas %}<section><div class="sh"><h2>{{ l.titulo }}</h2><span class="gr plata" title="{{ l.suma.exacto }}">{{ l.suma.corto }}</span></div><table class="angosta">{% for quien, texto in l.filas %}<tr><td>{{ quien }}</td><td class="num">{{ texto }}</td></tr>{% endfor %}</table></section>{% endfor %}
+{% if c.otros %}<section><div class="sh"><h2>Lo que no estaba previsto</h2><span class="gr plata{% if c.otros.negativo %} rojo{% endif %}" title="{{ c.otros.exacto }}">{{ c.otros.corto }}</span></div><p class="suave">Ventas nuevas, gastos del día y cualquier otra cosa que no se sabía.</p></section>{% endif %}{% endif %}
+{% endblock %}

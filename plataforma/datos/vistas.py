@@ -94,7 +94,7 @@ def logo_del_cliente(cliente):
 
 def entrada(cliente, permitidas):
     """La primera pantalla de cada persona. Quien no ve Inicio entra por lo que su cliente usa."""
-    return 'inicio' if 'inicio' in permitidas else 'cuentas' if tiene_tango(cliente) else 'stock'
+    return 'inicio' if 'inicio' in permitidas else 'pagos' if 'pagos' in permitidas else 'cuentas' if tiene_tango(cliente) else 'stock'
 
 
 def a_la_vista(contexto):

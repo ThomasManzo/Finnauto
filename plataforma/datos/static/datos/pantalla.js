@@ -211,6 +211,12 @@
       });
       if (filtrar.value) filtrar.dispatchEvent(new Event('input'));
     }
+    // Copiar un texto, y abrir WhatsApp con lo que haya quedado escrito.
+    document.querySelectorAll('[data-copiar]').forEach(function (b) { b.addEventListener('click', function () {
+      var campo = document.getElementById(b.dataset.copiar), listo = function () { var antes = b.textContent; b.textContent = 'Copiado'; setTimeout(function () { b.textContent = antes; }, 1500); };
+      if (navigator.clipboard) navigator.clipboard.writeText(campo.value).then(listo); else { campo.select(); document.execCommand('copy'); listo(); }
+    }); });
+    document.querySelectorAll('[data-whatsapp]').forEach(function (a) { a.addEventListener('click', function () { a.href = a.href.split('?')[0] + '?text=' + encodeURIComponent(document.getElementById('mensaje').value); }); });
     // Cargar un comprobante: el nombre del archivo elegido, arrastrarlo, y lo del pago solo si ya se pagó.
     var carga = document.querySelector('.carga');
     if (carga) {

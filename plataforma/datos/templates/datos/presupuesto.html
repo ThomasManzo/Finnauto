@@ -1,0 +1,12 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Presupuesto{% endblock %}
+{% block cabecera %}<h1>{{ nombre_mes }}</h1>{% include 'datos/mes_solapas.html' %}{% include 'datos/pasar_mes.html' %}{% endblock %}
+{% block contenido %}
+{% include 'datos/hecho.html' %}
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if numeros %}<div class="kpis">{% for nombre, i, color in numeros %}<article class="kpi"><h2>{{ nombre }}</h2><p class="gr plata {{ color }}" title="{{ i.exacto }}">{{ i.corto }}</p></article>{% endfor %}</div>{% endif %}
+{% if filas %}<section><form method="post">{% csrf_token %}{% if va %}<p class="suave">Pasó el {{ va }} % del mes.</p>{% endif %}<div class="rec" tabindex="0" aria-label="Presupuesto por categoría"><table class="presupuesto"><thead><tr><th>En qué</th><th class="num">Gastado</th><th>Usado</th><th class="num">Presupuesto</th><th class="num">Promedio</th></tr></thead>
+  <tbody>{% for f in filas %}<tr><th scope="row">{{ f.nombre }}</th><td class="num">{{ f.texto_real }}</td><td>{% if f.por_ciento is not None %}<span class="medidor {{ f.tono }}"><i style="width:{{ f.barra }}%"></i></span><small{% if f.tono == 'rojo' %} class="rojo"{% endif %}>{{ f.por_ciento }} %</small>{% else %}—{% endif %}</td>
+    <td class="num">{% if puede %}<input type="hidden" name="categoria" value="{{ f.clave }}"><input name="importe" class="campo dato" inputmode="decimal" autocomplete="off" aria-label="Presupuesto de {{ f.nombre }}" placeholder="{{ f.sugerido }}" value="{{ f.escrito }}">{% else %}{{ f.escrito|default:'—' }}{% endif %}</td><td class="num suave">{{ f.texto_promedio }}</td></tr>{% endfor %}</tbody></table></div>
+  {% if puede %}<div class="guardar"><button class="bt p">Guardar</button></div>{% endif %}</form></section>{% else %}<section><p class="suave">No hay gastos de este mes ni de los anteriores.</p></section>{% endif %}
+{% endblock %}
