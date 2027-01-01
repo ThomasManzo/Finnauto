@@ -247,6 +247,9 @@ class SeguridadPrueba(TransactionTestCase):
             self.assertEqual(ip_del_pedido(request), esperado, cadena)
         request = RequestFactory().get('/', REMOTE_ADDR='192.0.2.9', HTTP_X_FORWARDED_FOR='198.51.100.1')  # No pasó por nuestro proxy.
         self.assertEqual(ip_del_pedido(request), '192.0.2.9')
+        with override_settings(FINAUTO_PROXIES_BORDE=()):  # Fuera de Render no se saltea a nadie.
+            request = RequestFactory().get('/', REMOTE_ADDR='10.0.0.3', HTTP_X_FORWARDED_FOR='203.0.113.7, 192.0.2.9')
+            self.assertEqual(ip_del_pedido(request), '192.0.2.9')
 
     def test_intentos_simultaneos_respetan_limites(self):
         def intentar(numero):

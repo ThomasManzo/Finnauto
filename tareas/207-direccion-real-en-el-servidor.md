@@ -9,3 +9,6 @@ Render pone a Cloudflare adelante y no lo documenta. Tomábamos la primera direc
 ## Qué se hace
 - Solo dentro de Render, se saltea **una** dirección de Cloudflare y se toma la que esa anotó. Lo que esté más a la izquierda no se mira: se puede inventar.
 - Las redes son las públicas de Cloudflare. Fuera de Render no cambia nada.
+
+## Qué hice (Claude, 31/12/2026)
+- 1.859 pruebas bien. Astra: sin fallas; se sumó la prueba que pidió (fuera de Render no se saltea a nadie).
