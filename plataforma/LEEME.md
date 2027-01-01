@@ -250,8 +250,9 @@ Las claves (`FINAUTO_SECRET_KEY`, las de cifrado y la de respaldo) tienen que se
 Si hay proxy, configurar `FINAUTO_DETRAS_DE_PROXY=1` y `FINAUTO_PROXIES_CONFIABLES` con sus IP o
 redes separadas por comas. La lista vacía impide arrancar. Sólo desde esas direcciones se aceptan `X-Forwarded-For`
 (de atrás para adelante, la primera dirección que no sea un proxy propio) y el último valor de `X-Forwarded-Proto`.
-Render no documenta cuántos proxies pone ni qué manda: al abrir el servidor, entrar desde dos conexiones y comprobar que el
-Historial de ingresos muestre dos direcciones distintas. Si muestra la misma, el freno por dirección bloquearía a todos juntos.
+Render pone a Cloudflare adelante y no lo documenta: dentro de Render se saltea una sola dirección de Cloudflare y se toma la que esa anotó.
+Después de cambiar algo de esto, entrar desde dos conexiones y comprobar en el Historial de ingresos que se vean las dos, y que no sean de Cloudflare:
+si no, el freno por dirección podría bloquear a unos por culpa de otros.
 Desde otras direcciones los encabezados no cambian la IP ni el reconocimiento de HTTPS.
 En desarrollo sólo se aceptan `localhost` y `127.0.0.1`.
 
