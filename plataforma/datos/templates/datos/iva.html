@@ -1,6 +1,6 @@
 {% extends 'datos/base.html' %}
 {% block titulo %}IVA{% endblock %}
-{% block cabecera %}<h1>IVA</h1>{% if en_curso %}<span class="chip">Mes en curso</span>{% endif %}{% if mes %}{% include 'datos/pasar_mes.html' %}{% endif %}{% endblock %}
+{% block cabecera %}<h1>IVA</h1>{% include 'datos/impuestos_solapas.html' %}{% if en_curso %}<span class="chip">Mes en curso</span>{% endif %}{% if mes %}{% include 'datos/pasar_mes.html' %}{% endif %}{% endblock %}
 {% block contenido %}
 {% include 'datos/hecho.html' %}{% for e in errores %}<p role="alert">{{ e }}</p>{% endfor %}
 {% if hay %}

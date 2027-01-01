@@ -54,7 +54,7 @@ def clave(lado, x):
 
 
 def como_dato(x):
-    return dict(x, fecha=date.fromisoformat(x['fecha']), neto=Decimal(x['neto']), iva=Decimal(x['iva']), total=Decimal(x['total']))
+    return dict(x, fecha=date.fromisoformat(x['fecha']), neto=Decimal(x['neto']), iva=Decimal(x['iva']), otros=Decimal(x.get('otros', 0)), total=Decimal(x['total']))
 
 
 class Libros:

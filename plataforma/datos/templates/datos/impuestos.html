@@ -1,0 +1,14 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Impuestos{% endblock %}
+{% block cabecera %}<h1>Impuestos</h1>{% include 'datos/impuestos_solapas.html' %}{% if puede %}<a class="bt p" href="{% url 'cargar' cliente.codigo %}">Cargar vencimiento</a>{% endif %}{% endblock %}
+{% block contenido %}
+<div class="kpis">
+  {% for nombre, sumas, n, malo in numeros %}<article class="kpi"><h2>{{ nombre }}</h2>{% for s in sumas %}{% if forloop.first %}<p class="gr plata{% if malo %} rojo{% endif %}" title="{{ s.exacto }}">{{ s.corto }}</p>{% endif %}{% empty %}<p class="gr">Nada</p>{% endfor %}<small>{% for s in sumas %}{% if not forloop.first %}<span class="plata">+ {{ s.corto }}</span> · {% endif %}{% endfor %}{% if n %}{{ n }} vencimiento{{ n|pluralize }}{% endif %}</small></article>{% endfor %}
+  {% for nombre, ir, x in tarjetas %}<article class="kpi"><h2><a href="{% url ir cliente.codigo %}?mes={{ mes }}">{{ nombre }} de {{ nombre_mes }}</a></h2>{% if x %}<p class="gr plata{% if not x.pagar %} verde{% endif %}" title="{{ x.importe.exacto }}">{{ x.importe.corto }}</p><small>{% if x.pagar %}A pagar{% else %}A favor{% endif %}{% if x.presentado %} <span class="chip verde">Presentado</span>{% elif x.provisorio %} <span class="chip ambar">Provisorio</span>{% endif %}</small>{% else %}<p class="gr nada">Falta</p><small><a href="{% url ir cliente.codigo %}?mes={{ mes }}">Completar</a></small>{% endif %}</article>{% endfor %}
+</div>
+{% if lista %}<p><span class="chip ambar">Lista del {{ lista|date:'d/m' }}</span></p>{% endif %}
+{% for s in secciones %}<details class="tramo"{% if s.abierta %} open{% endif %}><summary><h2{% if s.rojo %} class="rojo"{% endif %}>{{ s.nombre }} <span class="cuantos">{{ s.cantidad }}</span></h2><span class="sumas">{% for i in s.sumas %}<span class="gr plata" title="{{ i.exacto }}">{{ i.corto }}</span>{% endfor %}</span></summary>
+  <table class="pagos"><thead class="saltar"><tr><th>Vence</th><th>Impuesto</th><th>Importe</th>{% if puede %}<th>Acciones</th>{% endif %}</tr></thead><tbody>{% for f in s.filas %}{% include 'datos/pagos_fila.html' %}{% endfor %}</tbody></table>
+  {% if s.resto %}<details class="mas"><summary>Ver {{ s.resto|length }} más</summary><table class="pagos"><tbody>{% for f in s.resto %}{% include 'datos/pagos_fila.html' %}{% endfor %}</tbody></table></details>{% endif %}</details>
+{% empty %}<section><p class="suave">No hay vencimientos pendientes.</p></section>{% endfor %}
+{% endblock %}

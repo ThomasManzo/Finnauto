@@ -160,7 +160,7 @@ def comprobantes(filas):
             propios.add(str(entero(dato('propio')) or ''))
         en_pesos = lambda v: str((v * cambio).quantize(CENTAVO, ROUND_HALF_UP))
         juntos.append(dict(fecha=emitido.isoformat(), tipo=tipo, punto=punto, numero=desde, hasta=hasta, doc=doc, nombre=' '.join(str(dato('nombre') or '').split())[:120],
-                           neto=en_pesos(x['neto']), iva=en_pesos(x['iva']), total=en_pesos(x['total']), moneda='ARS' if moneda in PESOS else moneda[:3]))
+                           neto=en_pesos(x['neto']), iva=en_pesos(x['iva']), otros=en_pesos(x['otros']), total=en_pesos(x['total']), moneda='ARS' if moneda in PESOS else moneda[:3]))
     if lugares is None:
         raise Problema(NO_SE_RECONOCE)
     if not juntos:

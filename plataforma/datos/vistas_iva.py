@@ -98,7 +98,7 @@ def iva(request, cliente, acceso):
             elegido = elegido or (meses[:1] or [''])[0]
         except ValidationError as e:
             errores = [e.messages[0]]
-    contexto = dict(menu(request, cliente, 'iva'), hecho=request.session.pop('hecho', None), errores=errores, puede=puede, hay=bool(meses),
+    contexto = dict(menu(request, cliente, 'impuestos', solapa='iva'), hecho=request.session.pop('hecho', None), errores=errores, puede=puede, hay=bool(meses),
                     archivos=[dict(x=a, que=NOMBRES[a.lado], cuantos=len(a.datos) if a.lado != DECLARACION else 0) for a in reversed(libros.archivos)])
     if elegido:
         contexto.update(pasar(meses, elegido, hoy), **del_mes(cliente, libros, primero(elegido)))
