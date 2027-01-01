@@ -5,11 +5,13 @@ y su tipo: si falta una, sobra una o cambian de lugar, se nota al abrirlo.
 """
 import json
 import os
+import re
 import struct
 import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Thread
 from uuid import uuid4
 
 import embedded_postgres
@@ -26,6 +28,8 @@ PARTE = 4 * 1024 * 1024
 PARTE_CIFRADA_MAXIMA = 2 * PARTE
 INVENTARIO, DATOS, FINAL = b'I', b'D', b'F'
 PROGRAMAS = Path(embedded_postgres.__file__).parent / 'pginstall' / 'bin'
+# Desde la 18.7, Postgres anota en cada columna un número interno que las versiones anteriores rechazan. No es un dato: la base nueva pone el suyo.
+NUMERO_INTERNO = re.compile(rb'ALTER TABLE ONLY .+ ALTER COLUMN .+ SET \(pg_attver=\d+\);\n')
 
 
 class ErrorRespaldo(Exception):
@@ -289,27 +293,83 @@ def restaurar(ruta, conexion):
         return inventario, volcar(archivo, llave, numero, inventario, datos_conexion(conexion))
 
 
+def sin_numeros_internos(renglones):
+    """Saca los números internos de las columnas, sin mirar ni tocar las filas: adentro de una tabla puede haber cualquier texto."""
+    en_filas = False
+    for renglon in renglones:
+        if en_filas:
+            en_filas = renglon != b'\\.\n'
+        elif NUMERO_INTERNO.fullmatch(renglon):
+            continue
+        else:
+            en_filas = renglon.startswith(b'COPY ') and renglon.endswith(b' FROM stdin;\n')
+        yield renglon
+
+
+@sensitive_variables()
+def pasar(archivo, llave, numero, conexion):
+    """Vuelca el respaldo en la base. Entra todo o nada: si algo falla, la base de destino queda vacía."""
+    fallas = []
+    lector = subprocess.Popen([str(PROGRAMAS / 'pg_restore'), '--no-owner', '--no-privileges', '--file=-'],
+                              env={k: v for k, v in os.environ.items() if not k.startswith(('FINAUTO_', 'PG', 'DJANGO'))},
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    base = None
+
+    @sensitive_variables()
+    def alimentar():
+        try:
+            for tipo, contenido in partes(archivo, llave, numero):
+                if tipo == DATOS:
+                    lector.stdin.write(contenido)
+        except BrokenPipeError:
+            pass  # El programa ya cortó; el motivo lo da su resultado.
+        except Exception as error:
+            fallas.append(error)
+            lector.kill()  # Lo que falta del archivo no puede pasar por un final.
+        finally:
+            try:
+                lector.stdin.close()
+            except OSError:
+                pass
+
+    hilo = Thread(target=alimentar, daemon=True)
+    try:
+        base = programa('psql', conexion, '--no-psqlrc', '--quiet', '--set=ON_ERROR_STOP=1', '--file=-',
+                        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+        hilo.start()
+        try:
+            # La orden de guardar va aparte y al final, con la lectura completa: si este programa muere antes, la base descarta todo.
+            base.stdin.write(b'BEGIN;\n')
+            for renglon in sin_numeros_internos(lector.stdout):
+                base.stdin.write(renglon)
+            hilo.join()
+            if fallas:
+                raise fallas[0]
+            if lector.wait():
+                return False
+            base.stdin.write(b'COMMIT;\n')
+            base.stdin.close()
+        except BrokenPipeError:
+            return False
+        return base.wait() == 0
+    finally:
+        if base:
+            cerrar(base)
+        if lector.poll() is None:
+            lector.kill()
+        if hilo.ident:
+            hilo.join()
+        cerrar(lector)
+
+
 @sensitive_variables()
 def volcar(archivo, llave, numero, inventario, conexion):
     try:
         with psycopg.connect(**conexion) as c:
             if objetos(c):
                 raise ErrorRespaldo('La base de destino no está vacía. No se modificó nada.')
-        # Entra todo o nada: si algo falla, la base de destino queda vacía.
-        proceso = programa('pg_restore', conexion, '--single-transaction', '--exit-on-error', '--no-owner',
-                           '--no-privileges', stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
-        try:
-            try:
-                for tipo, contenido in partes(archivo, llave, numero):
-                    if tipo == DATOS:
-                        proceso.stdin.write(contenido)
-                proceso.stdin.close()
-            except BrokenPipeError:
-                pass  # El programa ya cortó; el motivo lo da su resultado.
-            if proceso.wait():
-                raise ErrorRespaldo('Postgres no pudo restaurar el respaldo. La base de destino quedó sin datos.')
-        finally:
-            cerrar(proceso)
+        if not pasar(archivo, llave, numero, conexion):
+            raise ErrorRespaldo('Postgres no pudo restaurar el respaldo. La base de destino quedó sin datos.')
         with psycopg.connect(**conexion) as c:
             encontrado = inventariar(c)
             diferencias = comparar(inventario, encontrado)
