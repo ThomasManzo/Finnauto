@@ -287,19 +287,25 @@ def leer(archivo):
     return contenido, leido
 
 
+def periodo(leido, hoy):
+    """De qué día a qué día es. Con fechas que no pueden ser, no entra."""
+    if leido['lado'] == DECLARACION:
+        desde = date.fromisoformat(leido['mes'])
+        hasta = siguiente(desde) - timedelta(days=1)
+    else:
+        dias = [x['fecha'] for x in leido['datos']]
+        desde, hasta = date.fromisoformat(min(dias)), date.fromisoformat(max(dias))
+    if hasta > hoy and leido['lado'] != DECLARACION or desde.year < 2015:
+        raise ValidationError('Trae fechas que no pueden ser.')
+    return desde, hasta
+
+
 class CargadorArca(Gestion):
     def subir(self, archivo):
         """Lo lee y lo guarda. Devuelve (el archivo, si es nuevo)."""
         contenido, leido = leer(archivo)
         huella = hashlib.sha256(contenido).hexdigest()
-        if leido['lado'] == DECLARACION:
-            desde = date.fromisoformat(leido['mes'])
-            hasta = siguiente(desde) - timedelta(days=1)
-        else:
-            dias = [x['fecha'] for x in leido['datos']]
-            desde, hasta = date.fromisoformat(min(dias)), date.fromisoformat(max(dias))
-        if hasta > self.hoy and leido['lado'] != DECLARACION or desde.year < 2015:
-            raise ValidationError('Trae fechas que no pueden ser.')
+        desde, hasta = periodo(leido, self.hoy)
         with transaction.atomic():
             self._trabar()
             if repetido := vigentes(self.cliente).filter(sha256=huella).first():

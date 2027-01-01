@@ -1,5 +1,6 @@
 """La tanda, los avisos y la señal de vida. Nada sale a internet: el mail y el servicio de afuera son de mentira."""
 import io
+import json
 import os
 import subprocess
 import sys
@@ -372,9 +373,9 @@ class DosTandasPrueba(TransactionTestCase):
 
 
 class AjustesPrueba(SimpleTestCase):
-    def arrancar(self, **entorno):
+    def arrancar(self, codigo='import finauto.settings', **entorno):
         base = {k: v for k, v in os.environ.items() if not k.startswith('FINAUTO_')}
-        return subprocess.run([sys.executable, '-c', 'import finauto.settings'], capture_output=True, text=True,
+        return subprocess.run([sys.executable, '-c', codigo], capture_output=True, text=True,
                               cwd=Path(__file__).resolve().parents[2],
                               env=dict(base, FINAUTO_DEBUG='1', FINAUTO_DB_URL='postgresql://x@/x', **entorno))
 
@@ -388,6 +389,18 @@ class AjustesPrueba(SimpleTestCase):
             self.assertNotEqual(r.returncode, 0)
             for privado in ('clave-inventada', 'numero-secreto'):
                 self.assertNotIn(privado, r.stderr)
+
+    def test_el_mail_y_los_respaldos_se_pueden_cargar_juntos(self):
+        juntos = dict(FINAUTO_MAIL_SERVIDOR='mail.ejemplo.test', FINAUTO_MAIL_USUARIO='u', FINAUTO_MAIL_CLAVE='clave-inventada', FINAUTO_MAIL_DE='finauto@ejemplo.test',
+                      FINAUTO_RESUMEN_PARA='uno@ejemplo.test')
+        mirar = 'import os, finauto.settings as s; print(s.EMAIL_HOST, s.DEFAULT_FROM_EMAIL, s.FINAUTO_RESUMEN_PARA)'
+        # Una que ya estaba cargada manda; las vacías se completan.
+        r = self.arrancar(mirar, FINAUTO_SERVICIOS=json.dumps(juntos), FINAUTO_MAIL_DE='otro@ejemplo.test', FINAUTO_MAIL_SERVIDOR='')
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "mail.ejemplo.test otro@ejemplo.test ['uno@ejemplo.test']"), r.stderr)
+        for malo in ('{"FINAUTO_MAIL_CLAVE": "clave-inventada"', '{"FINAUTO_SECRET_KEY": "clave-inventada"}', '{"FINAUTO_MAIL_CLAVE": 1}', '["clave-inventada"]'):
+            r = self.arrancar(FINAUTO_SERVICIOS=malo)
+            self.assertNotEqual(r.returncode, 0, malo)
+            self.assertNotIn('clave-inventada', r.stderr)
 
     def test_el_proceso_que_sale_a_internet_no_recibe_ajustes(self):
         with patch.dict(os.environ, FINAUTO_CLAVES_CIFRADO='x', FINAUTO_MAIL_CLAVE='x', AWS_SECRET_ACCESS_KEY='x', OTRA_CLAVE='x',

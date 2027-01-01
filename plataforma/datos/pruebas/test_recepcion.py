@@ -192,6 +192,18 @@ class RecepcionPrueba(TransactionTestCase):  # Los rechazos se anotan aparte: as
             self.assertEqual(self.mandar(paquete({'HG_Datos.csv': paquete({'xl/sharedStrings.xml': b'0' * 50_000})}), tipo='cargas').status_code, 413)
             comando.assert_not_called()
 
+    def test_con_las_cargas_pueden_venir_los_bloques_viejos_de_ventas(self):
+        m.LlaveEnvio.objects.update(tipos=['cargas'])
+        with patch.object(recepcion, 'call_command') as comando:
+            self.mandar(paquete({'HG_Datos.xlsx': b'x', 'rangos.json': b'["Hoja!A1:X2"]'}), tipo='cargas')
+            self.assertEqual(comando.call_args.kwargs['rangos_mostrador'], ['Hoja!A1:X2'])
+            self.assertTrue(comando.call_args.args[-1].endswith('HG_Datos.xlsx'))
+            comando.reset_mock()
+            for malo in (b'{}', b'[1]', b'[', b'"Hoja!A1:X2"'):
+                self.assertEqual(self.mandar(paquete({'HG_Datos.xlsx': b'x', 'rangos.json': malo}), tipo='cargas').status_code, 400, malo)
+            self.assertEqual(self.mandar(paquete({'rangos.json': b'[]'}), tipo='cargas').status_code, 400)
+            comando.assert_not_called()
+
     def test_apagarla_mientras_importa_corta_los_archivos_que_siguen(self):
         vistos = []
         def comando(*a, stdout, **k):

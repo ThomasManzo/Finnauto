@@ -9,7 +9,7 @@ from .auditoria import registrar
 from .bajadas import Fallo
 from .recepcion import PAQUETES
 
-TIPOS = {'tango': 'Tango', 'bancos': 'Bancos', 'csv': 'Mercado Libre y Mercado Pago', 'planilla': 'Planilla de finauto', 'cargas': 'Cargas a mano'}
+TIPOS = {'tango': 'Tango', 'bancos': 'Bancos', 'csv': 'Mercado Libre y Mercado Pago', 'planilla': 'Planilla de finauto', 'cargas': 'Cargas a mano', 'cargado': 'Lo cargado en la plataforma'}
 
 
 def habilitar(cliente, nombre, huella, tipos, cambiar=False, **quien):

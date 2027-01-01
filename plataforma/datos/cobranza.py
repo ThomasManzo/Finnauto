@@ -15,7 +15,7 @@ from django.core.validators import validate_email
 from django.db import transaction
 from django.utils import timezone
 
-from . import bcra
+from . import bcra, memoria
 from . import models as m
 from .compromisos import nombre_simple
 from .cuentas import COBRAR
@@ -25,6 +25,7 @@ from .tablas import mostrar
 CERO = Decimal(0)
 ESPERA = 7            # Recién reclamado: se vuelve a insistir una semana después.
 PAGOS_PARA_SABER = 3  # Con menos facturas pagadas no se dice cuánto tarda.
+HISTORIA = 'cobranza', 'pagadas.json'  # Lo que ya se sabía en otra plataforma (ver `cargado.py`).
 SIN_HISTORIA = 15     # Si está anotado que paga tarde y no hay historia, cuánto se corre.
 
 
@@ -33,14 +34,25 @@ def codigo(clave):
     return sha256(clave.encode()).hexdigest()[:16]
 
 
-def demoras(cliente):
-    """Cuántos días después del vencimiento paga cada uno: el caso del medio de lo que ya pagó. Una factura que dejó de estar pendiente en Tango se pagó cerca de ese día."""
-    dias = defaultdict(list)
-    for d, baja in m.Carga.todos.filter(cliente=cliente, solapa=COBRAR).exclude(baja_en=None).values_list('datos', 'baja_en'):
+def pagadas(cliente):
+    """{quién: [cuántos días después del vencimiento pagó cada una]}. Una factura que dejó de estar pendiente en Tango se pagó cerca de ese día."""
+    antes = memoria.leer_propio(cliente, *HISTORIA)
+    dias = defaultdict(list, antes.get('dias', {}))
+    # Lo que trajo la otra plataforma llega hasta un momento: de ahí en adelante se cuenta lo de acá, así nada vale dos veces.
+    bajas = m.Carga.todos.filter(cliente=cliente, solapa=COBRAR).exclude(baja_en=None)
+    marcas = m.Marca.objects.filter(cliente=cliente, tipo=m.Marca.Tipo.PAGO, origen=COBRO, repetida=False, deshecha_en=None).exclude(vencia=None)
+    if antes:
+        bajas, marcas = bajas.filter(baja_en__gt=antes['hasta']), marcas.filter(creado__gt=antes['hasta'])
+    for d, baja in bajas.values_list('datos', 'baja_en'):
         dias[nombre_simple(d['cliente'])].append((timezone.localdate(baja) - date.fromisoformat(d['vencimiento'])).days)
-    for quien, dia, vencia in m.Marca.objects.filter(cliente=cliente, tipo=m.Marca.Tipo.PAGO, origen=COBRO, repetida=False, deshecha_en=None).exclude(vencia=None).values_list('quien', 'dia', 'vencia'):
+    for quien, dia, vencia in marcas.values_list('quien', 'dia', 'vencia'):
         dias[nombre_simple(quien)].append((dia - vencia).days)
-    return {quien: round(median(suyos)) for quien, suyos in dias.items() if len(suyos) >= PAGOS_PARA_SABER}
+    return dias
+
+
+def demoras(cliente):
+    """Cuánto tarda en pagar cada uno: el caso del medio de lo que ya pagó."""
+    return {quien: round(median(suyos)) for quien, suyos in pagadas(cliente).items() if len(suyos) >= PAGOS_PARA_SABER}
 
 
 def promesas(cliente, hoy):

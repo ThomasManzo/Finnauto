@@ -391,6 +391,7 @@ servicio quedaría en rojo y no notaría una caída posterior.
 | `FINAUTO_MAIL_USUARIO`, `FINAUTO_MAIL_CLAVE`, `FINAUTO_MAIL_DE` | Obligatorias si se definió el servidor. |
 | `FINAUTO_AVISOS_PARA` | Quién recibe los avisos, separados por coma. |
 | `FINAUTO_RESUMEN_PARA` | Quién del equipo recibe a las 7:30 el resumen de todas las empresas, sin importes. Vacía, no se manda. |
+| `FINAUTO_SERVICIOS` | Para cargar todo junto: un JSON con las `FINAUTO_MAIL_*`, `FINAUTO_RESPALDO_*`, `FINAUTO_AVISOS_PARA` y `FINAUTO_RESUMEN_PARA`. Completa solo las que estén vacías. |
 | `FINAUTO_NOTICIAS` | `1` para traer títulos de Ámbito a la cinta de Inicio, una vez por hora. Sin ella no se pide nada. |
 | `FINAUTO_LOGOS` | Carpeta con el logo de cada cliente, `<código>.png`. Queda fuera del programa: el repositorio es público. Sin ella va la inicial. |
 | `FINAUTO_URL_LATIDO` | Dirección de la señal de vida. Funciona como una clave: no compartirla. |
@@ -503,7 +504,11 @@ En el servidor, la plataforma no ve los archivos que las computadoras de cada cl
 comandos de siempre, así que valen los mismos controles: un archivo con errores no pisa lo último bueno, y lo repetido no cambia nada.
 
 Cada computadora tiene su llave. Se crea en ella, queda en su llavero, atada a esa dirección, y no se muestra nunca. En la plataforma se carga solo la
-**huella**, que no es secreta. La llave sirve para un cliente y para los tipos que se le den (`csv`, `tango`, `bancos`, `planilla`, `cargas`).
+**huella**, que no es secreta. La llave sirve para un cliente y para los tipos que se le den (`csv`, `tango`, `bancos`, `planilla`, `cargas`, `cargado`).
+
+Lo que se cargó a mano en la plataforma (de qué es cada movimiento, archivos de ARCA, vencimientos, parámetros) no sale de esos archivos. Para llevarlo de una
+plataforma a otra: `manage.py cargado_a_mano --cliente comercio-ejemplo --sacar cargado.json` y del otro lado `--archivo cargado.json`, o se manda con el tipo `cargado`.
+Solo suma: lo que ya está no cambia. Avisa si hay algo cargado que todavía no viaja. Con `cargas` puede ir un `rangos.json` (`["Hoja!A1:X20"]`), que es el `--rango-mostrador` de siempre.
 
 1. En la computadora, con la configuración en `clientes/<cliente>/privado/envio.json` (el ejemplo está al principio de `enviar.py`):
    `python herramientas/enviar.py --config <envio.json> --mirar` muestra qué mandaría, y con `--crear-llave` da el código de esa computadora (su huella).
