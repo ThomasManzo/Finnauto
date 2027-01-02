@@ -219,7 +219,7 @@ def con_fecha(cliente, hoy, estimar=False):
     for (tipo, quien), juntos in sorted(vencido.items(), key=lambda v: -sum(f['importe'] for f in v[1])):
         que = 'cuota' if tipo == 'bancos' else 'vencimiento'
         eventos.append(dict(fecha=hoy, tipo=tipo, quien=quien, concepto=f"{len(juntos)} {que}{'' if len(juntos) == 1 else 's'}", importe=-sum(f['importe'] for f in juntos), moneda='ARS', impago=True,
-                            partes=[(f['fecha'], f['importe']) for f in juntos]))
+                            vencimientos=[(f['fecha'], f['importe']) for f in juntos]))
     return eventos, sorted(parecen, key=lambda f: (f['debito']['fecha'], f['quien']))
 
 
@@ -387,7 +387,7 @@ def estimar(cliente, hoy, hasta, listados):
                 resta = valor - salio(empieza, termina) + de_aguinaldo - a_mano - sum(-e['importe'] for e in listados if e['tipo'] == tipo and not e.get('impago') and empieza <= e['fecha'] < termina)
                 if resta > 0:
                     # Si se simula pagar lo vencido, lo vencido de este mes ya es parte de lo estimado.
-                    atrasado = sum((v for e in listados if e['tipo'] == tipo and e.get('impago') for d, v in e['partes'] if empieza <= d < termina), Decimal(0))
+                    atrasado = sum((v for e in listados if e['tipo'] == tipo and e.get('impago') for d, v in e['vencimientos'] if empieza <= d < termina), Decimal(0))
                     eventos.append(dict(fecha=max(fecha, hoy), tipo=tipo, quien=nombre, concepto='estimado', importe=-resta, moneda='ARS', estimado=True, con_impago=-max(resta - atrasado, Decimal(0))))
             de_aguinaldo = Decimal(0)
             if tipo == 'sueldos' and mes.month in (6, 12):

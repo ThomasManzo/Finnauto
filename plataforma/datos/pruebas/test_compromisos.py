@@ -119,6 +119,24 @@ class CompromisosPrueba(test_tango.TangoPrueba):
         self.assertContains(r, 'value="impago" checked')
         self.assertEqual(self.en_caja('impago', 'bancos').context['sale']['exacto'], '-$ 246,00')
 
+    def test_probar_un_cambio_con_cuotas_e_impuestos_vencidos(self):
+        """Lo vencido con bancos e impuestos guarda sus fechas; lo vencido con proveedores, sus nombres. «¿Y si…?» las confundía y se caía."""
+        self.bancos([fila_banco(SALDOS, saldo=1000)])
+        self.cuotas([cuota(-60, 7), cuota(3, 40), cuota(5, 60, banco='OTRO')])
+        self.impuestos([impuesto(-1, 30), impuesto(4, 200)])
+        for fijas in ((), ('impago',), ('bancos', 'impago'), ('probable',)):
+            r = self.en_caja(*fijas)
+            for g in r.context['a_pagar']:
+                for f in g['filas']:
+                    for cuando in ('7', 'no'):
+                        r = self.client.post('/c/a/caja/probar/', dict(que='pago', quien=f['clave'], cuando=cuando, si=fijas), follow=True)
+                        self.assertEqual((r.status_code, len(r.context['cambios'])), (200, 1))
+        r = self.client.post('/c/a/caja/probar/', dict(que='pago', quien=self.elegir('Tasa inventada'), cuando='no'), follow=True)
+        self.assertEqual(r.context['queda']['exacto'], '$ 900,00')  # 1.000 menos las dos cuotas.
+
+    def elegir(self, quien):
+        return next(f['clave'] for g in self.en_caja().context['a_pagar'] for f in g['filas'] if f['quien'] == quien)
+
     def primera(self, r):
         """Los egresos de la primera semana, por tipo."""
         return {h['nombre']: h['valores'][0] for h in r.context['renglones'][1]['hijos'] if h['valores'][0] != '—'}
@@ -189,7 +207,7 @@ class CompromisosPrueba(test_tango.TangoPrueba):
 
     def test_no_resta_dos_veces_un_impuesto(self):
         self.historia(FISCO)
-        lista = lambda *f: [dict(tipo='impuestos', quien='Tasa', concepto='x', fecha=date.fromisoformat(d), importe=-i, impago=p, partes=[(date.fromisoformat(d), i)]) for d, i, p in f]
+        lista = lambda *f: [dict(tipo='impuestos', quien='Tasa', concepto='x', fecha=date.fromisoformat(d), importe=-i, impago=p, vencimientos=[(date.fromisoformat(d), i)]) for d, i, p in f]
         self.assertEqual(self.estimado(listados=lista(('2027-01-20', 60, False), ('2026-12-22', 5, True), ('2027-02-10', 9, False)))[0], [('impuestos', '2027-01-05', 45)])
         self.assertEqual(self.estimado(listados=lista(('2027-01-20', 200, False)))[0], [])
 
