@@ -331,6 +331,17 @@ def avisos_cobros(cliente, hoy):
     return avisos
 
 
+def avisos_retenido(cliente, hoy):
+    """La plata de ventas que Mercado Pago tiene apartada por un reclamo o una devolución: se destraba respondiendo en Mercado Libre."""
+    from .liquidaciones import retenciones  # Usa funciones de «El mes», que usa esta.
+    filas = retenciones(cliente)
+    if not filas:
+        return []
+    suma, varias, viejo = plata(importe(sum(f['importe'] for f in filas), 'ARS')['corto']), 's' * (len(filas) != 1), min(f['desde'] for f in filas)
+    return [dict(orden=(1, viejo), titulo=format_html('Mercado Pago retiene {}', suma), detalle=f'Por reclamos o devoluciones de {len(filas)} venta{varias}. La más vieja, desde el {dia_y_mes(viejo)}.', chip='Retenido', cabeza=suma,
+        bajada=f'Retenido por Mercado Pago, {len(filas)} venta{varias}', enlace=reverse('liquidaciones', args=[cliente.codigo]) + '#retenido', accion='Ver cuáles')]
+
+
 def avisos_caja(cliente, hoy, previsto):
     """El día que falta plata y los descubiertos que el banco sacó o que se vencen."""
     from .caja_futura import DIAS, mas_justo  # Esa pantalla usa funciones de esta.
@@ -579,7 +590,7 @@ def pantalla_inicio(cliente, interno=True):
     fuentes = panel_bajadas([dict(id=cliente.pk, nombre=cliente.nombre)])[0]['fuentes']
     lista_pagos, contenedores = pagos(cliente, hoy), contenedores_en_camino(cliente)
     tango = resumen_inicio(cliente, hoy) if tiene_tango(cliente) else None
-    avisos = por_resolver(cliente, fuentes, lista_pagos, contenedores, hoy, avisos_caja(cliente, hoy, dias) + avisos_impuestos(cliente, hoy) + avisos_decidir(cliente, hoy) + avisos_revisar(cliente, hoy) + avisos_tango(cliente, tango, hoy) + avisos_cobros(cliente, hoy) + avisos_listas(cliente, hoy) + avisos_cheques(cliente, hoy) + avisos_cruce(cliente, hoy), interno)
+    avisos = por_resolver(cliente, fuentes, lista_pagos, contenedores, hoy, avisos_caja(cliente, hoy, dias) + avisos_impuestos(cliente, hoy) + avisos_decidir(cliente, hoy) + avisos_revisar(cliente, hoy) + avisos_tango(cliente, tango, hoy) + avisos_cobros(cliente, hoy) + avisos_retenido(cliente, hoy) + avisos_listas(cliente, hoy) + avisos_cheques(cliente, hoy) + avisos_cruce(cliente, hoy), interno)
 
     ultima = m.Venta.objects.filter(cliente=cliente, fecha__date__lte=hoy).aggregate(fecha=Max('fecha'))['fecha']
     mes, datos, cinta = None, None, cinta_publica(cliente, hoy)

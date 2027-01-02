@@ -148,6 +148,12 @@ class RespaldoPrueba(TransactionTestCase):
         # Los respaldos de antes no traían los contadores: se siguen pudiendo comparar.
         self.assertEqual(respaldo.comparar({k: v for k, v in inventario.items() if k != 'contadores'}, inventario), [])
 
+    def test_si_el_ensayo_sale_mal_la_base_definitiva_no_se_toca(self):
+        with patch.dict('os.environ', {'FINAUTO_DB_DESTINO_URL': 'postgresql://x@localhost/otra'}), patch('datos.respaldo.probar', return_value=({}, ['algo: distinto'])), patch('datos.respaldo.restaurar') as real:
+            with self.assertRaisesMessage(CommandError, 'NO es igual'):
+                self.correr('restaurar', '--archivo', 'x')
+            real.assert_not_called()
+
     def test_comando_restaurar_usa_solo_el_destino_indicado(self):
         ruta, _ = self.crear()
         with self.assertRaisesRegex(CommandError, 'FINAUTO_DB_DESTINO_URL'):
