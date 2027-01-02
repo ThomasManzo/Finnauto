@@ -3,7 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from datos import models as m
-from datos.liquidaciones import del_mes
+from datos.liquidaciones import del_mes, retenciones, retenido_hoy
 from datos.pruebas.test_inicio import HOY, ZONA, InicioPrueba, solo_lo_suyo
 
 URL = '/c/a/ventas/mercado-libre/'
@@ -33,6 +33,54 @@ class Liquidaciones(InicioPrueba):
         self.assertEqual((s['vendido'], s['cargos'], s['otros'], s['esperado'], s['entro']), (50000, -7500, 0, 42500, 28000))
         self.assertEqual(s['esperado'] - s['pendiente'] + s['flex'] + s['otras'], s['entro'])
         self.assertEqual([(f['motivo'], f['diferencia']) for f in r['mirar']], [('menos', Decimal(-3500))])
+
+    def retiene(self, pago, importe, que='reserve_for_dispute', n=9, dia=21):
+        cuenta = m.Cuenta.objects.get(cliente=self.a, identificador='mercadopago')
+        m.Liberacion.objects.create(cliente=self.a, cuenta=cuenta, fuente='mp_liberaciones.csv', fecha=HOY, moneda='ARS', clave=f'{pago}-r{n}', id_externo=str(pago), instante=datetime(2026, 12, dia, 12, tzinfo=ZONA),
+                                    descripcion=que, saldo=0, credito=max(-importe, 0), debito=max(importe, 0))
+
+    def test_lo_que_retiene_mercado_pago_va_aparte(self):
+        self.vende(1, 8500, [8500])
+        self.retiene(1, 8500)                                            # Todo, por un reclamo.
+        self.vende(2, 8500, [8000], forma_entrega='Flex')
+        self.retiene(2, 3000, 'reserve_for_bpp_shipping_return')         # Una parte, y además la diferencia de siempre en Flex.
+        self.vende(3, 8500, [8500])
+        self.retiene(3, 8500)
+        self.retiene(3, -8500, n=8)                                      # Ya la devolvieron: está todo bien.
+        self.vende(4, 8500, [8500])
+        self.retiene(4, 2000, 'refund')                                  # Un reembolso no es una retención.
+        r = del_mes(self.a, '2026-12', HOY)
+        s = r['suma']
+        self.assertEqual((s['retenido'], s['flex'], s['otras'], s['pendiente']), (11500, -500, -2000, 0))
+        self.assertEqual(s['esperado'] - s['pendiente'] - s['retenido'] + s['flex'] + s['otras'], s['entro'])
+        self.assertEqual([(f['motivo'], f['diferencia']) for f in r['mirar']], [('menos', -2000)])
+        self.vende(5, 8500, [8500], dia=date(2026, 11, 9))
+        self.retiene(5, 4000)                                            # De otro mes: se ve igual.
+        self.retiene(99, 100)                                            # Sin la venta cargada, también.
+        self.assertEqual([(f['pago'], f['motivo'], f['importe'], bool(f['venta'])) for f in retenido_hoy(self.a)], [('1', 'reclamo', 8500, True), ('5', 'reclamo', 4000, True), ('2', 'devolucion', 3000, True), ('99', 'reclamo', 100, False)])
+        self.assertEqual(retenciones(self.b), [])
+        self.assertEqual((r['cuantas']['igual'], r['cuantas']['retenido']), (1, 2))
+        p = self.client.get(URL)
+        for texto in ('Retenido hoy', 'Reclamo', 'Devolución', '15.600,00', 'Pago 99', 'Retenido por Mercado Pago', 'Entró de menos'):
+            self.assertContains(p, texto)
+        self.assertEqual([(t, i['exacto']) for t, i, _ in p.context['numeros']][-2:], [('Retenido', '$ 11.500,00'), ('Para consultar', '$ 2.000,00')])
+        inicio = self.client.get('/c/a/')
+        self.assertContains(inicio, 'Mercado Pago retiene')
+        self.assertContains(inicio, URL + '#retenido')
+        self.assertNotContains(self.client.get('/c/b/'), 'Mercado Pago retiene')
+
+    def test_desde_cuando_esta_retenido_y_sin_ventas_cargadas(self):
+        m.Cuenta.objects.create(cliente=self.a, identificador='mercadopago', entidad='Mercado Pago', clase='billetera', moneda='ARS')
+        self.retiene(1, 9000, dia=1)
+        self.retiene(1, -9000, n=1, dia=5)
+        self.retiene(1, 5000, n=2, dia=10)
+        self.retiene(1, -2000, n=3, dia=15)                              # Devolvieron una parte: el resto sigue desde el 10.
+        self.retiene(1, 500, 'reserve_for_bpp_shipping_return', n=4, dia=16)  # Dos motivos, un solo cobro.
+        self.assertEqual(retenciones(self.a), [dict(pago='1', desde=date(2026, 12, 10), importe=3500, motivo='reclamo')])
+        p = self.client.get(URL)
+        self.assertContains(p, 'Retenido hoy')
+        self.assertContains(p, 'No hay ventas de Mercado Libre')
+        self.assertContains(self.client.get('/c/a/'), '1 cobro')
 
     def test_un_pago_de_varias_ventas_se_cuenta_una_vez(self):
         self.vende(1, 8500, [17000])

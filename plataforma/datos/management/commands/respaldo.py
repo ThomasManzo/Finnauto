@@ -12,7 +12,7 @@ class Command(BaseCommand):
         acciones = parser.add_subparsers(dest='accion', required=True)
         acciones.add_parser('crear', help='Copia toda la base en un archivo cifrado.').add_argument('--carpeta', required=True)
         acciones.add_parser('probar', help='Lo restaura aparte y lo compara; no toca la base en uso.').add_argument('--archivo', required=True)
-        acciones.add_parser('restaurar', help='Lo restaura en FINAUTO_DB_DESTINO_URL, si está vacía.').add_argument('--archivo', required=True)
+        acciones.add_parser('restaurar', help='Lo prueba aparte y, si es igual, lo restaura en FINAUTO_DB_DESTINO_URL, si está vacía.').add_argument('--archivo', required=True)
 
         acciones.add_parser('afuera', help='Lo crea, lo prueba y lo sube al almacenamiento de afuera.')
         traer = acciones.add_parser('traer', help='Baja un respaldo de afuera y prueba que se pueda recuperar.')
@@ -33,8 +33,11 @@ class Command(BaseCommand):
                 self.stdout.write(f"{len(inventario['tablas'])} tablas, {self.filas(inventario)} filas. "
                                   'Falta comprobarlo con: respaldo probar')
                 return
-            inventario, diferencias = (respaldo.probar(archivo) if accion == 'probar' else
-                                       respaldo.restaurar(archivo, respaldo.conexion_destino()))
+            destino = respaldo.conexion_destino() if accion == 'restaurar' else None
+            # Siempre primero en una base que se tira: si el respaldo no sirve, la definitiva ni se toca.
+            inventario, diferencias = respaldo.probar(archivo)
+            if destino and not diferencias:
+                inventario, diferencias = respaldo.restaurar(archivo, destino)
         except respaldo.ErrorRespaldo as error:
             raise CommandError(str(error)) from None
         for diferencia in diferencias:
