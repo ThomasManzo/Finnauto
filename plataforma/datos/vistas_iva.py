@@ -11,7 +11,7 @@ from .conectores.libro_arca import SIN_CREDITO
 from .iva import ARCHIVOS, CERO, COMPRAS, DECLARACION, VENTAS, CargadorArca, Libros, clase, controlar_compras, controlar_ventas, cuentas, siguiente, signo, vigentes
 from .resumen import limites_mes, nombre_mes
 from .tablas import importe, mostrar
-from .vistas import anotar, menu, pantalla
+from .vistas import anotar, menu, pantalla, ultimo_aviso
 from .vistas_contador import pasar
 from .vistas_pagos import avisar, pantalla_que_guarda
 
@@ -98,7 +98,7 @@ def iva(request, cliente, acceso):
             elegido = elegido or (meses[:1] or [''])[0]
         except ValidationError as e:
             errores = [e.messages[0]]
-    contexto = dict(menu(request, cliente, 'impuestos', solapa='iva'), hecho=request.session.pop('hecho', None), errores=errores, puede=puede, hay=bool(meses),
+    contexto = dict(menu(request, cliente, 'impuestos', solapa='iva'), hecho=ultimo_aviso(request), errores=errores, puede=puede, hay=bool(meses),
                     archivos=[dict(x=a, que=NOMBRES[a.lado], cuantos=len(a.datos) if a.lado != DECLARACION else 0) for a in reversed(libros.archivos)])
     if elegido:
         contexto.update(pasar(meses, elegido, hoy), **del_mes(cliente, libros, primero(elegido)))
@@ -120,7 +120,7 @@ def del_mes(cliente, libros, mes):
     no_tomada = [x for x in compras if c['dj'] and x['iva'] and x['tipo'] not in SIN_CREDITO and signo(x['tipo']) == 1 and x['iva'] == c['credito'] - c['dj']['credito']]
     suma = lambda filas, campo: pesos(sum((f[campo] for f in filas), CERO))
     return dict(c=c, cuenta=renglones(c), resultado=importe(manda['pagar'] or manda['tecnico'] + manda['libre'], 'ARS'), a_pagar=bool(manda['pagar']), calculado=pesos(c['pagar'] or favor), calculado_a_pagar=bool(c['pagar']), presentado=dj and pesos(dj['pagar'] or dj['tecnico'] + dj['libre']), proximo=nombre_mes(f'{siguiente(mes):%Y-%m}').split()[0].lower(),
-                debito=importe(c['debito'], 'ARS'), credito=importe(c['credito'], 'ARS'), anterior=None if c['tecnico_anterior'] is None else importe(c['tecnico_anterior'] + c['libre_anterior'], 'ARS'),
+                debito=importe(c['debito'], 'ARS'), credito=importe(c['credito'], 'ARS'), provisorio=c['tecnico_anterior'] is None or not all(libros.entero(x, mes) for x in (VENTAS, COMPRAS)), de_antes=None if c['tecnico_anterior'] is None else importe(c['tecnico_anterior'] + c['libre_anterior'], 'ARS'),
                 ventas_hasta=ventas[-1]['fecha'] if ventas else None, compras_hasta=compras[-1]['fecha'] if compras else None,
                 sin_venta=[dict(x, texto=pesos(x['total']), clientes=sorted({f['nombre'] or 'Consumidor final' for f in x['facturas']}), numeros=[f"{f['punto']:04d}-{f['numero']:08d}" for f in x['facturas']]) for x in control['sin_venta']],
                 cuantas_sin_venta=sum(x['cantidad'] for x in control['sin_venta']), suma_sin_venta=pesos(sum((x['total'] * x['cantidad'] for x in control['sin_venta']), CERO)),

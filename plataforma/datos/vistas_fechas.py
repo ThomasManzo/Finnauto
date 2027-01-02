@@ -12,7 +12,7 @@ from .bancos import datos
 from .impuestos_fechas import PLAN, SUGERIDOS, Impuestos, familia, fechas, leer_envio, proximos
 from .bancos import normalizar
 from .tablas import mostrar
-from .vistas import anotar, menu
+from .vistas import anotar, menu, ultimo_aviso
 from .vistas_iva import para_escribir
 from .vistas_pagos import avisar, pantalla_que_guarda
 
@@ -50,7 +50,7 @@ def fechas_impuestos(request, cliente, acceso):
     tiene = {familia(f.impuesto) for f in suyas}
     planes = sorted({d['impuesto'] for d in datos(cliente, IMPUESTOS) if PLAN.search(normalizar(f"{d['impuesto']} {d.get('periodo') or ''}"))})
     anotar(acceso, cliente, m.FechaImpuesto, len(suyas))
-    return render(request, 'datos/fechas_impuestos.html', dict(menu(request, cliente, 'impuestos', solapa='fechas'), hecho=request.session.pop('hecho', None), error=error, puede=puede, puesto=puesto, envio=puesto.get('envio') or uuid4(),
+    return render(request, 'datos/fechas_impuestos.html', dict(menu(request, cliente, 'impuestos', solapa='fechas'), hecho=ultimo_aviso(request), error=error, puede=puede, puesto=puesto, envio=puesto.get('envio') or uuid4(),
         proximos=[dict(x, texto=mostrar(x['importe'], 'n', 'ARS') if x['importe'] else '', escrito=para_escribir(x['importe']) if x['importe'] else '', vencido=x['vence'] < hoy) for x in lista],
         fechas=[dict(pk=f.pk, impuesto=f.impuesto, dia=f.dia, texto=mostrar(f.importe, 'n', 'ARS') if f.importe is not None else '', sola=familia(f.impuesto) in ('iva', 'iibb')) for f in suyas],
         sugeridos=[s for s in SUGERIDOS if familia(s) not in tiene], planes=planes), status=400 if error else 200)

@@ -14,7 +14,7 @@ from .cruce import preparar
 from .extractos import TIPOS, Cargador, comparar, cuentas_de, vigentes
 from .inicio import importe, reconocer
 from .tablas import mostrar
-from .vistas import anotar, menu, pantalla
+from .vistas import anotar, menu, pantalla, ultimo_aviso
 from .vistas_pagos import avisar, pantalla_que_guarda
 
 A_LA_VISTA = 12
@@ -25,7 +25,7 @@ def pesos(cuanto):
 
 
 def base(request, cliente, acceso):
-    return dict(menu(request, cliente, 'inicio'), hecho=request.session.pop('hecho', None), puede=acceso.puede_guardar(m.Extracto, cliente))
+    return dict(menu(request, cliente, 'inicio'), hecho=ultimo_aviso(request), puede=acceso.puede_guardar(m.Extracto, cliente))
 
 
 def rotulo(x):

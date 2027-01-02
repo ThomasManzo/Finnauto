@@ -40,13 +40,13 @@ def pases_propios(galicia, mercado_pago):
     creditos = defaultdict(list)
     for mov in galicia:
         if mov.monto > 0:
-            creditos[mov.moneda, mov.monto].append(mov)
+            creditos[mov.moneda, mov.monto, mov.fecha].append(mov)
     candidatos_mp, candidatos_galicia = defaultdict(list), defaultdict(list)
     for lib in mercado_pago:
         if lib.descripcion != "payout" or lib.debito <= lib.credito:
             continue
-        for credito in creditos[lib.moneda, lib.debito - lib.credito]:
-            if abs((credito.fecha - lib.fecha).days) <= DIAS_PASE:
+        for dias in range(-DIAS_PASE, DIAS_PASE + 1):
+            for credito in creditos.get((lib.moneda, lib.debito - lib.credito, lib.fecha + timedelta(days=dias)), ()):
                 candidatos_mp[lib].append(credito)
                 candidatos_galicia[credito].append(lib)
     # Si cualquiera de las dos puntas tiene más de una opción, el orden no decide el pase.

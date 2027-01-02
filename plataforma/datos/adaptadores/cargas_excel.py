@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from io import BytesIO
 from pathlib import Path
 import warnings
+import zipfile
 from datos.integridad import original, pendientes, publicar
 from datetime import date, datetime
 from decimal import InvalidOperation
@@ -33,6 +34,21 @@ def sin_avisos_excel():
     with warnings.catch_warnings():
         warnings.filterwarnings('ignore', module='openpyxl')
         yield
+
+
+PESO_ABIERTO, CELDAS, RENGLONES = 400 * 2**20, 30_000_000, 50_000
+
+
+def abrir_excel(contenido):
+    """Un Excel chico puede ocupar muchísimo al abrirlo, o decir que tiene un millón de renglones: se mira antes de recorrerlo."""
+    with zipfile.ZipFile(BytesIO(contenido)) as z:
+        if sum(x.file_size for x in z.infolist()) > PESO_ABIERTO:
+            raise FilaInvalida('El Excel es demasiado grande.')
+    libro = load_workbook(BytesIO(contenido), read_only=True, data_only=True)
+    if any((h.max_row or 0) * (h.max_column or 0) > CELDAS for h in libro.worksheets):
+        libro.close()
+        raise FilaInvalida('El Excel es demasiado grande.')
+    return libro
 
 
 class LectorFormulas(WorkSheetParser):
@@ -249,7 +265,7 @@ def importar_rango(cliente, libro, referencia):
         raise FilaInvalida("El rango de celdas no es válido.") from None
     if (None in (izquierda, arriba, derecha, abajo)
             or derecha - izquierda + 1 != len(CAMPOS_VENTAS_HISTORICAS)
-            or not 1 <= arriba <= abajo <= 1048576 or derecha > 16384):
+            or not 1 <= arriba <= abajo <= 1048576 or derecha > 16384 or abajo - arriba >= RENGLONES):
         raise FilaInvalida("Indicá un rango de 24 columnas con filas de inicio y fin válidas.")
     if nombre.strip().casefold() == "capital":
         raise FilaInvalida("Capital no se importa, tampoco por rango.")
@@ -310,7 +326,7 @@ def importar_cargas(cliente, archivo, rangos_mostrador=(), confirmar=(), informe
     try:
         contenido = Path(archivo).read_bytes()
         copia = original(cliente, 'cargas.xlsx', contenido)
-        libro = load_workbook(BytesIO(contenido), read_only=True, data_only=True)
+        libro = abrir_excel(contenido)
     except FALLAS_BASE:
         raise
     except Exception:  # Un Excel roto puede fallar de muchas formas: el original ya quedó guardado.

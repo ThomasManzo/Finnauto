@@ -1,4 +1,5 @@
 """«Cierre»: la lista de lo que falta para dar un mes por terminado, y la carpeta con todo para el contador."""
+from collections import defaultdict
 import csv
 from datetime import timedelta
 from io import BytesIO, StringIO
@@ -6,6 +7,7 @@ import zipfile
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Max
 from django.utils import timezone
 
 from . import iibb, iva
@@ -19,6 +21,7 @@ from .mes_categorias import ultimo_habil
 QUE, MES_CERRADO = 'cierre', 'mes'
 ABIERTO = 'abierto'
 GRANDE = 200 * 1024 * 1024
+SIN_USO = 60
 
 
 def hechos(cliente, mes):
@@ -30,8 +33,13 @@ def hechos(cliente, mes):
 def hasta_que_dia(cliente):
     """Lo último que hay de cada cuenta, venga por la planilla o por una conexión."""
     ultimos = dict(hasta_donde(cliente))
-    for entidad, dia in m.SaldoDiario.objects.filter(cliente=cliente).order_by('fecha').values_list('cuenta__entidad', 'fecha'):
-        ultimos[entidad] = max(dia, ultimos.get(entidad, dia))
+    cuentas = defaultdict(list)
+    for entidad, numero, moneda, dia in m.SaldoDiario.objects.filter(cliente=cliente).values_list('cuenta__entidad', 'cuenta__identificador', 'moneda').annotate(dia=Max('fecha')).order_by('dia'):
+        cuentas[entidad].append((dia, f'{moneda} {numero[-4:]}'))
+    for entidad, suyas in cuentas.items():
+        ultimo = ultimos[entidad] = max(suyas[-1][0], ultimos.get(entidad, suyas[-1][0]))
+        # Una que quedó atrás no se ve si otra del mismo banco está al día. La que no se mueve hace mucho ya no se usa.
+        ultimos.update({f'{entidad} {cual}': dia for dia, cual in suyas if ultimo - timedelta(days=SIN_USO) < dia < ultimo})
     return ultimos
 
 
@@ -95,7 +103,7 @@ class Cierre(Gestion):
 
 def carpeta(cliente, mes):
     """Un ZIP con los asientos, los comprobantes, los extractos y lo de ARCA de ese mes. Devuelve el contenido y qué lleva."""
-    hasta, salida, lleva, puestos = iva.siguiente(mes), BytesIO(), [], set()
+    hasta, salida, lleva, puestos, pesa = iva.siguiente(mes), BytesIO(), [], set(), 0
 
     def nombre_libre(ruta):
         n, (raiz, punto, final) = 1, ruta.rpartition('.')
@@ -107,7 +115,9 @@ def carpeta(cliente, mes):
     limpio = lambda texto: ''.join(c if c.isalnum() or c in ' .,-_()' else '-' for c in texto).strip(' .')[:110] or 'archivo'
     with zipfile.ZipFile(salida, 'w', zipfile.ZIP_DEFLATED) as z:
         def sumar(carpeta_, nombre, contenido):
-            if salida.tell() + len(contenido) > GRANDE:
+            nonlocal pesa
+            pesa += len(contenido)
+            if pesa > GRANDE:
                 raise ValidationError('La carpeta es demasiado grande para bajarla junta.')
             z.writestr(nombre_libre(f'{carpeta_}{limpio(nombre)}'), contenido)
         libro = renglones(reunir(cliente, mes, hasta))
@@ -120,15 +130,15 @@ def carpeta(cliente, mes):
         for c in m.Comprobante.objects.filter(cliente=cliente, borrado_en=None, fecha__gte=mes, fecha__lt=hasta):
             del_mes.setdefault((origen_de(c), str(c.pk)), f'{c.fecha:%d-%m} {c.quien}')
         cuantos = 0
-        for a in adjuntos(cliente).order_by('pk'):
+        for a in adjuntos(cliente).order_by('pk').iterator():  # De a uno: todos juntos no entran en la memoria.
             if (a.origen, a.clave) in del_mes:
                 sumar('Comprobantes/', f'{del_mes[a.origen, a.clave]} {a.nombre}', bytes(a.contenido))
                 cuantos += 1
-        extractos = m.Extracto.objects.filter(cliente=cliente, desde__lt=hasta, hasta__gte=mes).exclude(cargado_en=None).order_by('banco', 'pk')
-        for x in extractos:
+        extractos = m.Extracto.objects.filter(cliente=cliente, desde__lt=hasta, hasta__gte=mes).exclude(cargado_en=None).order_by('banco', 'pk').defer('contenido')
+        for x in extractos.iterator():
             sumar('Extractos/', f'{x.banco} {x.nombre}', bytes(x.contenido))
-        libros = m.LibroArca.objects.filter(cliente=cliente, borrado_en=None, desde__lt=hasta, hasta__gte=mes).order_by('lado', 'pk')
-        for x in libros:
+        libros = m.LibroArca.objects.filter(cliente=cliente, borrado_en=None, desde__lt=hasta, hasta__gte=mes).order_by('lado', 'pk').defer('contenido')
+        for x in libros.iterator():
             sumar('ARCA/', x.nombre, bytes(x.contenido))
         facturas = m.Factura.objects.filter(cliente=cliente, estado='autorizada', fecha__gte=mes, fecha__lt=hasta).exclude(ambiente='prueba').order_by('tipo', 'punto', 'numero')
         if facturas:
@@ -140,6 +150,6 @@ def carpeta(cliente, mes):
             for f in facturas:
                 escribir.writerow((f'{f.fecha:%d/%m/%Y}', f.tipo, f.punto, f.numero, seguro(f.receptor), f.documento, *(str(x).replace('.', ',') for x in (f.neto, f.exento, f.iva, f.total)), f.cae, f.moneda, str(f.cambio or '').replace('.', ',')))
             sumar('', f'Facturas hechas {mes:%Y-%m}.csv', texto.getvalue().encode('utf-8-sig'))
-        lleva += [f'{n} {uno if n == 1 else varios}' for n, uno, varios in ((cuantos, 'comprobante', 'comprobantes'), (len(extractos), 'extracto', 'extractos'),
-                  (len(libros), 'archivo de ARCA', 'archivos de ARCA'), (len(facturas), 'factura hecha', 'facturas hechas')) if n]
+        lleva += [f'{n} {uno if n == 1 else varios}' for n, uno, varios in ((cuantos, 'comprobante', 'comprobantes'), (extractos.count(), 'extracto', 'extractos'),
+                  (libros.count(), 'archivo de ARCA', 'archivos de ARCA'), (len(facturas), 'factura hecha', 'facturas hechas')) if n]
     return salida.getvalue(), lleva

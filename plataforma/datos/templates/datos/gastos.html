@@ -5,7 +5,7 @@
 {% include 'datos/hecho.html' %}
 {% if puede %}<form method="post" class="renglon">{% csrf_token %}<input name="renglon" class="campo" maxlength="200" required autocomplete="off" aria-label="Qué se gastó" placeholder="{{ ejemplo }}"{% if not puesto %} autofocus{% endif %}><button class="bt p" name="accion" value="leer">Cargar</button></form>{% endif %}
 {% if error %}<p role="alert" class="arriba">{{ error }}</p>{% endif %}
-{% if puesto %}<form method="post" enctype="multipart/form-data" class="datos gasto" id="gasto">{% csrf_token %}<input type="hidden" name="envio" value="{{ puesto.envio }}">
+{% if puesto %}<form method="post" enctype="multipart/form-data" class="datos gasto" id="gasto">{% csrf_token %}<input type="hidden" name="envio" value="{{ puesto.envio }}"><input type="hidden" name="borrador" value="{{ puesto.borrador }}">
   <div class="campos">
     <label class="ancho">Concepto<input name="concepto" class="campo" maxlength="200" autocomplete="off" value="{{ puesto.concepto }}"{% if not puesto.concepto %} autofocus{% endif %}></label>
     <label>Importe<input name="importe" class="campo dato" inputmode="decimal" required autocomplete="off" value="{{ puesto.importe }}"{% if puesto.concepto and not puesto.importe %} autofocus{% endif %}></label>

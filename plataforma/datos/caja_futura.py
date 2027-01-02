@@ -14,7 +14,7 @@ from django.utils.html import format_html
 
 from . import models as m
 from .cargas import normalizar
-from .compromisos import DIA_GASTOS, buscar_repetida, nombre_simple, para_la_caja, vigente
+from .compromisos import DIA_GASTOS, buscar_repetida, nombre_simple, para_la_caja, vigente, ya_es_deuda
 from .cuentas import COBRAR, DIAS_FOTO, NOMBRES, PAGAR, PROPIOS, TERCEROS, es_posterior, fotos, pendientes, tiene_tango
 from .cobranza import SIN_HISTORIA, para_la_caja as como_pagan
 from .gastos import GASTO, vigentes
@@ -68,12 +68,7 @@ def gastos_fijos(cliente, hoy, hasta):
 
     Los del mes pasado, después del 10, no se restan: no se sabe si se pagaron. Se nombran aparte.
     """
-    deudas = {(d['fecha'][:7], normalizar(d['acreedor']), normalizar(d.get('concepto'))) for d in deudas_cargadas(cliente, hoy)}
-
-    def cargado(d, mes):
-        quien, que = normalizar(d.get('proveedor')), normalizar(d['concepto'])
-        # Con proveedor cargado, un concepto igual («Alquiler») de otra empresa es otra deuda.
-        return any(cual == mes and (acreedor == quien if quien else que in (acreedor, concepto)) for cual, acreedor, concepto in deudas)
+    deudas = deudas_cargadas(cliente, hoy)
 
     # Lo que se cargó en «Gastos» con el mismo nombre ya se pagó: se descuenta del gasto fijo que vence ese mes, y si fue una parte, queda el resto.
     pagado = defaultdict(Decimal)
@@ -96,7 +91,7 @@ def gastos_fijos(cliente, hoy, hasta):
         if fecha > hasta:
             return eventos
         for d in filas:
-            if vigente(d, primero) and not cargado(d, f'{primero:%Y-%m}') and (queda := falta(d, f'{fecha:%Y-%m}')):
+            if vigente(d, primero) and not ya_es_deuda(d, primero, deudas) and (queda := falta(d, f'{fecha:%Y-%m}')):
                 eventos.append(dict(fecha=fecha, tipo='gastos', quien=d['concepto'], concepto='gasto fijo', importe=-queda,
                                     moneda=d['moneda'], sin_confirmar=fecha < hoy))
         primero = siguiente

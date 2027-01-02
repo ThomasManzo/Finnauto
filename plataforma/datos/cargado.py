@@ -28,7 +28,7 @@ LISTAS = {
 }
 # Otras cosas que se cargan a mano y todavía no viajan: si hay alguna, se avisa en vez de dejarla en silencio.
 NO_VIAJAN = (m.Comprobante, m.Compra, m.Gasto, m.Marca, m.Adjunto, m.Extracto, m.Factura, m.Emisor, m.CuentaContable, m.FechaImpuesto, m.IngresosBrutosMes, m.Presupuesto, m.Revisado,
-             m.Contacto, m.Reclamo, m.Propuesta)
+             m.Contacto, m.Reclamo, m.Propuesta, m.Buzon, m.Recibida, m.Asistente)
 
 
 def juntar(cliente):

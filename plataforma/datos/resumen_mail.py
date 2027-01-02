@@ -48,13 +48,17 @@ def intentar(asunto, texto, persona):
         conexion.close()
 
 
+def ya_salio(dia, persona):
+    veces = lambda accion: m.RegistroAcceso.objects.filter(accion=accion, detalle__dia=dia, detalle__para=persona).count()
+    return veces(ENVIADO) > veces(RECHAZADO)
+
+
 def reservar(dia, persona):
     """Lo anota como mandado, si no estaba. De a uno: dos tandas a la vez no pueden mandar el mismo."""
     with transaction.atomic():
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended('finauto:resumen', 0))")
-        veces = lambda accion: m.RegistroAcceso.objects.filter(accion=accion, detalle__dia=dia, detalle__para=persona).count()
-        if veces(ENVIADO) > veces(RECHAZADO):
+        if ya_salio(dia, persona):
             return False
         registrar(ENVIADO, detalle=dict(dia=dia, para=persona))
         return True
@@ -67,10 +71,13 @@ def mandar(ahora):
     if not para or not settings.EMAIL_HOST or local.time() < HORA:
         return '', True
     dia = local.date().isoformat()
+    if all(ya_salio(dia, p) for p in para):
+        return '', True
+    # Primero se arma: si fallara después de anotarlo, ese día no le llegaría a nadie.
+    texto = '\n'.join([linea for c in m.Cliente.objects.filter(activo=True).order_by('nombre') for linea in de_una(c)] + ['El detalle y los importes están en la plataforma, en Inicio.'])
     faltan = [p for p in para if reservar(dia, p)]
     if not faltan:
         return '', True
-    texto = '\n'.join([linea for c in m.Cliente.objects.filter(activo=True).order_by('nombre') for linea in de_una(c)] + ['El detalle y los importes están en la plataforma, en Inicio.'])
     salieron = 0
     for persona in faltan:
         salio = intentar(f'Finauto: para hoy, {local:%d/%m}', texto, persona)

@@ -1,11 +1,11 @@
 """«Facturas»: hacerlas, mandarlas a autorizar y verlas para imprimir."""
 import re
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_DOWN, Decimal
 from uuid import uuid4
 
 import zxingcpp
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import PermissionDenied, SuspiciousOperation, ValidationError
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.utils import timezone
@@ -16,7 +16,7 @@ from .acceso import es_del_equipo
 from .facturas import A_MONOTRIBUTO, CLASES, CONCEPTOS, CONDICIONES, CREDITO, CUIT, DE_TIPO, DNI, CIRCUITOS, FACTURA, FINAL, IVA, MONOTRIBUTO, PRODUCTOS, RENGLONES, SIN_IVA, Facturador, es_mipyme, falta_cambio, titulo
 from .lectura import con_guiones
 from .tablas import mostrar
-from .vistas import anotar, menu
+from .vistas import anotar, menu, ultimo_aviso
 from .vistas_pagos import avisar, leer_envio, pantalla_que_guarda
 
 TASAS = [(k, f"{k.replace('.', ',')} %") for k in IVA] + [(SIN_IVA, 'Exento')]
@@ -43,7 +43,7 @@ def facturas(request, cliente, acceso):
     filas = m.Factura.objects.filter(cliente=cliente, borrado_en=None).order_by('-fecha', '-pk')[:200]
     anotar(acceso, cliente, m.Factura, len(filas))
     f = Facturador(acceso, cliente)
-    return render(request, 'datos/facturas.html', dict(menu(request, cliente, 'facturas'), hecho=request.session.pop('hecho', None), emisor=f.emisor(), filas=[en_lista(x) for x in filas], conectado=arca.conectado(),
+    return render(request, 'datos/facturas.html', dict(menu(request, cliente, 'facturas'), hecho=ultimo_aviso(request), emisor=f.emisor(), filas=[en_lista(x) for x in filas], conectado=arca.conectado(),
                                                        puede=acceso.puede_guardar(m.Factura, cliente)))
 
 
@@ -103,6 +103,8 @@ def factura_cargar(request, cliente, acceso, pk=None):
     if request.method == 'POST':
         puesto = dict(request.POST.dict(), envio=leer_envio(request.POST.get('envio')) or uuid4())
         columnas = [request.POST.getlist(k)[:RENGLONES + 1] for k in ('detalle', 'cantidad', 'precio', 'iva')]
+        if len({len(x) for x in columnas}) > 1:
+            raise SuspiciousOperation('Un renglón llegó cortado.')  # Antes que mezclar el precio de uno con el detalle de otro.
         renglones = [dict(zip(('detalle', 'cantidad', 'precio', 'iva'), x)) for x in zip(*columnas)]
         if 'mas' in request.POST:
             renglones.append({})
@@ -117,13 +119,22 @@ def factura_cargar(request, cliente, acceso, pk=None):
         circuitos=CIRCUITOS.items(), nota_mipyme=bool(asociada and es_mipyme(asociada)), clases=[(k, v) for k, v in CLASES.items() if k != FACTURA], tasas=TASAS, inscripto=emisor.condicion == m.Emisor.Condicion.INSCRIPTO), status=400 if error else 200)
 
 
+def por_unidad(total, cuantos, moneda):
+    """Con cuatro decimales si con dos no da justo: 3 por 33,33 no son 100."""
+    vale = total / cuantos
+    if (vale.quantize(Decimal('0.01')) * cuantos) == total:
+        return mostrar(vale.quantize(Decimal('0.01')), 'n', moneda)
+    vale = vale.quantize(Decimal('0.0001'))
+    return mostrar(vale.quantize(Decimal('0.01'), ROUND_DOWN), 'n', moneda) + str(vale)[-2:]
+
+
 def papel(f, emisor):
     """Todo lo que lleva impreso el comprobante."""
     letra, clase = DE_TIPO[f.tipo]
     plata = lambda n: mostrar(Decimal(n), 'n', f.moneda)
     e = f.emisor or dict({k: getattr(emisor, k) for k in ('cuit', 'nombre', 'condicion', 'domicilio', 'ingresos_brutos')}, inicio=emisor.inicio.isoformat())
     filas = [dict(detalle=r['detalle'], cantidad=cantidad(r['cantidad']), iva=dict(TASAS).get(r['iva'], ''), subtotal=plata(r['neto' if letra == 'A' else 'final']),
-                  unidad=plata((Decimal(r['neto' if letra == 'A' else 'final']) / Decimal(r['cantidad'])).quantize(Decimal('0.01')))) for r in f.renglones]
+                  unidad=por_unidad(Decimal(r['neto' if letra == 'A' else 'final']), Decimal(r['cantidad']), f.moneda)) for r in f.renglones]
     qr = ''
     if f.cae and not falta_cambio(f):
         # Lo dibuja esta máquina con los datos de ARCA: no hay nada escrito por una persona adentro.
@@ -168,5 +179,5 @@ def factura(request, cliente, acceso, pk):
     anotar(acceso, cliente, m.Factura, 1)
     notas = [en_lista(n) for n in f.notas.filter(borrado_en=None).order_by('pk')]
     es_de_cobrar = puede and f.estado == 'autorizada' and f.ambiente != arca.PRUEBA and DE_TIPO[f.tipo][1] == FACTURA and not m.Comprobante.objects.filter(cliente=cliente, envio=facturador.envio_cobro(f)).exists()
-    return render(request, 'datos/factura.html', dict(menu(request, cliente, 'facturas'), hecho=request.session.pop('hecho', None), error=error, puede=puede, cobrar=es_de_cobrar, vence=f.vence or f.fecha, es_prueba=f.ambiente == arca.PRUEBA, f=f, titulo=titulo(f), papel=papel(f, facturador.emisor()), notas=notas, conectado=arca.conectado(),
+    return render(request, 'datos/factura.html', dict(menu(request, cliente, 'facturas'), hecho=ultimo_aviso(request), error=error, puede=puede, cobrar=es_de_cobrar, vence=f.vence or f.fecha, es_prueba=f.ambiente == arca.PRUEBA, f=f, titulo=titulo(f), papel=papel(f, facturador.emisor()), notas=notas, conectado=arca.conectado(),
                                                       es_factura=DE_TIPO[f.tipo][1] == FACTURA, falta_cambio=falta_cambio(f)), status=400 if error else 200)

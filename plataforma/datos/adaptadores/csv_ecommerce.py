@@ -327,6 +327,9 @@ def importar_control(cliente, archivo, copia=None):
         try:
             if fuente not in FUENTES_CONTROL or type(datos["ok"]) is not bool or type(datos["filas"]) is not int:
                 raise FilaInvalida("Fuente o control inválido.")
+            for dia in (datos.get("hasta"), *(datos.get("saldos_corregidos") or ())):
+                if dia:
+                    date.fromisoformat(dia)  # La pantalla los muestra: uno inválido la rompería todos los días.
             fecha = instante(datos["actualizado"]) if datos.get("actualizado") else fecha_archivo
             clave = dict(cliente=cliente, fuente=fuente, es_control=True)
             anterior = Corrida.objects.filter(**clave).first()

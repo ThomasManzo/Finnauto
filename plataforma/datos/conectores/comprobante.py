@@ -279,7 +279,8 @@ def leer(carpeta):
     leidos = [del_qr(q) for q in codigos(ruta)]
     if len({(x.get('emisor'), x.get('tipo'), x.get('punto'), x.get('numero')) for x in leidos}) > 1:
         return dict(varias=True)
-    r = leidos[0] if leidos else {}
+    # Dos códigos de la misma factura que no dicen lo mismo: lo que no coincide se completa a mano.
+    r = {k: v for k, v in leidos[0].items() if all(x.get(k, v) == v for x in leidos)} if leidos else {}
     try:
         texto = texto_de(ruta) if ruta.suffix == '.pdf' else ''
     except Exception:  # Con el QR alcanza para casi todo.

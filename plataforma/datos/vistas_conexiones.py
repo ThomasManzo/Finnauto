@@ -5,12 +5,12 @@ from django.shortcuts import redirect, render
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 
-from . import computadoras as equipos, models as m, permisos, traer
+from . import asistentes, computadoras as equipos, models as m, permisos, traer
 from .bajadas import Fallo, trabajando
 from .conexiones import SISTEMAS, Conector, activas, aplicaciones, con_permiso, panel_de, propia, situacion, usa
 from .conexiones import conexiones as todas
 from .inicio import reconocer
-from .vistas import anotar, menu
+from .vistas import anotar, menu, ultimo_aviso
 from .vistas_pagos import avisar, pantalla_que_guarda
 
 VENCIO = 'link de nuevo'  # Así terminan los motivos cuando el permiso no sirve más.
@@ -19,7 +19,7 @@ HECHO = {'prender': 'Se están trayendo los datos de {}.', 'actualizar': 'Se est
 
 
 def base(request, cliente, acceso):
-    return dict(menu(request, cliente), hecho=request.session.pop('hecho', None), puede=acceso.puede_guardar(m.Bajada, cliente))
+    return dict(menu(request, cliente), hecho=ultimo_aviso(request), puede=acceso.puede_guardar(m.Bajada, cliente))
 
 
 @pantalla_que_guarda('conexiones')
@@ -38,7 +38,7 @@ def conexiones(request, cliente, acceso):
     anotar(acceso, cliente, m.Bajada, len(filas))
     contexto = base(request, cliente, acceso)
     en_curso = carpetas and traer.trayendo()
-    return render(request, 'datos/conexiones.html', dict(contexto, carpetas=carpetas, en_curso=en_curso, problemas=traer.problemas(cliente) if carpetas and acceso.es_interno() else [], filas=filas, sumar=sumar if contexto['puede'] else [], al_dia=sum(f['color'] == 'verde' for f in filas),
+    return render(request, 'datos/conexiones.html', dict(contexto, preguntar=asistentes.puede(acceso, cliente), carpetas=carpetas, en_curso=en_curso, problemas=traer.problemas(cliente) if carpetas and acceso.es_interno() else [], filas=filas, sumar=sumar if contexto['puede'] else [], al_dia=sum(f['color'] == 'verde' for f in filas),
                   peor=next((c for c in ('rojo', 'amarillo') if any(f['color'] == c for f in filas)), 'verde'), actualizando=en_curso or any(f['estado'] in ('Actualizando', 'En cola') for f in filas)))
 
 

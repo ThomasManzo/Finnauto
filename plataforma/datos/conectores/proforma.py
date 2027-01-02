@@ -21,12 +21,18 @@ def filas(ruta):
         import xlrd
         libro = xlrd.open_workbook(ruta)
         hoja = libro.sheet_by_index(0)
-        for n in range(min(hoja.nrows, FILAS)):
+        for n in range(hoja.nrows):
+            if n >= FILAS:
+                raise ValueError
             yield [xlrd.xldate_as_datetime(c.value, libro.datemode) if c.ctype == xlrd.XL_CELL_DATE else c.value for c in hoja.row(n)[:COLUMNAS]]
         return
     import openpyxl
     libro = openpyxl.load_workbook(ruta, read_only=True, data_only=True)
-    yield from (list(f) for f in libro.worksheets[0].iter_rows(max_row=FILAS, max_col=COLUMNAS, values_only=True))
+    for n, f in enumerate(libro.worksheets[0].iter_rows(max_col=COLUMNAS, values_only=True)):
+        if n < FILAS:
+            yield list(f)
+        elif any(v not in (None, '') for v in f):
+            raise ValueError  # Cortada, parecería una compra entera.
 
 
 def numero(v):

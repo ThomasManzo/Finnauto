@@ -164,7 +164,11 @@ def de_hoy(cliente, hoy):
         (f"ARS {normalizar(d['cuenta'])}", Decimal(d['importe'])) for d in datos(cliente, 'Banco_movimientos') if d['fecha'] == str(hoy))
 
 
-def falta_en_el_saldo(cliente, hoy):
+def visto(f):
+    return f"{f['moneda']} {f['quien']}"
+
+
+def falta_en_el_saldo(cliente, hoy, de='ARS'):
     """Lo marcado que el saldo de la cuenta todavía no muestra. Lo pagado se resta hoy, para no contar plata que ya salió; lo cobrado se suma."""
     from .gastos import CONTEO, PASE, patas, vigentes  # Usa funciones de acá.
     marcas = list(m.Marca.objects.filter(cliente=cliente, deshecha_en=None, tipo=m.Marca.Tipo.PAGO, repetida=False).exclude(cuenta__in=SIN_CAJA).order_by('pk'))
@@ -192,7 +196,7 @@ def falta_en_el_saldo(cliente, hoy):
             movio += faltan
     for clave, dia, valor, moneda, quien, pase in movio:
         cuenta, entra = la_cuenta(cuentas, clave), valor > 0
-        if not clave.startswith('ARS'):
+        if not clave.startswith(de):
             continue
         # Ante la duda, menos plata. Un pago se sigue restando aunque la cuenta ya no esté o el saldo sea de hoy: un cobro no se suma.
         # Lo que entra por Mercado Pago ya se cuenta con lo que libera.
@@ -516,13 +520,14 @@ class Gestion:
         # Dos toques seguidos en el botón entran de a uno: el segundo ya ve lo que hizo el primero.
         m.Cliente.objects.select_for_update().get(pk=self.cliente.pk)
 
-    def _pendiente(self, origen, clave, queda):
+    def _pendiente(self, origen, clave, datos):
+        queda = datos.get('queda')
         fila = buscar(self.cliente, self.hoy, origen, clave)
         if fila is None:
             raise ValidationError(f"Este {lado(origen)['uno']} ya no está pendiente.")
         # Se comparan como números: «100» y «100.00» son lo mismo.
-        if not re.fullmatch(r'\d{1,13}(\.\d{1,6})?', queda or '', re.ASCII) or Decimal(queda) != fila['importe']:
-            raise ValidationError('El importe cambió mientras lo mirabas. Fijate y volvé a confirmarlo.')
+        if not re.fullmatch(r'\d{1,13}(\.\d{1,6})?', queda or '', re.ASCII) or Decimal(queda) != fila['importe'] or datos.get('visto', visto(fila)) != visto(fila):
+            raise ValidationError('Este pendiente cambió mientras lo mirabas. Fijate y volvé a confirmarlo.')
         return fila
 
     def _marcar(self, fila, tipo, dia, importe=None, pesos=None, cuenta=''):
@@ -537,7 +542,7 @@ class Gestion:
     @transaction.atomic
     def pagar(self, origen, clave, datos):
         self._trabar()
-        fila, t = self._pendiente(origen, clave, datos.get('queda')), lado(origen)
+        fila, t = self._pendiente(origen, clave, datos), lado(origen)
         dia = leer_dia(datos.get('dia'), f"el día del {t['uno']}", self.hoy - timedelta(days=365), self.hoy, f"El día del {t['uno']} no puede ser futuro. Si es más adelante, usá «Otra fecha»." if (datos.get('dia') or '') > str(self.hoy) else f"Revisá el día del {t['uno']}.")
         importe = leer_importe(datos.get('importe'))
         if importe > fila['importe'] * DE_MAS:
@@ -596,7 +601,7 @@ class Gestion:
     @transaction.atomic
     def pasar(self, origen, clave, datos):
         self._trabar()
-        fila = self._pendiente(origen, clave, datos.get('queda'))
+        fila = self._pendiente(origen, clave, datos)
         dia = leer_dia(datos.get('dia'), 'la fecha nueva', self.hoy, self.hoy + timedelta(days=730), 'La fecha nueva tiene que ser de hoy en adelante.')
         return self._marcar(fila, m.Marca.Tipo.FECHA, dia)
 

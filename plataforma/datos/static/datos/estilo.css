@@ -221,6 +221,7 @@ tbody tr:hover > * { background: #F1EEE5; }
 .puerta { min-height: 100vh; max-width: 400px; padding: 14vh 24px 40px; } .puerta .logo { font-size: 34px; margin-bottom: 44px; } .puerta .logo i { width: 11px; height: 11px; }
 .entrar { margin: 0; } .entrar h1 { font-size: 27px; } .entrar form { display: flex; flex-direction: column; gap: 16px; margin-top: 22px; } .entrar label { font-size: 13.5px; color: var(--suave); }
 .entrar input { width: 100%; height: 44px; } .entrar button { min-height: 44px; border-radius: 6px; text-align: center; font-weight: 500; margin-top: 6px; }
+.entrar button.segundo { background: none; color: var(--tinta) !important; border-color: #CFCABC; margin-top: -6px; }
 .errorlist { color: var(--rojo); font-weight: 600; padding-left: 1.2em; }
 
 /* Por pagar: la lista, la ficha de cada pago y la carga de un comprobante */

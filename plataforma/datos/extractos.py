@@ -298,7 +298,7 @@ class Cargador:
     @transaction.atomic
     def cargar(self, extracto, puesta=None):
         self._trabar()
-        extracto = m.Extracto.objects.filter(pk=extracto.pk, borrado_en=None).first()
+        extracto = m.Extracto.objects.filter(cliente=self.cliente, pk=extracto.pk, borrado_en=None).first()
         if extracto is None:
             raise ValidationError('Ese extracto ya no está. Subilo de nuevo.')
         if extracto.cargado_en:
@@ -332,7 +332,7 @@ class Cargador:
     @transaction.atomic
     def quitar(self, extracto):
         self._trabar()
-        extracto = m.Extracto.objects.filter(pk=extracto.pk, borrado_en=None).first()
+        extracto = m.Extracto.objects.filter(cliente=self.cliente, pk=extracto.pk, borrado_en=None).first()
         if extracto:
             extracto.borrado_en = timezone.now()
             self.acceso.guardar(extracto)

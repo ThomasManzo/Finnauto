@@ -1,10 +1,11 @@
 """Lo que el servidor corre cada pocos minutos: bajadas, respaldo del día, avisos y señal de vida."""
 import logging
 
+from django.core.management import call_command
 from django.db import close_old_connections
 from django.utils import timezone
 
-from . import afuera, models as m, noticias, resumen_mail
+from . import afuera, correo, models as m, noticias, resumen_mail
 from .avisos import avisar, avisar_equipos_nuevos, dar_senal, problemas_de_bajadas, problemas_de_envios
 from .bajadas import candado_de, correr
 from .conectores import ARCHIVOS
@@ -53,9 +54,20 @@ def correr_tanda(escribir):
                     registro.error('La tanda no pudo guardar la foto de la caja (%s).', type(error).__name__)
                     close_old_connections()
             try:
+                if n := correo.leer_pendientes():
+                    escribir(f'Facturas por mail leídas: {n}.')
+            except Exception as error:  # Si no se adelanta, se leen cuando alguien las abre.
+                registro.error('La tanda no pudo leer las facturas por mail (%s).', type(error).__name__)
+                close_old_connections()
+            try:
                 noticias.actualizar(timezone.now())
             except Exception as error:  # Un título de diario no puede frenar el respaldo ni los mails.
                 registro.error('La tanda no pudo guardar las noticias (%s).', type(error).__name__)
+                close_old_connections()
+            try:
+                call_command('clearsessions')  # Las sesiones vencidas no se borran solas.
+            except Exception as error:
+                registro.error('La tanda no pudo borrar las sesiones vencidas (%s).', type(error).__name__)
                 close_old_connections()
             if mensaje := afuera.diario(timezone.now()):
                 escribir(mensaje)

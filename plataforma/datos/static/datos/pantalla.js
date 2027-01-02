@@ -64,7 +64,7 @@
 
   // Dos gráficos con el mismo calendario: arriba el saldo, abajo lo que entra y lo que sale.
   function barras(caja, svg, S) {
-    var W = caja.clientWidth, L = 66, ancho = (W - L) / S.length, barra = Math.min(46, ancho / 2.4), alto = 190, chico = ancho < 74, breve = function (n) { return chico ? (n < 0 ? '−' : '') + numero(n / 1e6, Math.abs(n) < 1e7 ? 1 : 0) : corto(n); };
+    var W = caja.clientWidth, L = 66, ancho = (W - L) / S.length, barra = Math.min(46, ancho / 2.4), alto = 190, chico = ancho < 74, breve = function (n) { return !chico ? corto(n) : (n < 0 ? '−' : '') + (Math.abs(n) >= 1e5 ? numero(n / 1e6, Math.abs(n) < 1e7 ? 1 : 0) + ' M' : numero(n / 1e3, 0) + ' mil'); };
     var finales = S.map(function (s) { return s.termina; }), otros = S.map(function (s) { return s.antes; }).filter(function (v) { return v !== null; });
     var todos = finales.concat(otros, 0), M = escala(Math.min.apply(0, todos), Math.max.apply(0, todos)), piso = M[0], techo = M[M.length - 1];
     var X = function (i) { return L + ancho * (i + 0.5); }, Y = function (v) { return 30 + (techo - v) * (alto - 46) / (techo - piso); };

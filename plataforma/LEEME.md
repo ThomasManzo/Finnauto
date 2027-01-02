@@ -522,6 +522,8 @@ Solo suma: lo que ya está no cambia. Avisa si hay algo cargado que todavía no 
 
 3. En la computadora, el mismo programa sin opciones manda lo que cambió. Si algo falla, termina con error y lo reintenta la próxima vez.
 
+Para mandar varios días de un mismo archivo (los saldos que ve el bot en cada banco, de donde sale el descubierto): `{"patron": "Bancos/*/_SALDOS_*.json", "ultimos": 15}`.
+
 Límites: 30 MB por paquete, 120 MB abierto, 200 MB cada Excel al abrirlo, 100 archivos y 300 MB por día y por cliente. A los 20 rechazos en 15 minutos desde una misma dirección, se frena.
 Conviene correr `enviar.py` varias veces por día: aunque no haya nada nuevo, avisa que la computadora sigue ahí. Si pasa más de
 26 horas sin mandar alguno de sus tipos, o uno no entra bien, sale en el mail de avisos. Si una computadora se pierde, se apaga su llave. Para confirmar bajas no hay atajo: se hace en la plataforma, a mano.
@@ -653,6 +655,18 @@ python manage.py preguntar --cliente ejemplo --usuario ana '{"medida": "vendido"
 
 Con `--guia` muestra qué se puede pedir. Para sumar algo nuevo, se agrega una `Medida` al catálogo del final del archivo.
 
+### Preguntar desde Claude o ChatGPT
+
+Cada dueño conecta su propia cuenta de Claude o de ChatGPT y pregunta desde ahí. La IA corre en la cuenta de esa persona y la paga ella: finauto no gasta nada.
+Se prende con `FINAUTO_ASISTENTES=1` (en Render viene prendido); sin eso, esas direcciones no existen. En Conexiones, «Claude o ChatGPT» da la dirección para pegar.
+
+- `datos/asistentes.py`: quién dio permiso y qué se contesta. `datos/vistas_asistentes.py`: las puertas (`/conector/<cliente>` y las dos de `/.well-known/`).
+- **Solo lee**, lo mismo que esa persona ve en sus pantallas y solo de ese cliente. Tres herramientas: `consultar` (el motor de Respuestas), `vencimientos` y `para_resolver`.
+- Entra con OAuth, como pide el protocolo MCP (versión 2026-07-28 y las tres anteriores). Los dos programas aceptados están escritos en `PROGRAMAS`, con la única
+  dirección a la que pueden volver. Si alguna de las dos empresas la cambia, hay que cambiarla ahí.
+- La llave dura una hora y se renueva sola; sin uso, a los 30 días hay que dar permiso de nuevo. En la base queda la huella, nunca la llave.
+- Se corta en el momento con «Desconectar», al cambiar la contraseña, al sacarle el acceso a la persona o al apagar el cliente. Cada pregunta queda en el registro de accesos.
+
 ### Ingreso de la gente de un cliente
 
 Nadie de un cliente entra hasta que se lo habilita, y ve solamente lo de su empresa. La contraseña la elige cada persona con un link que
@@ -679,6 +693,14 @@ La primera pantalla donde se hace algo y no solo se mira (tarea 177). Junta lo q
 - Los archivos (PDF, JPG o PNG, hasta 10 MB) viven en la base, así entran en el respaldo. El tipo se mira en el contenido.
 - Guarda el dueño del cliente o quien tenga el permiso `administrar_todos_los_clientes`. El operativo no ve la pantalla.
 - **La base no se puede rehacer de cero sin perder lo marcado:** cada marca apunta a la clave del renglón. Hay que importar siempre sobre la misma base.
+
+### Facturas por mail
+En Por pagar, «Por mail» (tarea 213). Cada cliente tiene su dirección, `facturas+código@finauto.com.ar`. Lo que llega queda en una bandeja: **no cuenta en ningún número** hasta que una persona la carga.
+- `datos/correo.py` recibe, abre y lee; `datos/vistas_correo.py`, las pantallas. Se prende con `FINAUTO_MAIL_FACTURAS` (la dirección sin código; en Render ya viene puesta).
+- Quién lo mandó no está comprobado: cualquiera puede escribir cualquier remitente. Por eso nunca se carga sola. Si la dirección se filtra, «Cambiarla» apaga la anterior.
+- Entran PDF e imágenes de hasta 10 MB. Los logos de las firmas se descartan por tamaño. Hasta 200 por día y 300 en espera. Lo descartado se borra a los 60 días.
+- **En Cloudflare:** la regla de `facturas@` manda al programa `finauto-facturas`, que es `correo/trabajador.js`, con la variable `PLATAFORMA`. Las subdirecciones (lo que va
+  después del `+`) están prendidas. Si cambia la dirección web de la plataforma, hay que cambiar `PLATAFORMA`. `contacto@` tiene su propia regla y no se toca.
 
 ### Por cobrar
 La otra mitad (tarea 178), con el mismo motor. Junta las facturas y los cheques en cartera de Tango, lo cargado a mano y lo que Mercado Pago tiene con fecha de liberación (eso se ve, no se marca).

@@ -391,6 +391,14 @@ def avisos_decidir(cliente, hoy):
     return [dict(orden=(1, filas[0]['propuesta'].dia), titulo=f'{pagos_} para aprobar', detalle=f'Son {suma}.', chip='Para aprobar', cabeza=plata(suma), bajada=pagos_, enlace=reverse('aprobar', args=[cliente.codigo]), accion='Decidir')]
 
 
+def avisos_por_mail(cliente, hoy):
+    llegadas = list(m.Recibida.objects.filter(cliente=cliente, estado=m.Recibida.Estado.ESPERA).values_list('llego', flat=True))
+    if not llegadas:
+        return []
+    cuantas = f"{len(llegadas)} factura{'s' * (len(llegadas) > 1)}"
+    return [dict(orden=(1, timezone.localdate(min(llegadas))), titulo=f'{cuantas} por mail para cargar', detalle=f'La más vieja llegó el {dia_y_mes(timezone.localdate(min(llegadas)))}.', chip='Para cargar', cabeza=cuantas, bajada='Por mail, para cargar', enlace=reverse('por_mail', args=[cliente.codigo]), accion='Cargar')]
+
+
 def sumar_monedas(filas):
     suma = defaultdict(Decimal)
     for f in filas:
@@ -441,8 +449,8 @@ def avisos_cruce(cliente, hoy):
     """Lo que el banco ya movió y en Tango no está. Uno solo: el detalle está en «Cruce»."""
     falta = aviso_guardado(cliente) if tiene_cruce(cliente) else None
     if falta is False:
-        return [dict(orden=(2, hoy), titulo='Falta comparar los bancos con Tango', detalle='Entró una lista nueva y la cuenta todavía no se hizo.',
-                     chip='Sin comparar', cabeza='Bancos y Tango', bajada='Entró una lista nueva', enlace=reverse('cruce', args=[cliente.codigo]), accion='Comparar')]
+        return [dict(orden=(2, hoy), titulo='Falta comparar los bancos con Tango', detalle='La cuenta de hoy todavía no se hizo.',
+                     chip='Sin comparar', cabeza='Bancos y Tango', bajada='Falta la cuenta de hoy', enlace=reverse('cruce', args=[cliente.codigo]), accion='Comparar')]
     if not falta:
         return []
     varios = falta['cantidad'] != 1
@@ -590,7 +598,7 @@ def pantalla_inicio(cliente, interno=True):
     fuentes = panel_bajadas([dict(id=cliente.pk, nombre=cliente.nombre)])[0]['fuentes']
     lista_pagos, contenedores = pagos(cliente, hoy), contenedores_en_camino(cliente)
     tango = resumen_inicio(cliente, hoy) if tiene_tango(cliente) else None
-    avisos = por_resolver(cliente, fuentes, lista_pagos, contenedores, hoy, avisos_caja(cliente, hoy, dias) + avisos_impuestos(cliente, hoy) + avisos_decidir(cliente, hoy) + avisos_revisar(cliente, hoy) + avisos_tango(cliente, tango, hoy) + avisos_cobros(cliente, hoy) + avisos_retenido(cliente, hoy) + avisos_listas(cliente, hoy) + avisos_cheques(cliente, hoy) + avisos_cruce(cliente, hoy), interno)
+    avisos = por_resolver(cliente, fuentes, lista_pagos, contenedores, hoy, avisos_caja(cliente, hoy, dias) + avisos_impuestos(cliente, hoy) + avisos_decidir(cliente, hoy) + avisos_por_mail(cliente, hoy) + avisos_revisar(cliente, hoy) + avisos_tango(cliente, tango, hoy) + avisos_cobros(cliente, hoy) + avisos_retenido(cliente, hoy) + avisos_listas(cliente, hoy) + avisos_cheques(cliente, hoy) + avisos_cruce(cliente, hoy), interno)
 
     ultima = m.Venta.objects.filter(cliente=cliente, fecha__date__lte=hoy).aggregate(fecha=Max('fecha'))['fecha']
     mes, datos, cinta = None, None, cinta_publica(cliente, hoy)

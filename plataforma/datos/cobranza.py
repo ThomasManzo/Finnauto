@@ -45,8 +45,11 @@ def pagadas(cliente):
         bajas, marcas = bajas.filter(baja_en__gt=antes['hasta']), marcas.filter(creado__gt=antes['hasta'])
     for d, baja in bajas.values_list('datos', 'baja_en'):
         dias[nombre_simple(d['cliente'])].append((timezone.localdate(baja) - date.fromisoformat(d['vencimiento'])).days)
-    for quien, dia, vencia in marcas.values_list('quien', 'dia', 'vencia'):
-        dias[nombre_simple(quien)].append((dia - vencia).days)
+    # Una factura cobrada en partes es una sola, y cuenta cuando se termina de cobrar. Un cheque no dice cuánto tarda.
+    cheques = {str(pk) for pk in m.Comprobante.objects.filter(cliente=cliente, tipo=m.Comprobante.Tipo.CHEQUE).values_list('pk', flat=True)}
+    for clave, quien, dia, vencia, importe, quedaba in marcas.values_list('clave', 'quien', 'dia', 'vencia', 'importe', 'quedaba'):
+        if clave not in cheques and importe >= quedaba:
+            dias[nombre_simple(quien)].append((dia - vencia).days)
     return dias
 
 

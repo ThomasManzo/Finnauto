@@ -22,6 +22,7 @@ from .conectores.libro_arca import NOTAS_DE_CREDITO, SIN_CREDITO
 from .gestion import Gestion, leer_importe, limpiar_nombre
 from .lectura import NoSeLeyo, con_guiones, cuit_propio, leer_aparte
 from .resumen import limites_mes
+from .resumen_mes import motivo_estado
 
 VENTAS, COMPRAS, DECLARACION = m.LibroArca.Lado.VENTAS, m.LibroArca.Lado.COMPRAS, m.LibroArca.Lado.DECLARACION
 MEGAS, SEGUNDOS, ARCHIVOS = 10, 40, 12
@@ -209,7 +210,7 @@ def controlar_ventas(cliente, libros, mes):
     primera, ultima = libros.ventas[0]['fecha'], libros.ventas[-1]['fecha']
     # Se miran también los meses de al lado: si no, las del primer y el último día parecen no tener con quién.
     desde, hasta = max(primera, mes - AL_LADO), min(ultima, hasta_mes + ANTES)
-    vendidas = [dict(venta=v, dia=dia, bruto=v.bruto, importes=importes(v), anulada=normalizar(v.estado) in ANULADAS) for v in m.Venta.objects.filter(
+    vendidas = [dict(venta=v, dia=dia, bruto=v.bruto, importes=importes(v), anulada=normalizar(v.estado) in ANULADAS, sin_pago=motivo_estado(v.estado, v.canal) == 'sin_pago') for v in m.Venta.objects.filter(
         cliente=cliente, moneda='ARS', fecha__date__gte=desde - ANTES, fecha__date__lte=hasta + DESPUES).order_by('fecha', 'pk') if (dia := timezone.localdate(v.fecha))]
     if not any(mes <= v['dia'] < hasta_mes for v in vendidas):
         return r
@@ -218,7 +219,7 @@ def controlar_ventas(cliente, libros, mes):
     sobran, libres = emparejar(facturas, [v for v in vendidas if not v['anulada']])
     del_mes = lambda dia: mes <= dia < hasta_mes
     r['sin_venta'] = juntar_iguales([x for x in sobran if del_mes(x['fecha'])], [x for x in facturas if del_mes(x['fecha'])], [v for v in vendidas if v['anulada'] and v['bruto'] and mes - ANTES <= v['dia'] < hasta_mes + ANTES])
-    r['sin_factura'] = [v for v in libres if v['bruto'] and max(mes, primera) <= v['dia'] < hasta_mes and v['dia'] <= ultima - ESPERA]
+    r['sin_factura'] = [v for v in libres if v['bruto'] and not v['sin_pago'] and max(mes, primera) <= v['dia'] < hasta_mes and v['dia'] <= ultima - ESPERA]
     return r
 
 

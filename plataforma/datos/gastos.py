@@ -271,7 +271,7 @@ class Caja(Gestion):
         return iguales, mismo
 
     @transaction.atomic
-    def cargar_gasto(self, g, envio, archivo=None):
+    def cargar_gasto(self, g, envio, archivo=None, borrador=None):
         self._trabar()
         ya = m.Gasto.objects.filter(cliente=self.cliente, envio=envio).first()
         if ya:
@@ -279,6 +279,8 @@ class Caja(Gestion):
         nuevo = self._guardar(m.Gasto, envio=envio, **g)
         if archivo:
             self.adjuntar(archivo, 'Gasto', str(nuevo.pk))
+        elif borrador:
+            self.asignar(borrador, 'Gasto', str(nuevo.pk))
         return nuevo
 
     @transaction.atomic

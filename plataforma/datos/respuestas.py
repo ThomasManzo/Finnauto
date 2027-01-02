@@ -434,10 +434,12 @@ def canceladas(cliente, pedido, hoy):
         else:
             caidos += sum(bruto_caido(venta).values(), CERO)
     avisos = [*periodo.avisos, 'No están dentro de lo vendido.']
+    if m.Venta.objects.filter(cliente=cliente, fecha__date__gte=periodo.desde, fecha__date__lte=periodo.hasta).exclude(moneda=m.Moneda.ARS).exists():
+        avisos.append('Hay ventas en otra moneda: acá van solo las que son en pesos.')
     if caidos:
         avisos.append(f'Además se cayeron productos por {plata(caidos)} de paquetes que siguen en pie.')
     if not grupos:
-        return dict(frase=f'{periodo.texto.capitalize()}: no aparece ninguna venta cancelada ni devuelta.', avisos=avisos, renglones=[])
+        return dict(frase=f'{periodo.texto.capitalize()}: no aparece ninguna venta en pesos cancelada ni devuelta.', avisos=avisos, renglones=[])
     renglones = [dict(nombre=f'{CANALES[c]}, {MOTIVOS[x]}', cantidad=n, valor=plata(s)) for (c, x), (n, s) in sorted(grupos.items(), key=lambda g: (-g[1][1], g[0]))]
     por_canal = [(CANALES[c], sum(n for (k, _), (n, _) in grupos.items() if k == c), sum(s for (k, _), (_, s) in grupos.items() if k == c)) for c in CANALES if any(k == c for k, _ in grupos)]
     detalle = '; '.join(f"{c}: {n} por {plata(s)}" for c, n, s in por_canal)
@@ -585,11 +587,11 @@ def de_cuentas(cliente, pedido, hoy):
     suma, vencido, revisar = cuentas.sumar(filas), cuentas.sumar(f for f in filas if f['dias'] < 0), [f for f in todas if f['motivo']]
     suyas = {e: d for e, d in fotos.items() if not empresa or e == empresa}
     dias, avisos = sorted(set(suyas.values())), []
-    al = fecha(dias[-1])
+    al = fecha(dias[0]) if len(dias) == 1 else f'{fecha(dias[0])} la lista más vieja y al {fecha(dias[-1])} la más nueva'
     if len(dias) > 1:
         avisos.append('Las listas no son del mismo día: ' + juntar(f'{e}, {fecha(d)}' for e, d in sorted(suyas.items())) + '.')
-    if (hoy - dias[-1]).days > cuentas.DIAS_FOTO:
-        avisos.append(f'La lista es del {al}: puede haber cambiado.')
+    if viejas := [d for d in dias if (hoy - d).days > cuentas.DIAS_FOTO]:
+        avisos.append(f'La lista es del {fecha(viejas[0])}: puede haber cambiado.')
     faltan = [e for e in empresas if e not in fotos] if not empresa else []
     solo = f" (solo {juntar(sorted(fotos))}: falta la lista de {juntar(faltan)})" if faltan else ''
     aparte = ''

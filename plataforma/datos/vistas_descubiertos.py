@@ -12,7 +12,7 @@ from .bancos import acuerdos, segun_banco
 from .gestion import Gestion, leer_dia
 from .inicio import dia_corto
 from .tablas import mostrar
-from .vistas import anotar, menu
+from .vistas import anotar, menu, ultimo_aviso
 from .vistas_pagos import avisar, falta, pantalla_que_guarda
 
 CERCA = 30
@@ -55,4 +55,4 @@ def descubiertos(request, cliente, acceso):
         otro = d and dict(texto=mostrar(d['da'], 'n', 'ARS'), nada=not d['da'], menos=d['da'] < d['anotado'], desde=d['desde'])
         filas.append(dict(a, otro=otro, varios=por_banco[a['banco']] > 1, texto=mostrar(a['importe'], 'n', 'ARS'), chip=chip))
     anotar(acceso, cliente, m.Vencimiento, len(filas))
-    return render(request, 'datos/descubiertos.html', dict(menu(request, cliente, 'inicio'), hecho=request.session.pop('hecho', None), filas=filas, error=error, puede=puede), status=400 if error else 200)
+    return render(request, 'datos/descubiertos.html', dict(menu(request, cliente, 'inicio'), hecho=ultimo_aviso(request), filas=filas, error=error, puede=puede), status=400 if error else 200)

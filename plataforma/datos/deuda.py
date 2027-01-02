@@ -7,6 +7,7 @@ import re
 from .asientos import reunir
 from .bancos import datos, nombre_banco, normalizar
 from .compromisos import CUOTAS, vencimientos
+from .gestion import falta_en_el_saldo
 from .inicio import cajas
 
 CERO = Decimal(0)
@@ -24,7 +25,8 @@ def prestamos(cliente, hoy):
     for clave, d in m.Carga.objects.filter(cliente=cliente, solapa=CUOTAS).order_by('fecha', 'pk').values_list('clave', 'datos'):
         f = de_lista[clave]
         if not f['pagado'] and f['importe'] > 0:
-            capital, interes = (Decimal(d[x]) if d.get(x) else None for x in ('capital', 'interes'))
+            # De una cuota pagada en parte no se sabe cuánto queda de cada cosa.
+            capital, interes = (Decimal(d[x]) if d.get(x) and f['importe'] == f['figura'] else None for x in ('capital', 'interes'))
             grupos[nombre_banco(d['banco']), d.get('empresa') or '', d['linea']].append(dict(fecha=f['fecha'], importe=f['importe'], capital=capital, interes=interes, total=f['figura']))
     lista = []
     for (banco, empresa, linea), cuotas in grupos.items():
@@ -67,13 +69,19 @@ def costo(cliente, hoy):
     return [(nombre, [sumas[nombre][mes] for mes in meses]) for nombre, _ in COSTOS if any(sumas[nombre].values())], meses
 
 
+def dolares(cliente, hoy, grupos):
+    """Los que hay en las cuentas, menos lo que ya se pagó y el saldo todavía no muestra."""
+    hay = next((g['total'] for g in grupos if g['moneda'] == 'USD' and g['total'] is not None), None)
+    return None if hay is None else hay + sum((e['importe'] for e in falta_en_el_saldo(cliente, hoy, 'USD')), CERO)
+
+
 def en_dolares(cliente, hoy):
     """Lo que hay que pagar en dólares, por fecha, contra los que hay. None si no hay nada. Sin un saldo informado no se dice cuánto falta."""
     from .gestion import por_pagar
     filas = [f for f in por_pagar(cliente, hoy) if f['moneda'] == 'USD' and f['importe'] > 0 and not f.get('aparte')]
     if not filas:
         return None
-    hay = next((g['total'] for g in cajas(cliente, hoy) if g['moneda'] == 'USD' and g['total'] is not None), None)
+    hay = dolares(cliente, hoy, cajas(cliente, hoy))
     filas.sort(key=lambda f: f['cuando'] or date.max)
     total = CERO
     for f in filas:

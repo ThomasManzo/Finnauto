@@ -108,11 +108,16 @@ class PaginaCerrada:
         respuesta = self.get_response(request)
         # Un PDF o una foto los abre el navegador con su propio visor: la regla es para las páginas.
         if respuesta.get('Content-Type', '').startswith('text/html'):
-            respuesta['Content-Security-Policy'] = self.REGLA
+            # Solo al dar permiso a Claude o a ChatGPT: el formulario termina en su sitio.
+            afuera = getattr(respuesta, 'puede_ir_a', '')
+            respuesta['Content-Security-Policy'] = self.REGLA.replace("form-action 'self'", f"form-action 'self' {afuera}".strip())
         return respuesta
 
 
 class SesionLimitada:
+    """Corta la sesión vencida y los archivos que nadie pidió. Un archivo ocupa el disco apenas se mira el formulario, antes de saber quién lo manda."""
+    MAXIMO, SIN_INGRESAR = 60 * 2**20, 2**16
+
     def __init__(self, get_response):
         self.get_response = get_response
 
@@ -121,6 +126,8 @@ class SesionLimitada:
             limite = request.session.get('vence_ingreso')
             if limite is None or timezone.now().timestamp() >= limite:
                 logout(request)
+        if int(request.META.get('CONTENT_LENGTH') or 0) > (self.SIN_INGRESAR if request.content_type == 'multipart/form-data' and not request.user.is_authenticated else self.MAXIMO):
+            return HttpResponse(status=413)
         return self.get_response(request)
 
 
@@ -219,8 +226,10 @@ class ElegirClave(PasswordResetConfirmView):
             codigos.pop(quien, None)
             request.session['codigos'] = dict([*codigos.items(), (quien, request.GET['t'][:100])][-self.LINKS:])
             return redirect(f"{reverse('clave')}?{urlencode({'u': quien})}")
-        request.session['codigos'] = codigos
-        request.session[INTERNAL_RESET_SESSION_TOKEN] = codigos.get(quien, '')
+        # Sin un código no se anota nada: cada visita suelta dejaría una fila en la base.
+        if codigos or request.session.get(INTERNAL_RESET_SESSION_TOKEN):
+            request.session['codigos'] = codigos
+            request.session[INTERNAL_RESET_SESSION_TOKEN] = codigos.get(quien, '')
         return super().dispatch(request, uidb64=quien, token=self.reset_url_token)
 
     def get_user(self, uidb64):

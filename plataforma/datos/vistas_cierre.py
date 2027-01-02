@@ -17,7 +17,7 @@ from .fugas import QUE, TITULOS, buscar
 from .gestion import Gestion
 from .presupuesto import Presupuestos, tabla
 from .tablas import mostrar
-from .vistas import anotar, menu
+from .vistas import anotar, menu, ultimo_aviso
 from .vistas_contador import pasar
 from .vistas_impuestos import grande
 from .vistas_iva import para_escribir, pesos
@@ -32,7 +32,7 @@ def elegir_mes(cliente, hoy, pedido, si_no):
 
 
 def base(request, cliente, solapa, **otros):
-    return dict(menu(request, cliente, 'mes', solapa=solapa), hecho=request.session.pop('hecho', None), **otros)
+    return dict(menu(request, cliente, 'mes', solapa=solapa), hecho=ultimo_aviso(request), **otros)
 
 
 @pantalla_que_guarda('mes')
@@ -44,6 +44,8 @@ def presupuesto(request, cliente, acceso):
     if request.method == 'POST':
         if not puede:
             raise PermissionDenied
+        if request.GET.get('mes') != elegido:
+            return redirect('presupuesto', codigo=cliente.codigo)  # Sin saber de qué mes es, no se guarda.
         puestos = dict(zip(request.POST.getlist('categoria'), request.POST.getlist('importe')))
         try:
             if n := Presupuestos(acceso, cliente).guardar(mes, puestos, {f['clave']: f['nombre'] for f in filas}):
@@ -99,6 +101,8 @@ def cierre(request, cliente, acceso):
     if request.method == 'POST':
         if not puede:
             raise PermissionDenied
+        if request.GET.get('mes') != elegido:
+            return redirect('cierre', codigo=cliente.codigo)
         trabajo, paso, hecho = Cierre(acceso, cliente), request.POST.get('paso', ''), request.POST.get('accion') == 'hecho'
         try:
             if paso == MES_CERRADO:

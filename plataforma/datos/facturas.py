@@ -324,6 +324,8 @@ class Facturador(Gestion):
             raise ValidationError('Falta conectar ARCA.')
         if f.ambiente != arca.PRUEBA:
             raise ValidationError('Desde acá solo se factura en modo prueba.')
+        if not f.asociada:
+            f.punto = emisor.punto  # Antes de mirar si hay otra: si cambió, las dos pedirían el mismo número.
         if m.Factura.objects.filter(cliente=self.cliente, ambiente=f.ambiente, tipo=f.tipo, punto=f.punto, estado=E_.ENVIANDO).exists():
             raise ValidationError('Hay otra sin confirmar. Primero hay que resolver esa.')
         margen = timedelta(days=5 if f.concepto == PRODUCTOS else 10)
@@ -338,8 +340,6 @@ class Facturador(Gestion):
             self._cabe(f.asociada, f.total, f.pk)
         if DE_TIPO[f.tipo][1] == FACTURA and DE_TIPO[f.tipo][0] != letra_de(emisor.condicion, f.receptor_condicion) or f.asociada and f.asociada.emisor['cuit'] != emisor.cuit:
             raise ValidationError('Cambiaron los datos de la empresa: abrila, revisala y guardala de nuevo.')
-        if not f.asociada:
-            f.punto = emisor.punto
         f.emisor = dict(cbu=emisor.cbu, cuit=emisor.cuit, nombre=emisor.nombre, condicion=emisor.condicion, domicilio=emisor.domicilio, ingresos_brutos=emisor.ingresos_brutos, inicio=emisor.inicio.isoformat())
         f.estado, f.numero, f.motivo, f.enviada_en = E_.ENVIANDO, None, '', timezone.now()
         return self.acceso.guardar(f)

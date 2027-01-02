@@ -338,6 +338,12 @@ def vigente(gasto, mes):
     return date.fromisoformat(gasto['desde']) < siguiente(mes) and (not gasto.get('hasta') or date.fromisoformat(gasto['hasta']) >= mes)
 
 
+def ya_es_deuda(gasto, mes, deudas):
+    """Si el gasto fijo de ese mes ya está cargado como deuda. Con proveedor, un concepto igual («Alquiler») de otra empresa es otra deuda."""
+    quien, que = normalizar(gasto.get('proveedor')), normalizar(gasto['concepto'])
+    return any(d['fecha'][:7] == f'{mes:%Y-%m}' and d['moneda'] == gasto['moneda'] and (normalizar(d['acreedor']) == quien if quien else que in (normalizar(d['acreedor']), normalizar(d.get('concepto')))) for d in deudas)
+
+
 def estimar(cliente, hoy, hasta, listados):
     """Lo de todos los meses que falta pagar, un renglón por mes. `listados`: lo que ya se resta aparte, con su fecha."""
     movimientos, primera, ultima = salidas_por_dia(cliente, hoy)
@@ -380,7 +386,7 @@ def estimar(cliente, hoy, hasta, listados):
             fecha = mes.replace(day=min(habitual, monthrange(mes.year, mes.month)[1]))
             suyas = [d for dia, d in deudas if empieza <= dia < termina]
             a_mano = sum((Decimal(d['importe']) for d in suyas if d.get('pagada') is False and id(d) not in en_lista), Decimal(0)) + sum(
-                (Decimal(g['importe_mensual']) for g in gastos if vigente(g, anterior(mes)) and mes.replace(day=DIA_GASTOS) >= hoy), Decimal(0))
+                (Decimal(g['importe_mensual']) for g in gastos if vigente(g, anterior(mes)) and not ya_es_deuda(g, anterior(mes), cargadas) and mes.replace(day=DIA_GASTOS) >= hoy), Decimal(0))
             if mes > por_ver[0]:
                 cubierto.append(a_mano >= valor)
             if fecha + timedelta(days=TOLERANCIA) >= hoy and fecha <= hasta and not fijo(mes) and not any(entero(d) for d in suyas):

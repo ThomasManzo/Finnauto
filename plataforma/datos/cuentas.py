@@ -183,7 +183,7 @@ def total(filas):
     suma, vencido, semana = sumar(filas), sumar(atrasados), sumar(f for f in filas if 0 <= f['dias'] <= 7)
     return dict(importe(suma, MONEDA), cantidad=len(filas), atrasados=len(atrasados), atraso=-min((f['dias'] for f in atrasados), default=0), vencido=importe(vencido, MONEDA) if vencido else None,
                 parte=round(vencido * 100 / suma) if suma else 0, semana=importe(semana, MONEDA), semana_numero=semana,
-                proximo=next((f['fecha'] for f in filas if f['dias'] >= 0), None))
+                proximo=min((f.get('previsto') or f['fecha'] for f in filas if f['dias'] >= 0), default=None))
 
 
 def por_nombre(filas):

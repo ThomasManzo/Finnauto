@@ -2,6 +2,7 @@
 import importlib.util
 import io
 import json
+import os
 import time
 import zipfile
 from datetime import date, timedelta
@@ -88,7 +89,7 @@ class RecepcionPrueba(TransactionTestCase):  # Los rechazos se anotan aparte: as
         self.assertEqual(m.RegistroAcceso.objects.filter(accion='envio_rechazado').count(), 3)
 
     def test_paquetes_que_no_se_abren(self):
-        for malo in (b'', b'no es un zip', paquete({}), paquete({'../afuera.csv': 'x'}), paquete({'/raiz.csv': 'x'}), paquete({'a/b/c.csv': 'x'}),
+        for malo in (b'', b'no es un zip', paquete({}), paquete({'../afuera.csv': 'x'}), paquete({'/raiz.csv': 'x'}), paquete({'a/b/c/d.csv': 'x'}),
                      paquete({'programa.py': 'x'}), paquete({'.oculto.csv': 'x'}), paquete({'c:\\x.csv': 'x'}), paquete(ejemplos())[:-30]):
             self.assertEqual(self.mandar(malo).status_code, 400, malo[:40])
         with patch.object(recepcion, 'MAXIMO_ABIERTO', 1000):
@@ -339,6 +340,25 @@ class EnviarPrueba(LiveServerTestCase):
         self.assertEqual((ajeno.read_text(), memoria.is_symlink(), json.loads(memoria.read_text())), ('no tocar', False, {'csv': 'x'}))
         self.assertEqual(sorted(r.name for r in self.config.parent.iterdir()), ['Datos', 'envio.enviado', 'envio.json', 'importante.txt'])
 
+    def test_un_acceso_directo_no_manda_lo_de_afuera(self):
+        ajeno = self.config.with_name('otro-cliente.csv')
+        ajeno.write_text('ajeno')
+        (self.datos / 'dolar2.csv').symlink_to(ajeno)
+        afuera = self.config.with_name('Otra')
+        afuera.mkdir()
+        (afuera / 'x.csv').write_text('ajeno')
+        (self.datos / 'Sub').symlink_to(afuera)
+        nombres = {r.name for r in enviar.elegir(self.datos, [('*.csv', 0), ('*/*.csv', 0)])}
+        self.assertFalse(nombres & {'dolar2.csv', 'x.csv'})
+        self.assertIn('ml_ventas.csv', nombres)
+
+    def test_de_a_uno(self):
+        self.correr('--crear-llave')
+        with enviar.turno(self.config) as libre:
+            self.assertTrue(libre)
+            self.assertIn('Ya se está mandando', self.correr()[1])
+        self.assertNotIn('Ya se está mandando', self.correr()[1])
+
     def test_la_llave_no_va_a_otra_direccion(self):
         self.correr('--crear-llave')
         self.escribir('https://otra.ejemplo.com')
@@ -360,5 +380,22 @@ class EnviarPrueba(LiveServerTestCase):
             destino = self.datos / ruta
             destino.parent.mkdir(exist_ok=True)
             destino.write_text('x')
-        elegidos = [r.relative_to(self.datos).as_posix() for r in enviar.elegir(self.datos, ['*.xlsx', '*/*.xlsx'])]
+        elegidos = [r.relative_to(self.datos).as_posix() for r in enviar.elegir(self.datos, [('*.xlsx', 0), ('*/*.xlsx', 0)])]
         self.assertEqual(elegidos, ['Uno/A cobranzas 2026-01-31.xlsx', 'Uno/AA cobranzas 2026-01-02.xlsx', 'X - Cash Flow 2026-01-31 1000.xlsx'])
+
+    def test_varios_dias_de_cada_carpeta(self):
+        for banco in ('uno', 'dos'):
+            for dia in range(1, 6):
+                ruta = self.datos / 'Bancos' / banco / f'_SALDOS_{banco}_0{dia}-01.json'
+                ruta.parent.mkdir(parents=True, exist_ok=True)
+                ruta.write_text('{}')
+                os.utime(ruta, (dia, dia))
+        varios = ('Bancos/*/_SALDOS_*.json', 2)
+        with self.assertRaisesRegex(enviar.Problema, 'no hay archivos'):
+            enviar.elegir(self.datos, [varios])
+        (self.datos / 'para_pegar.xlsx').write_text('x')
+        self.assertEqual([r.name for r in enviar.elegir(self.datos, [('*.xlsx', 0), varios])], ['_SALDOS_dos_04-01.json', '_SALDOS_dos_05-01.json', '_SALDOS_uno_04-01.json', '_SALDOS_uno_05-01.json', 'para_pegar.xlsx'])
+        self.assertEqual(enviar.patron_de({'patron': 'x', 'ultimos': 15}), ('x', 15))
+        for malo in ({'patron': 'x', 'ultimos': 0}, {'patron': 'x', 'ultimos': True}, {'patron': 'x', 'ultimos': 31}, {'patron': 1, 'ultimos': 1}):
+            with self.assertRaises(ValueError):
+                enviar.patron_de(malo)
