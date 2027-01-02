@@ -7,7 +7,6 @@ from collections import defaultdict
 from datetime import timedelta
 from decimal import Decimal
 
-from django.db.models import F, Max, Sum
 from django.utils import timezone
 
 from . import models as m
@@ -31,9 +30,15 @@ def meses(cliente):
 
 def retenciones(cliente):
     """Lo que Mercado Pago tiene apartado hoy, de cualquier mes, por número de pago. Lo que apartó y ya devolvió da cero y no aparece."""
-    filas = m.Liberacion.objects.filter(cliente=cliente, moneda='ARS', descripcion__in=RETIENE).values('id_externo', 'descripcion').annotate(
-        importe=Sum(F('debito') - F('credito')), desde=Max('instante'))
-    return [dict(pago=f['id_externo'], motivo=RETIENE[f['descripcion']], importe=f['importe'], desde=timezone.localdate(f['desde'])) for f in filas if f['importe'] > 0]
+    abiertas = {}
+    for pago, que, instante, credito, debito in m.Liberacion.objects.filter(cliente=cliente, moneda='ARS', descripcion__in=RETIENE).order_by('instante', 'pk').values_list('id_externo', 'descripcion', 'instante', 'credito', 'debito'):
+        f = abiertas.setdefault(pago, dict(pago=pago, desde=None, motivos=defaultdict(Decimal)))
+        f['motivos'][RETIENE[que]] += debito - credito
+        if sum(f['motivos'].values()) <= 0:
+            f['desde'] = None
+        elif not f['desde']:  # Cuenta desde que quedó plata apartada, aunque después devuelvan una parte.
+            f['desde'] = timezone.localdate(instante)
+    return [dict(pago=f['pago'], desde=f['desde'], importe=sum(f['motivos'].values()), motivo=max(f['motivos'], key=f['motivos'].get)) for f in abiertas.values() if f['desde']]
 
 
 def retenido_hoy(cliente):
@@ -72,11 +77,11 @@ def del_mes(cliente, mes, hoy):
     suyas = {v.pk for v in ventas}
     grupos = [g for g in por_pago(todas) if any(v.pk in suyas for v in g)]
     ids, entro = {str(i) for g in grupos for v in g for i in v.ids_pago_mp}, defaultdict(Decimal)
-    retenido = defaultdict(lambda: defaultdict(Decimal))
+    retenido = defaultdict(Decimal)
     for externo, que, credito, debito in m.Liberacion.objects.filter(cliente=cliente, id_externo__in=ids).values_list('id_externo', 'descripcion', 'credito', 'debito'):
         entro[externo] += credito - debito
         if que in RETIENE:
-            retenido[externo][RETIENE[que]] += debito - credito
+            retenido[externo] += debito - credito
     suma = defaultdict(Decimal)
     r, cuantas, mirar = dict(ventas=len(ventas)), defaultdict(int), []
     for v in ventas:
@@ -87,7 +92,7 @@ def del_mes(cliente, mes, hoy):
         juntas, pagos = [x for x in g if x.pk in suyas], {str(i) for x in g for i in x.ids_pago_mp}
         v, total, de_todas = juntas[0], sum((x.total for x in juntas), CERO), sum((x.total for x in g), CERO)
         liberado, falta = sum((entro[i] for i in pagos if i in entro), CERO), not pagos or any(i not in entro for i in pagos)
-        apartado = sum((max(x, CERO) for i in pagos if i in retenido for x in retenido[i].values()), CERO)
+        apartado = sum((max(retenido[i], CERO) for i in pagos if i in retenido), CERO)
         if len(juntas) < len(g) and de_todas:  # El mismo pago cubre ventas de otro mes: a cada mes, su parte.
             liberado, apartado = ((x * total / de_todas).quantize(Decimal('0.01')) for x in (liberado, apartado))
         suma['entro'] += liberado

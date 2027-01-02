@@ -17,3 +17,6 @@ una devolución en camino (`reserve_for_bpp_shipping_return`). No hay que consul
 ## Qué hice (Claude, 02/01/2027)
 - Pruebas nuevas con datos inventados para las dos cosas.
 - Comprobado con datos reales contra una cuenta aparte hecha desde el archivo de Mercado Pago: mismo total y misma cantidad de ventas.
+- Astra (13.008 tokens) marcó 5 puntos. Corregidos con prueba: la fecha es la del día en que quedó plata apartada aunque después devuelvan una parte; un
+  cobro con dos motivos cuenta una vez; y se ve aunque no haya ventas cargadas. No se cambió: cambiar el archivo entre el ensayo y la restauración
+  (al restaurar se comprueba de nuevo entero) ni la tolerancia de $ 1 por redondeo, que ya existía. No lo volvió a ver.

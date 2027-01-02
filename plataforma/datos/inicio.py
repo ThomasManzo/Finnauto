@@ -338,8 +338,8 @@ def avisos_retenido(cliente, hoy):
     if not filas:
         return []
     suma, varias, viejo = plata(importe(sum(f['importe'] for f in filas), 'ARS')['corto']), 's' * (len(filas) != 1), min(f['desde'] for f in filas)
-    return [dict(orden=(1, viejo), titulo=format_html('Mercado Pago retiene {}', suma), detalle=f'Por reclamos o devoluciones de {len(filas)} venta{varias}. La más vieja, desde el {dia_y_mes(viejo)}.', chip='Retenido', cabeza=suma,
-        bajada=f'Retenido por Mercado Pago, {len(filas)} venta{varias}', enlace=reverse('liquidaciones', args=[cliente.codigo]) + '#retenido', accion='Ver cuáles')]
+    return [dict(orden=(1, viejo), titulo=format_html('Mercado Pago retiene {}', suma), detalle=f'Por reclamos o devoluciones en {len(filas)} cobro{varias}. Lo más viejo, desde el {dia_y_mes(viejo)}.', chip='Retenido', cabeza=suma,
+        bajada=f'Retenido por Mercado Pago, {len(filas)} cobro{varias}', enlace=reverse('liquidaciones', args=[cliente.codigo]) + '#retenido', accion='Ver cuáles')]
 
 
 def avisos_caja(cliente, hoy, previsto):

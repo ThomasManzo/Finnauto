@@ -34,9 +34,9 @@ class Liquidaciones(InicioPrueba):
         self.assertEqual(s['esperado'] - s['pendiente'] + s['flex'] + s['otras'], s['entro'])
         self.assertEqual([(f['motivo'], f['diferencia']) for f in r['mirar']], [('menos', Decimal(-3500))])
 
-    def retiene(self, pago, importe, que='reserve_for_dispute', n=9):
+    def retiene(self, pago, importe, que='reserve_for_dispute', n=9, dia=21):
         cuenta = m.Cuenta.objects.get(cliente=self.a, identificador='mercadopago')
-        m.Liberacion.objects.create(cliente=self.a, cuenta=cuenta, fuente='mp_liberaciones.csv', fecha=HOY, moneda='ARS', clave=f'{pago}-r{n}', id_externo=str(pago), instante=datetime(2026, 12, 21, 12, tzinfo=ZONA),
+        m.Liberacion.objects.create(cliente=self.a, cuenta=cuenta, fuente='mp_liberaciones.csv', fecha=HOY, moneda='ARS', clave=f'{pago}-r{n}', id_externo=str(pago), instante=datetime(2026, 12, dia, 12, tzinfo=ZONA),
                                     descripcion=que, saldo=0, credito=max(-importe, 0), debito=max(importe, 0))
 
     def test_lo_que_retiene_mercado_pago_va_aparte(self):
@@ -68,6 +68,19 @@ class Liquidaciones(InicioPrueba):
         self.assertContains(inicio, 'Mercado Pago retiene')
         self.assertContains(inicio, URL + '#retenido')
         self.assertNotContains(self.client.get('/c/b/'), 'Mercado Pago retiene')
+
+    def test_desde_cuando_esta_retenido_y_sin_ventas_cargadas(self):
+        m.Cuenta.objects.create(cliente=self.a, identificador='mercadopago', entidad='Mercado Pago', clase='billetera', moneda='ARS')
+        self.retiene(1, 9000, dia=1)
+        self.retiene(1, -9000, n=1, dia=5)
+        self.retiene(1, 5000, n=2, dia=10)
+        self.retiene(1, -2000, n=3, dia=15)                              # Devolvieron una parte: el resto sigue desde el 10.
+        self.retiene(1, 500, 'reserve_for_bpp_shipping_return', n=4, dia=16)  # Dos motivos, un solo cobro.
+        self.assertEqual(retenciones(self.a), [dict(pago='1', desde=date(2026, 12, 10), importe=3500, motivo='reclamo')])
+        p = self.client.get(URL)
+        self.assertContains(p, 'Retenido hoy')
+        self.assertContains(p, 'No hay ventas de Mercado Libre')
+        self.assertContains(self.client.get('/c/a/'), '1 cobro')
 
     def test_un_pago_de_varias_ventas_se_cuenta_una_vez(self):
         self.vende(1, 8500, [17000])
