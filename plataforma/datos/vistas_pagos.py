@@ -4,6 +4,7 @@ from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID, uuid4
 
+from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Q
@@ -17,12 +18,13 @@ from django.views.decorators.http import require_http_methods
 
 from . import models as m
 from .cargas import TANGO
+from .correo import Bandeja, buzon_de, en_espera, leer
 from .cuentas import motivo
-from .gestion import CHEQUE, COBROS, COMPROBANTE, COBRO, DE_COBRO, OTRA, PAGOS, SIN_CAJA, Gestion, adjuntos, buscar, comprobantes, cuentas_de_pago, en_el_saldo, es_cobro, la_cuenta, lado, por_cobrar, por_pagar, vinculos
+from .gestion import CHEQUE, COBROS, COMPROBANTE, COBRO, DE_COBRO, OTRA, PAGOS, SIN_CAJA, Gestion, adjuntos, buscar, comprobantes, cuentas_de_pago, en_el_saldo, es_cobro, la_cuenta, lado, por_cobrar, por_pagar, vinculos, visto
 from .inicio import dia_corto, sumar
 from .lectura import proponer
 from .tablas import mostrar
-from .vistas import anotar, con_cliente, menu, pantalla
+from .vistas import anotar, con_cliente, menu, pantalla, ultimo_aviso
 
 A_LA_VISTA = 10
 DIAS_HECHOS = 90
@@ -124,11 +126,13 @@ def nombrar(clave, cuentas):
 
 
 def avisar(request, texto_, marca=None):
-    request.session['hecho'] = dict(texto=texto_, marca=marca and dict(pk=marca.pk, origen=marca.origen, clave=marca.clave))
+    request.session['hecho'] = dict(codigo=request.resolver_match.kwargs['codigo'], texto=texto_, marca=marca and dict(pk=marca.pk, origen=marca.origen, clave=marca.clave))
 
 
 def base(request, cliente, acceso, t):
-    return dict(menu(request, cliente, t['lista']), t=t, hecho=request.session.pop('hecho', None), puede=acceso.puede_guardar(m.Marca, cliente))
+    llegadas = en_espera(cliente).count() if settings.FINAUTO_MAIL_FACTURAS and not t['cobro'] else 0
+    por_mail = settings.FINAUTO_MAIL_FACTURAS and not t['cobro'] and (llegadas or acceso.puede_guardar(m.Buzon, cliente) or buzon_de(cliente))
+    return dict(menu(request, cliente, t['lista']), t=t, hecho=ultimo_aviso(request), puede=acceso.puede_guardar(m.Marca, cliente), por_mail=dict(cuantas=llegadas) if por_mail else None)
 
 
 @pantalla('pagos')
@@ -183,8 +187,8 @@ def armar_ficha(cliente, acceso, gestion, origen, clave):
     que = fila or (dict(quien=marcas[-1].quien, concepto=marcas[-1].concepto, fecha=marcas[-1].vencia, moneda=marcas[-1].moneda) if marcas else dict(quien=propio.quien, concepto=propio.concepto, fecha=propio.vence, moneda=propio.moneda))
     dias_pago = [x.dia for x in marcas if x.tipo == m.Marca.Tipo.PAGO]
     return dict(fila=fila and presentar(fila, hoy), que=que, origen=origen, clave=clave, puede=acceso.puede_guardar(m.Marca, cliente),
-        importe=mostrar(fila['importe'], 'n') if fila else '', queda=str(fila['importe']) if fila else '', sugerido=(fila['debito']['fecha'] if fila and fila.get('debito') else hoy), cuentas=[(k, c['nombre']) for k, c in cuentas.items() if que['moneda'] != 'ARS' or c['moneda'] == 'ARS'],
-        en_dolares=que['moneda'] != 'ARS', es_cheque=bool(fila and fila.get('cheque')), manana=hoy + timedelta(days=1), hasta=max(dias_pago, default=None), cerrado=fila is None and not marcas,
+        importe=mostrar(fila['importe'], 'n') if fila else '', queda=str(fila['importe']) if fila else '', visto=visto(fila) if fila else '', sugerido=(fila['debito']['fecha'] if fila and fila.get('debito') else hoy), cuentas=[(k, c['nombre']) for k, c in cuentas.items() if que['moneda'] != 'ARS' or c['moneda'] == 'ARS'],
+        en_dolares=que['moneda'] != 'ARS', es_cheque=bool(fila and fila.get('cheque')), manana=hoy + timedelta(days=1), hasta=max(dias_pago, default=None), cerrado=fila is None and not dias_pago,
         marcas=[dict(pk=x.pk, pago=x.tipo == m.Marca.Tipo.PAGO, dia=x.dia, texto=texto(x.importe, x.moneda) if x.importe else '', pesos=texto(x.pesos, 'ARS') if x.pesos else '', por=x.creado_por, cuenta=nombrar(x.cuenta, cuentas)) for x in marcas],
         archivos=[a for o, c in claves for a in adjuntos(cliente).filter(origen=o, clave=c).order_by('pk')],
         corregir=next((c for o, c in claves if o in (COMPROBANTE, COBRO) and gestion.propio(c, es_cobro(origen))), None))
@@ -258,29 +262,37 @@ def formulario(request, cliente, acceso, clave, t):
     propio = gestion.propio(clave, t['cobro']) if clave else None
     if clave and propio is None:
         raise Http404
+    bandeja, mail = Bandeja(acceso, cliente), None  # Si la factura llegó por mail, el archivo ya está: sale de la bandeja.
+    if not clave and (pedida := request.POST.get('mail') or request.GET.get('mail')) and 'archivo' not in request.FILES:
+        mail = bandeja.una(pedida)
+        if mail is None and not gestion.cargado(leer_envio(request.POST.get('envio'))):
+            avisar(request, 'Alguien ya resolvió esa factura.')
+            return redirect('por_mail', codigo=cliente.codigo)
     hoy, error, aviso, cruzada, iguales, repetido, borrador, antes = gestion.hoy, '', None, False, [], None, None, None
     puesto = request.POST.dict() if request.method == 'POST' else dict(quien=propio.quien, concepto=propio.concepto, importe=mostrar(propio.importe, 'n'), moneda=propio.moneda, fecha=propio.fecha.isoformat(),
         vence=propio.vence.isoformat(), cheque=propio.tipo in (propio.Tipo.CHEQUE, propio.Tipo.PROPIO)) if propio else dict(moneda='ARS', fecha=hoy.isoformat(), vence='', dia=hoy.isoformat())
     if request.method == 'POST':
         try:
-            borrador = gestion.borrador(puesto.get('borrador'))
+            borrador = gestion.borrador(puesto.get('borrador')) or mail and bandeja.borrador_de(leer(mail))
             if 'archivo' in request.FILES:
                 antes, borrador = borrador, gestion.adjuntar(request.FILES['archivo'])
             if puesto.get('leer') and borrador and not clave:
                 # Se acaba de elegir el archivo: se completa con lo que dice y se muestra. No se carga nada.
                 aviso, cruzada = completar(cliente, puesto, borrador, antes, t['cobro'], hoy, puesto['leer'] == 'pasar')
             elif puesto.get('es') and '/' in puesto['es']:
-                return adjuntar_a(request, cliente, gestion, borrador, *puesto['es'].split('/', 1))
+                return adjuntar_a(request, cliente, gestion, borrador, *puesto['es'].split('/', 1), mail and bandeja, mail)
             else:
-                respuesta, iguales, repetido = guardar(request, cliente, gestion, borrador, puesto, clave, t)
+                respuesta, iguales, repetido = guardar(request, cliente, gestion, borrador, puesto, clave, t, mail and bandeja, mail)
                 if respuesta:
                     return respuesta
         except ValidationError as e:
             error = e.messages[0]
+    elif mail:
+        aviso, cruzada = completar(cliente, puesto, leer(mail), None, t['cobro'], hoy)
     puesto['envio'] = leer_envio(puesto.get('envio')) or uuid4()
     cuentas = cuentas_de_pago(cliente, hoy)
     todas = [f for f in (por_cobrar if t['cobro'] else por_pagar)(cliente, hoy) if f['clase'] != 'Mercado Pago']
-    return render(request, 'datos/cargar.html', dict(base(request, cliente, acceso, t), puesto=puesto, error=error, aviso=aviso, cruzada=cruzada and (PAGOS if t['cobro'] else COBROS), leyo=aviso is not None, falta=next((c for c in ('quien', 'importe', 'vence') if not puesto.get(c)), ''), borrador=borrador, corrige=clave, hoy=hoy, iguales=[presentar(f, hoy) for f in iguales],
+    return render(request, 'datos/cargar.html', dict(base(request, cliente, acceso, t), puesto=puesto, mail=mail, error=error, aviso=aviso, cruzada=cruzada and (PAGOS if t['cobro'] else COBROS), leyo=aviso is not None, falta=next((c for c in ('quien', 'importe', 'vence') if not puesto.get(c)), ''), borrador=borrador, corrige=clave, hoy=hoy, iguales=[presentar(f, hoy) for f in iguales],
         repetido=repetido and (repetido.origen, repetido.clave), cuentas=[(k, c['nombre'], c['moneda']) for k, c in cuentas.items()], nombres=sorted({f['quien'] for f in todas} | set(comprobantes(cliente, t['cobro']).values_list('quien', flat=True)))),
         status=400 if error else 200)
 
@@ -305,13 +317,16 @@ def completar(cliente, puesto, borrador, antes, cobro, hoy, pasada=False):
     return aviso or ('' if datos else 'No se pudo leer. Completalo a mano.'), cruzada
 
 
-def adjuntar_a(request, cliente, gestion, borrador, origen, clave):
+@transaction.atomic
+def adjuntar_a(request, cliente, gestion, borrador, origen, clave, bandeja=None, mail=None):
     if buscar(cliente, gestion.hoy, origen, clave) is None and not m.Marca.objects.filter(cliente=cliente, origen=origen, clave=clave, deshecha_en=None).exists():
         raise ValidationError(f"Ese {lado(origen)['uno']} ya no está pendiente.")
     if borrador:
         esta = adjuntos(cliente).filter(origen=origen, clave=clave, sha256=borrador.sha256).exists()
         if not esta:
             gestion.asignar(borrador, origen, clave)
+        if mail:
+            bandeja.cargada(mail.pk)
         avisar(request, f"Ese archivo ya estaba en este {lado(origen)['uno']}." if esta else f"Archivo adjuntado a este {lado(origen)['uno']}.")
     return redirect('pago', codigo=cliente.codigo, origen=origen, clave=clave)
 
@@ -324,7 +339,7 @@ def leer_envio(texto_):
 
 
 @transaction.atomic
-def guardar(request, cliente, gestion, borrador, puesto, clave, t):
+def guardar(request, cliente, gestion, borrador, puesto, clave, t, bandeja=None, mail=None):
     """Todo de una vez y de a uno por cliente: dos pedidos juntos no pueden pasar los dos el control de repetidos."""
     gestion._trabar()
     envio = None if clave else leer_envio(puesto.get('envio'))
@@ -335,6 +350,8 @@ def guardar(request, cliente, gestion, borrador, puesto, clave, t):
         iguales, repetido = gestion.parecidos(leido, borrador, clave)
         if iguales or repetido:
             return None, iguales, repetido
+    if mail:
+        bandeja.cargada(mail.pk)
     return asentar(request, cliente, gestion, leido, borrador, puesto, clave, envio, t), [], None
 
 
@@ -353,11 +370,13 @@ def asentar(request, cliente, gestion, leido, borrador, puesto, clave, envio, t)
     return redirect(t['lista'], codigo=cliente.codigo)
 
 
-@pantalla('pagos')
+@pantalla('cuentas')  # La tienen todos; el permiso de verdad es el de la pantalla de donde es el archivo.
 def adjunto(request, cliente, acceso, pk):
     archivo = m.Adjunto.objects.filter(~Q(clave='') | Q(creado_por=request.user), cliente=cliente, pk=pk, borrado_en=None).first()  # Un borrador lo ve solo quien lo subió.
     if archivo is None:
         raise Http404
+    if archivo.clave:
+        acceso.cliente_en_pantalla(cliente.codigo, {'Gasto': 'gastos', 'Compra': 'stock', COBRO: 'cobros'}.get(archivo.origen, 'pagos'))
     anotar(acceso, cliente, m.Adjunto, 1, 'descarga')
     # El tipo sale del contenido, no de lo que dijo quien lo subió: el navegador nunca lo abre como una página.
     return HttpResponse(bytes(archivo.contenido), content_type=archivo.tipo, headers={'Content-Disposition': content_disposition_header(False, archivo.nombre)})

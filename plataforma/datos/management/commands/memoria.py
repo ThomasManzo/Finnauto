@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
 from django.db.models import Count, Max
 
 from datos import memoria, permisos
@@ -47,6 +48,7 @@ class Command(BaseCommand):
             vendedores.add(str((json.loads(ruta.read_text()).get('seller') or {}).get('id') or ''))
         tienda = origen / 'tiendanube/cache/ultima.json'
         tiendas = {str(json.loads(tienda.read_text()).get('store_id') or '')} if tienda.exists() else set()
+        atar = {}
         for fuente, cuentas in (('mercadolibre', vendedores - {''}), ('tiendanube', tiendas - {''})):
             permiso = permisos.leer(cliente, fuente)
             conocidas = {permisos.cuenta(permiso)} if permiso else set()
@@ -55,7 +57,13 @@ class Command(BaseCommand):
             if len(cuentas | conocidas) > 1:
                 raise CommandError(f'{permisos.NOMBRES[fuente]}: esa carpeta es de otra cuenta. No se guardó nada.')
             if cuentas:
-                memoria.atar(cliente, fuente, {fuente: cuentas.pop()})
+                atar[fuente] = cuentas.pop()
+        # Recién cuando todas coinciden: si una fallara, no queda ninguna anotada.
+        with transaction.atomic():
+            for fuente, cuenta in atar.items():
+                memoria.atar(cliente, fuente, {fuente: cuenta})
+        if (origen / 'mercadopago').is_dir():
+            self.stdout.write('Mercado Pago: sus archivos no dicen de qué cuenta son. Fijate que la carpeta sea de este cliente.')
 
     def traer(self, cliente, fuente, carpeta, marca):
         if not carpeta.is_dir():

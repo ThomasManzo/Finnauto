@@ -4,15 +4,13 @@ La planilla no se toca. Trae mucho más de lo que hace falta: se guarda solo el 
 """
 from datetime import date, datetime
 from decimal import Decimal
-from io import BytesIO
 import json
 from pathlib import Path
 import re
 
 from django.utils import timezone
-from openpyxl import load_workbook
 
-from datos.adaptadores.cargas_excel import sin_avisos_excel
+from datos.adaptadores.cargas_excel import abrir_excel, sin_avisos_excel
 from datos.adaptadores.csv_ecommerce import FilaInvalida
 from datos.adaptadores.tango_excel import anotar_fila, publicar_foto, simple
 from datos.cargas import PLANILLA
@@ -95,6 +93,9 @@ def descubiertos(filas):
             acuerdos[f'renglón {numero}'] = numero, dict(cuenta=f['cuenta'], importe='No se entiende')  # Se rechaza al leerlo.
             continue
         vence = f.get('vence')
+        if isinstance(vence, (int, float)) or isinstance(vence, str) and re.search(r'[#\d]', vence):  # «A confirmar» sí vale: todavía no se sabe.
+            acuerdos[f'renglón {numero}'] = numero, dict(cuenta=f['cuenta'], importe='No se entiende')  # Sin fecha parecería que no vence nunca.
+            continue
         vence = vence.date() if isinstance(vence, datetime) else vence if isinstance(vence, date) else None
         # Dos líneas iguales con distinto vencimiento van aparte; con el mismo, se suman.
         nombre, vuelta = ' '.join(str(f['linea']).split()), 1
@@ -110,7 +111,7 @@ def descubiertos(filas):
 def recortar(lista, contenido):
     """De la planilla entera, solo los renglones que se usan. El mismo contenido da siempre el mismo recorte."""
     solapa, columnas, _ = LISTAS[lista]
-    libro = load_workbook(BytesIO(contenido), read_only=True, data_only=True)
+    libro = abrir_excel(contenido)
     try:
         if solapa not in libro.sheetnames:
             raise FilaInvalida(f'Falta la solapa «{solapa}».')

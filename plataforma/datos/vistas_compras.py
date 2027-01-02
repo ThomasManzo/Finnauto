@@ -2,7 +2,7 @@
 from decimal import Decimal
 from uuid import uuid4
 
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import PermissionDenied, SuspiciousOperation, ValidationError
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.utils import timezone
@@ -13,14 +13,14 @@ from .gestion import adjuntos
 from .inicio import dia_corto
 from .stock import catalogo, codigo
 from .tablas import mostrar
-from .vistas import anotar, menu, pantalla
+from .vistas import anotar, menu, pantalla, ultimo_aviso
 from .vistas_pagos import avisar, falta, leer_envio, pantalla_que_guarda, presentar
 
 CAMPOS = ('sku', 'unidades', 'fob')
 
 
 def base(request, cliente, acceso):
-    return dict(menu(request, cliente, 'stock'), hecho=request.session.pop('hecho', None), puede=acceso.puede_guardar(m.Compra, cliente))
+    return dict(menu(request, cliente, 'stock'), hecho=ultimo_aviso(request), puede=acceso.puede_guardar(m.Compra, cliente))
 
 
 def resumir(c, hoy, planilla, pagos):
@@ -45,7 +45,10 @@ def cargar_compra(request, cliente, acceso):
         raise PermissionDenied
     gestion, hoy = Compras(acceso, cliente), timezone.localdate()
     error, aviso, igual, borrador = '', '', '', None
-    puesto, filas = request.POST.dict(), [dict(zip(CAMPOS, f)) for f in zip(*(request.POST.getlist(c) for c in CAMPOS))]
+    columnas = [request.POST.getlist(c) for c in CAMPOS]
+    if len({len(x) for x in columnas}) > 1:
+        raise SuspiciousOperation('Un renglón llegó cortado.')
+    puesto, filas = request.POST.dict(), [dict(zip(CAMPOS, f)) for f in zip(*columnas)]
     if request.method == 'POST':
         try:
             borrador = gestion.borrador(puesto.get('borrador'))

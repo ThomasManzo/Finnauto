@@ -5,16 +5,14 @@ Son los mismos archivos que ya baja `ingestas/tango_live.py`. Acá no se decide 
 from collections import Counter, defaultdict
 from decimal import InvalidOperation
 from hashlib import sha256
-from io import BytesIO
 from pathlib import Path
 import re
 import unicodedata
 
 from django.db import transaction
 from django.utils import timezone
-from openpyxl import load_workbook
 
-from datos.adaptadores.cargas_excel import FALLAS_BASE, sin_avisos_excel
+from datos.adaptadores.cargas_excel import FALLAS_BASE, abrir_excel, sin_avisos_excel
 from datos.adaptadores.csv_ecommerce import FilaInvalida, guardar_fila
 from datos.cargas import DE_TANGO, TODOS, campos, es_completa, interpretar, partir_tango, seleccionar
 from datos.integridad import original, pendientes, publicar
@@ -100,7 +98,7 @@ def buscar_fotos(carpeta):
 @sin_avisos_excel()
 def leer_lista(cliente, fuente, contenido):
     lista, empresa = partir_tango(fuente)
-    libro = load_workbook(BytesIO(contenido), read_only=True, data_only=True)
+    libro = abrir_excel(contenido)
     try:
         return leer_hoja(cliente, libro.worksheets[0], lista, COLUMNAS[lista], {'empresa': empresa}, opcionales=PUEDE_FALTAR.get(lista, ()))
     finally:

@@ -6,7 +6,7 @@ import csv
 import json
 import re
 import urllib.parse
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from ingestas import (meli_oauth as oauth, meli_publicidad as publicidad, meli_ventas as ml,
@@ -107,6 +107,12 @@ def bajar_saldo(sesion, memoria, trabajo, desde, hasta):
     return filas, (trabajo / 'liberaciones.csv').read_bytes(), saldos_corregidos(memoria, anteriores)
 
 
+def dia_de(texto):
+    """El día de acá: lo vendido a las 22 puede venir con la fecha del día siguiente."""
+    momento = datetime.fromisoformat(texto)
+    return str((momento.astimezone(timezone(timedelta(hours=-3))) if momento.tzinfo else momento).date())
+
+
 def preparar_ecommerce(fuente, trabajo, desde, hasta, pedido, permisos, csv_bytes):
     prestar(permisos)
     memoria = trabajo / 'memoria'
@@ -146,6 +152,6 @@ def preparar_ecommerce(fuente, trabajo, desde, hasta, pedido, permisos, csv_byte
     archivos = {nombre: csv_bytes(columnas, filas)}
     if fuente == 'mercadopago_saldo':
         archivos['mp_liberaciones.csv'] = liberaciones
-    fechas = [f[campo][:10] for f in filas if f[campo]]
+    fechas = [dia_de(f[campo]) for f in filas if f[campo]]
     return archivos, dict(ok=True, filas=len(filas), desde=min(fechas, default=''), hasta=max(fechas, default=''),
                           motivo='', marca=avance, **extra)

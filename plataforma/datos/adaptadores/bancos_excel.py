@@ -2,14 +2,12 @@
 
 No interpreta extractos: usa los `para_pegar_<qué>_<fecha>.xlsx`, los mismos que alimentan la planilla del cliente.
 """
-from io import BytesIO
 from pathlib import Path
 import re
 
 from django.utils import timezone
-from openpyxl import load_workbook
 
-from datos.adaptadores.cargas_excel import sin_avisos_excel
+from datos.adaptadores.cargas_excel import abrir_excel, sin_avisos_excel
 from datos.adaptadores.csv_ecommerce import FilaInvalida
 from datos.adaptadores.tango_excel import leer_hoja, publicar_foto, ultimas
 
@@ -61,7 +59,7 @@ def buscar_fotos(carpeta):
 @sin_avisos_excel()
 def leer_lista(cliente, lista, contenido):
     _, solapa, columnas, _ = LISTAS[lista]
-    libro = load_workbook(BytesIO(contenido), read_only=True, data_only=True)
+    libro = abrir_excel(contenido)
     try:
         if solapa not in libro.sheetnames:
             raise FilaInvalida(f'Falta la solapa «{solapa}».')

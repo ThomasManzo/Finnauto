@@ -30,7 +30,8 @@ def hora(instante):
 def problemas_de_bajadas(ahora):
     abiertos = {}
     for b in m.Bajada.objects.filter(activa=True, cliente__activo=True).select_related('cliente'):
-        vieja = b.ultimo_exito and ahora - b.ultimo_exito > timedelta(hours=HORAS_SIN_BAJADA)
+        ultima = b.ultimo_exito or b.ultimo_intento
+        vieja = ultima and ahora - ultima > timedelta(hours=HORAS_SIN_BAJADA)
         # Una bajada buena de madrugada puede tener la próxima a más de 26 horas: si está en fecha, no es un problema.
         en_fecha = not b.fallos_seguidos and b.proximo_intento and b.proximo_intento > ahora
         if b.fallos_seguidos >= FALLOS_PARA_AVISAR or (vieja and not en_fecha):

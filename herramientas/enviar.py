@@ -7,7 +7,8 @@
 La configuración es privada (dice de dónde salen los archivos de un cliente): va en clientes/<cliente>/privado/. Ejemplo:
   {"direccion": "https://plataforma.ejemplo.com", "cliente": "comercio-ejemplo", "paquetes": [
     {"tipo": "tango", "carpeta": "/ruta/Datos", "archivos": ["*/A cobranzas *.xlsx", "*/lista_administracion.json"]}]}
-De los archivos que son la foto de un día (la fecha está en el nombre) va solo la última de cada uno.
+De los archivos que son la foto de un día (la fecha está en el nombre) va solo la última de cada uno. Si hacen falta varios días, el patrón se escribe
+{"patron": "Bancos/*/_SALDOS_*.json", "ultimos": 15}: van los 15 más nuevos de cada carpeta.
 La llave queda atada a la dirección con la que se creó: si alguien cambia la configuración, no se le manda a otro.
 """
 import argparse
@@ -22,6 +23,7 @@ import tempfile
 import urllib.error
 import urllib.request
 import zipfile
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -40,11 +42,20 @@ class SinDesvios(urllib.request.HTTPRedirectHandler):
         return None  # La llave no se le manda a otra dirección, aunque el servidor lo pida.
 
 
+def patron_de(dato):
+    """(patrón, cuántos de cada carpeta). 0 es lo de siempre: la última foto de cada archivo."""
+    if isinstance(dato, str):
+        return dato, 0
+    if type(dato['ultimos']) is not int or not 1 <= dato['ultimos'] <= 30 or not isinstance(dato['patron'], str):
+        raise ValueError
+    return dato['patron'], dato['ultimos']
+
+
 def leer_config(ruta):
     try:
         c = json.loads(ruta.read_text(encoding='utf-8'))
         partes = urlsplit(c['direccion'])
-        cliente, paquetes = c['cliente'], [(p['tipo'], Path(p['carpeta']).expanduser(), list(p['archivos'])) for p in c['paquetes']]
+        cliente, paquetes = c['cliente'], [(p['tipo'], Path(p['carpeta']).expanduser(), [patron_de(a) for a in p['archivos']]) for p in c['paquetes']]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         raise Problema('No se pudo leer la configuración, o le falta algo.') from None
     if partes.scheme != 'https' and partes.hostname not in ('127.0.0.1', 'localhost'):
@@ -76,20 +87,28 @@ def guardar(ruta, datos):
 
 def elegir(carpeta, patrones):
     """La última foto de cada archivo: mismo lugar y mismo nombre, sin contar la fecha."""
-    ultimos = {}
+    ultimos, varios = {}, set()
     if not carpeta.is_dir():
         raise Problema('no está la carpeta')
-    for patron in patrones:
+    for patron, cuantos in patrones:
+        por_carpeta = {}
         for ruta in carpeta.glob(patron):
             # «~$» es la copia que deja Excel mientras el archivo está abierto.
             if not ruta.is_file() or ruta.name.startswith(('~$', '.')) or not es_foto_valida(ruta.name):
                 continue
+            if not ruta.resolve().is_relative_to(carpeta.resolve()):
+                continue  # Un acceso directo a un archivo de otro lado: podría ser de otro cliente.
+            if cuantos:
+                por_carpeta.setdefault(ruta.parent, []).append((ruta.stat().st_mtime, ruta))
+                continue
             clave = ruta.parent, FECHA.sub('', ruta.name)
             if clave not in ultimos or ruta.name > ultimos[clave].name:
                 ultimos[clave] = ruta
-    if not ultimos:
+        for suyos in por_carpeta.values():
+            varios.update(ruta for _, ruta in sorted(suyos)[-cuantos:])
+    if not ultimos:  # Los de varios días acompañan: solos no alcanzan para mandar un paquete.
         raise Problema('no hay archivos para mandar')
-    return sorted(ultimos.values())
+    return sorted({*ultimos.values(), *varios})
 
 
 def armar(carpeta, rutas):
@@ -129,6 +148,23 @@ def mandar(direccion, cliente, tipo, contenido, llave):
         raise Problema('la plataforma contestó algo que no se entiende') from None
 
 
+@contextmanager
+def turno(config):
+    """De a uno: dos envíos a la vez anotarían como último uno que no es. El sistema lo suelta solo si el programa se corta."""
+    with open(config.with_suffix('.turno'), 'a') as archivo:
+        try:
+            if os.name == 'nt':
+                import msvcrt
+                msvcrt.locking(archivo.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(archivo, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            libre = True
+        except OSError:
+            libre = False
+        yield libre
+
+
 def main(args=None):
     p = argparse.ArgumentParser()
     p.add_argument('--config', type=Path, required=True)
@@ -165,6 +201,14 @@ def main(args=None):
         print('Falta la llave de esta computadora para esa dirección: usá --crear-llave.')
         return 1
 
+    with turno(o.config) as libre:
+        if not libre:
+            print('Ya se está mandando. Probá cuando termine.')
+            return 1
+        return enviar(o, direccion, cliente, paquetes, llave)
+
+
+def enviar(o, direccion, cliente, paquetes, llave):
     # Qué fue lo último que la plataforma recibió bien. Si se pierde este archivo, se manda todo de nuevo y no pasa nada.
     memoria = o.config.with_suffix('.enviado')
     try:

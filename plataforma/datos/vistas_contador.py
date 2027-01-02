@@ -11,7 +11,7 @@ from .bancos import normalizar
 from .clasificar import Clasificador, juntar
 from .gastos import CATEGORIAS, OTROS
 from .resumen import limites_mes, nombre_mes
-from .vistas import anotar, menu
+from .vistas import anotar, menu, ultimo_aviso
 from .vistas_pagos import avisar, pantalla_que_guarda
 
 
@@ -56,7 +56,7 @@ def clasificar(request, cliente, acceso):
     for x in faltan:
         x['puesto'] = puestos.get((x['clave'], x['entra']), ('', ''))[1]
     anotar(acceso, cliente, m.Clasificacion, len(faltan) + len(guardadas))
-    return render(request, 'datos/clasificar.html', dict(menu(request, cliente, 'mes'), **pasar(meses, elegido, hoy), hecho=request.session.pop('hecho', None), error=error, puede=puede, faltan=faltan, guardadas=guardadas,
+    return render(request, 'datos/clasificar.html', dict(menu(request, cliente, 'mes'), **pasar(meses, elegido, hoy), hecho=ultimo_aviso(request), error=error, puede=puede, faltan=faltan, guardadas=guardadas,
                                                          nombres=sorted(nombres.values(), key=normalizar)), status=400 if error else 200)
 
 
@@ -80,5 +80,5 @@ def contador(request, cliente, acceso):
         respuesta['Content-Disposition'] = f'attachment; filename="{cliente.codigo}-asientos-{elegido}.xlsx"'
         return respuesta
     anotar(acceso, cliente, m.CuentaContable, len(libro))
-    return render(request, 'datos/contador.html', dict(menu(request, cliente, 'mes'), **pasar(meses, elegido, hoy), hecho=request.session.pop('hecho', None), error=error, puede=puede, tablas=pantalla(libro, codigo),
+    return render(request, 'datos/contador.html', dict(menu(request, cliente, 'mes'), **pasar(meses, elegido, hoy), hecho=ultimo_aviso(request), error=error, puede=puede, tablas=pantalla(libro, codigo),
                                                        faltan=sum(r['cuenta'] == SIN_CLASIFICAR for r in libro)), status=400 if error else 200)

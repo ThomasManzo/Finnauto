@@ -20,8 +20,8 @@ from .gestion import Gestion, comprobantes, leer_dia, leer_importe
 
 QUE = 'impuesto'
 SUGERIDOS = ('IVA', 'Ingresos Brutos', 'Cargas sociales', 'Ganancias', 'Retenciones', 'Autónomos', 'Monotributo')
-FAMILIAS = (('iva', r'\bIVA\b'), ('iibb', r'INGRESOS BRUTOS|\bIIBB\b|CONVENIO MULTILATERAL'), ('sociales', r'CARGAS SOCIALES|\bSUSS\b|F\.? ?931|APORTES Y CONTRIB'), ('ganancias', r'GANANCIAS'),
-            ('retenciones', r'RETENCION|SICORE'), ('autonomos', r'AUTONOMO'), ('monotributo', r'MONOTRIBUTO'))
+FAMILIAS = (('retenciones', r'RETENCION|SICORE'), ('iva', r'\bIVA\b'), ('iibb', r'INGRESOS BRUTOS|\bIIBB\b|CONVENIO MULTILATERAL'), ('sociales', r'CARGAS SOCIALES|\bSUSS\b|F\.? ?931|APORTES Y CONTRIB'), ('ganancias', r'GANANCIAS'),
+            ('autonomos', r'AUTONOMO'), ('monotributo', r'MONOTRIBUTO'))
 PLAN = re.compile(r'\b(PLAN|CUOTA|MORATORIA|FACILIDADES|RETENIDO|PERCEPCION)')
 ATRAS = 60       # Uno que venció hace más ya no se pregunta.
 CUOTAS_MAXIMO = 120

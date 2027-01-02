@@ -142,6 +142,8 @@ def cerrar(movs, informados):
     for dia, suyos in por_dia.items():
         cadena = suyos[-1]['saldo'] if cierra else lector._cierre_por_cadena(suyos)
         saldo = informados.get(dia, cadena if cadena is not None else suyos[-1]['saldo'])
+        if cierra and cadena is not None and abs(saldo - cadena) > .02:
+            raise Problema(f'El extracto no cierra el {dia:%d/%m/%Y}. Bajalo de nuevo del banco.')
         if saldo is None:
             raise Problema('El archivo no trae los saldos. Bajá los movimientos con el saldo incluido.')
         saldos[dia] = round(saldo, 2)

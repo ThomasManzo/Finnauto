@@ -49,7 +49,8 @@ def renglones(cliente, solapa):
     suyas = list(vigentes(cliente).order_by('pk'))
     if not suyas:
         return []
-    estan = de_la_planilla(cliente)
+    # Allá puede estar el contenedor y todavía no sus productos: se mira cada cosa por separado.
+    estan = de_la_planilla(cliente, solapa)
     suyas = [c for c in suyas if normalizar(c.nombre) not in estan]
     if solapa == 'Contenedores':
         return [dict(contenedor=c.nombre, proveedor=c.proveedor, fecha_pedido=c.fecha.isoformat(), llegada_estimada=c.llega.isoformat(), llegada_real=c.llego and c.llego.isoformat(),

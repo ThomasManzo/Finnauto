@@ -1,0 +1,9 @@
+{% extends "datos/base.html" %}
+{% block titulo %}Dar permiso{% endblock %}
+{% block ingreso %}
+<section class="entrar">{% if no %}<h1>No se puede conectar</h1>
+<p>Entrá a Finauto, Conexiones, y copiá de nuevo la dirección.</p>{% else %}<h1>{{ programa }} quiere consultar los números de {{ cliente.nombre }}</h1>
+<p>Va a poder leer lo mismo que ves vos, {{ persona.get_username }}. No puede cargar, cambiar ni pagar nada.</p>
+<p>Los datos que consulte pasan por tu cuenta de {{ programa }} ({{ sitio }}).</p>
+<form method="post">{% csrf_token %}<button type="submit" name="accion" value="permitir">Permitir</button> <button type="submit" name="accion" value="no" class="segundo">No</button></form>{% endif %}</section>
+{% endblock %}

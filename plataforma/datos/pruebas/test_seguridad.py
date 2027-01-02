@@ -10,17 +10,20 @@ from cryptography.fernet import Fernet
 from django.apps import apps
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.models import Group, Permission
+from django.contrib.sessions.models import Session
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import IntegrityError, connection, connections, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.db.models.deletion import ProtectedError
-from django.test import RequestFactory, TransactionTestCase, override_settings
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import RequestFactory, TestCase, TransactionTestCase, override_settings
+from django.urls import reverse
 from django.utils import timezone
 
 from datos import models as m
-from datos.acceso import REGLAS, SOLO_CONSOLA, para_usuario
+from datos.acceso import REGLAS, SOLO_CONSOLA, es_del_equipo, para_usuario
 from datos.auditoria import registrar
 from datos.secretos import ErrorSecreto, guardar_secreto, leer_secreto, rotar_secretos
 from datos.seguridad import FALLOS_USUARIO, ip_del_pedido
@@ -85,6 +88,9 @@ class SeguridadPrueba(TransactionTestCase):
         m.Presupuesto.objects.create(cliente=cliente, categoria='Viajes', desde='2026-12-01', importe=1)
         m.FechaImpuesto.objects.create(cliente=cliente, impuesto='IVA', dia=20)
         m.Revisado.objects.create(cliente=cliente, que='fuga', clave='0')
+        m.Buzon.objects.create(cliente=cliente, codigo=f'ejemplo{cliente.pk}')
+        m.Recibida.objects.create(cliente=cliente, llego='2026-12-01T12:00:00Z', nombre='ejemplo.pdf', tipo='application/pdf', sha256='0', contenido=b'%PDF-')
+        m.Asistente.objects.create(cliente=cliente, creado_por=self.finauto, programa='ejemplo', sello='0', desafio='0', codigo=f'ejemplo{cliente.pk}', renueva_vence='2026-12-01T12:00:00Z')
         m.Comprobante.objects.create(cliente=cliente, quien='Ejemplo', importe=1, moneda='ARS', fecha='2026-11-01', vence='2026-11-01')
         m.Adjunto.objects.create(cliente=cliente, nombre='ejemplo.pdf', tipo='application/pdf', sha256='0', contenido=b'%PDF-')
         m.Marca.objects.create(cliente=cliente, origen='Deudas', clave='0', tipo='fecha', dia='2026-11-01', figuraba=1, quedaba=1, quien='Ejemplo', moneda='ARS')
@@ -120,7 +126,7 @@ class SeguridadPrueba(TransactionTestCase):
                             fila.cliente_id = ajeno.pk
                 propias = para_usuario(dueno).consultar(modelo, cliente_id=propio.pk)
                 self.assertTrue(propias)
-                if modelo in (m.Membresia, m.IngresosBrutosMes, m.IvaMes, m.LibroArca, m.Contacto, m.Reclamo, m.Propuesta, m.FotoCaja, m.Presupuesto, m.FechaImpuesto, m.Revisado):  # Solo del dueño.
+                if modelo in (m.Membresia, m.IngresosBrutosMes, m.IvaMes, m.LibroArca, m.Contacto, m.Reclamo, m.Propuesta, m.FotoCaja, m.Presupuesto, m.FechaImpuesto, m.Revisado, m.Buzon, m.Recibida, m.Asistente):  # Solo del dueño.
                     self.assertEqual(para_usuario(operativo).consultar(modelo), [])
                 else:
                     self.assertTrue(para_usuario(operativo).consultar(modelo))
@@ -510,3 +516,23 @@ class MigracionSeguridadPrueba(TransactionTestCase):
                              {'ver_todos_los_clientes', 'administrar_todos_los_clientes'})
         finally:
             MigrationExecutor(connection).migrate(ultima)
+
+
+class PedidosPesadosPrueba(TestCase):
+    def test_sin_ingresar_no_se_reciben_archivos(self):
+        archivo = lambda: {'x': SimpleUploadedFile('x.pdf', b'x' * 70_000)}
+        for direccion in ('/cuentas/entrar/', '/conector/a/llave', '/recibir-mail/', '/'):
+            self.assertEqual(self.client.post(direccion, archivo()).status_code, 413, direccion)
+        self.assertEqual(self.client.post('/cuentas/entrar/', b'x', content_type='text/plain', CONTENT_LENGTH=str(10**9)).status_code, 413)
+        self.client.force_login(get_user_model().objects.create_user('ana'))
+        self.assertNotEqual(self.client.post('/cuentas/entrar/', archivo()).status_code, 413)
+
+    def test_una_visita_suelta_no_deja_sesion(self):
+        self.client.get(reverse('clave') + '?u=MQ')
+        self.assertFalse(Session.objects.exists())
+
+    def test_quien_administra_todo_es_del_equipo(self):
+        ana = get_user_model().objects.create_user('ana')
+        self.assertFalse(es_del_equipo(ana))
+        ana.user_permissions.add(Permission.objects.get(codename='administrar_todos_los_clientes'))
+        self.assertTrue(es_del_equipo(ana))

@@ -78,7 +78,7 @@ def del_mes(cliente, mes, hoy):
     grupos = [g for g in por_pago(todas) if any(v.pk in suyas for v in g)]
     ids, entro = {str(i) for g in grupos for v in g for i in v.ids_pago_mp}, defaultdict(Decimal)
     retenido = defaultdict(Decimal)
-    for externo, que, credito, debito in m.Liberacion.objects.filter(cliente=cliente, id_externo__in=ids).values_list('id_externo', 'descripcion', 'credito', 'debito'):
+    for externo, que, credito, debito in m.Liberacion.objects.filter(cliente=cliente, moneda='ARS', id_externo__in=ids).values_list('id_externo', 'descripcion', 'credito', 'debito'):
         entro[externo] += credito - debito
         if que in RETIENE:
             retenido[externo] += debito - credito
@@ -107,7 +107,7 @@ def del_mes(cliente, mes, hoy):
         if falta:
             suma['pendiente'] += -diferencia
             cuantas['pendiente'] += n
-            if (hoy - v.fecha.date()).days > TARDA and -diferencia >= MINIMO:
+            if (hoy - timezone.localdate(v.fecha)).days > TARDA and -diferencia >= MINIMO:
                 mirar.append(dict(fila, motivo='demora'))
         elif abs(diferencia) <= IGUAL:
             cuantas['igual'] += n * (not apartado)

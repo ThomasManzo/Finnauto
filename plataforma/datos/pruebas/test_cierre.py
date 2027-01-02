@@ -34,17 +34,17 @@ class MesPrueba(Base):
         self.post(URL + '?mes=2026-11', categoria='FLETES', importe='400')
         f, = self.client.get(URL).context['filas']
         self.assertEqual((f['puesto'], f['por_ciento'], f['tono'], f['queda']), (400, 112, 'rojo', -50))
-        self.post(URL, categoria='FLETES', importe='600')
+        self.post(URL + '?mes=2026-12', categoria='FLETES', importe='600')
         self.assertEqual(self.client.get(URL).context['filas'][0]['tono'], 'verde')
         self.assertEqual(self.client.get(URL + '?mes=2026-11').context['filas'][0]['puesto'], 400)
-        self.post(URL, categoria='FLETES', importe='')
+        self.post(URL + '?mes=2026-12', categoria='FLETES', importe='')
         self.assertIsNone(self.client.get(URL).context['filas'][0]['puesto'])
         self.banco('2026-12-07', 800, categoria='FLETES')  # Volvió más de lo que se gastó.
-        self.post(URL, categoria='FLETES', importe='600')
+        self.post(URL + '?mes=2026-12', categoria='FLETES', importe='600')
         f, = self.client.get(URL).context['filas']
         self.assertEqual((f['real'], f['queda'], f['por_ciento']), (0, 600, 0))
-        self.post(URL, 400, categoria='FLETES', importe='mucho')
-        self.post(URL, 400, categoria='OTRA', importe='1')
+        self.post(URL + '?mes=2026-12', 400, categoria='FLETES', importe='mucho')
+        self.post(URL + '?mes=2026-12', 400, categoria='OTRA', importe='1')
 
     # --- Para revisar
 
@@ -98,14 +98,14 @@ class MesPrueba(Base):
         self.assertEqual(r.context['mes'], '2026-11')
         estado = {p['clave']: p['listo'] for p in r.context['pasos']}
         self.assertEqual((estado['clasificar'], estado['bancos'], estado['pagos'], estado['sueldos']), (False, True, True, False))
-        self.post(URL, 400, paso='mes', accion='hecho')
+        self.post(URL + '?mes=2026-11', 400, paso='mes', accion='hecho')
         for paso, listo in estado.items():
             if not listo:
-                self.post(URL, paso=paso, accion='hecho')
-        self.post(URL, paso='mes', accion='hecho')
+                self.post(URL + '?mes=2026-11', paso=paso, accion='hecho')
+        self.post(URL + '?mes=2026-11', paso='mes', accion='hecho')
         self.assertContains(self.client.get(URL), 'Cerrado')
-        self.post(URL, paso='mes', accion='abrir')
-        self.post(URL, paso='sueldos', accion='abrir')
+        self.post(URL + '?mes=2026-11', paso='mes', accion='abrir')
+        self.post(URL + '?mes=2026-11', paso='sueldos', accion='abrir')
         r = self.client.get(URL)
         self.assertEqual((r.context['cerrado'], r.context['faltan']), (None, 1))
         self.post(URL + '?mes=2026-12', 400, paso='mes', accion='hecho')

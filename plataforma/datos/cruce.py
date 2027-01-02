@@ -304,7 +304,7 @@ def preparar(cliente):
 def aviso_guardado(cliente):
     """Lo que dejó `preparar`: lo que falta cargar, None si no falta nada o False si todavía no se hizo la cuenta con la última lista."""
     guardado = memoria.leer_propio(cliente, 'cruce', 'aviso.json')
-    if not guardado or guardado['lista'] != ultima_lista(cliente):
+    if not guardado or (guardado['lista'], guardado['dia']) != (ultima_lista(cliente), str(timezone.localdate())):
         return False
     falta = guardado['falta']
     return falta and dict(falta, importe=Decimal(falta['importe']), mes=date.fromisoformat(falta['mes']))

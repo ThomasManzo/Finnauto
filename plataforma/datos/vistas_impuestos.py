@@ -15,7 +15,7 @@ from .compromisos import DIAS_LISTA, FISCAL, IMPUESTOS, anterior, fechas_listas
 from .gestion import PAGOS, por_pagar
 from .resumen import limites_mes, nombre_mes
 from .tablas import importe, mostrar
-from .vistas import anotar, menu, pantalla
+from .vistas import anotar, menu, pantalla, ultimo_aviso
 from .vistas_contador import pasar
 from .vistas_iva import para_escribir, pesos
 from .vistas_pagos import avisar, pantalla_que_guarda, redondos, secciones
@@ -111,7 +111,7 @@ def ingresos_brutos(request, cliente, acceso):
     anotar(acceso, cliente, m.IngresosBrutosMes, len(c['filas']))
     banco = debitado(cliente, mes) if c['filas'] else iibb.CERO
     sale, _ = iibb.vendido(cliente, libros, mes)
-    return render(request, 'datos/ingresos_brutos.html', dict(menu(request, cliente, 'impuestos', solapa='iibb'), **pasar(meses, elegido, hoy), hecho=request.session.pop('hecho', None), error=error, puede=puede, c=c,
+    return render(request, 'datos/ingresos_brutos.html', dict(menu(request, cliente, 'impuestos', solapa='iibb'), **pasar(meses, elegido, hoy), hecho=ultimo_aviso(request), error=error, puede=puede, c=c,
         pagar=grande(c['pagar']), a_favor=grande(c['a_favor']), impuesto=grande(c['impuesto']), retenido=grande(c['retenido']), ventas=grande(c['ventas']) if c['ventas'] is not None else None,
         banco=pesos(banco) if banco > 0 else '', proximo=nombre_mes(f'{iva.siguiente(mes):%Y-%m}').split()[0].lower(), provincias=iibb.PROVINCIAS, renglones=para_mostrar(c['filas'], puesto, c['ventas'] is not None),
         ventas_escritas=request.POST.get('ventas', '') if puesto else ('' if c['ventas_a_mano'] is None else para_escribir(c['ventas_a_mano']) or '0'), ventas_sugeridas='Falta' if sale is None else pesos(sale).replace('$ ', '')), status=400 if error else 200)

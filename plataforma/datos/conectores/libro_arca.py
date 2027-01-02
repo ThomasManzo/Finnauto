@@ -138,6 +138,8 @@ def comprobantes(filas):
             continue
         dato = lambda campo: fila[lugares[campo]] if campo in lugares and lugares[campo] is not None and lugares[campo] < len(fila) else None
         try:
+            if dato('total') in (None, ''):  # Un renglón cortado parecería una factura de cero.
+                raise ValueError
             x = {c: numero(dato(c)) for c in ('neto', 'no_gravado', 'exento', 'otros', 'iva', 'total')}
             emitido, tipo, punto, desde = dia(dato('fecha')), tipo_de(dato('tipo')), entero(dato('punto')), entero(dato('numero'))
             hasta, cambio, doc = entero(dato('hasta') or desde), numero(dato('cambio')), str(entero(dato('doc')) or '')
@@ -152,6 +154,8 @@ def comprobantes(filas):
         if (tipo not in SIN_CREDITO or any(x[c] for c in ('neto', 'no_gravado', 'exento', 'iva'))) and abs(x['neto'] + x['no_gravado'] + x['exento'] + x['otros'] + x['iva'] - x['total']) > Decimal('0.05'):
             raise Problema(NO_CIERRA.format(n))
         moneda = str(dato('moneda') or '$').strip().upper()
+        if not dato('moneda') and cambio not in (0, 1):
+            raise Problema(f'El renglón {n} no dice en qué moneda está.')
         if moneda in PESOS:
             cambio = Decimal(1)
         elif cambio <= 0 or cambio == 1:

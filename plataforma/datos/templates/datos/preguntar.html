@@ -1,0 +1,13 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Claude o ChatGPT{% endblock %}
+{% block cabecera %}<a class="lk" href="{% url 'conexiones' cliente.codigo %}">← Conexiones</a><h1>Preguntar desde Claude o ChatGPT</h1>{% endblock %}
+{% block contenido %}
+{% include 'datos/hecho.html' %}
+<div class="ficha">
+<ol class="pasos"><li><p><input id="direccion" class="campo" readonly value="{{ direccion }}" aria-label="Dirección para conectar" size="52"> <button type="button" class="bt p" data-copiar="direccion">Copiar</button></p></li>
+<li>En tu cuenta: Configuración, Conectores, Agregar conector. Pegala ahí.</li>
+<li>Apretá «Permitir» y preguntá lo que quieras.</li></ol>
+{% if filas %}<section><h2>Conectados</h2><table class="partes-sistema"><tbody>{% for f in filas %}<tr><th scope="row">{{ f.programa }}<small>{{ f.persona.get_username }}, desde el {{ f.desde|date:'d/m/Y' }}</small></th>
+<td><form method="post">{% csrf_token %}<input type="hidden" name="asistente" value="{{ f.pk }}"><button class="bt c">Desconectar<span class="saltar"> {{ f.programa }} de {{ f.persona.get_username }}</span></button></form></td></tr>{% endfor %}</tbody></table></section>{% endif %}
+</div>
+{% endblock %}

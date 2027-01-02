@@ -1,0 +1,22 @@
+{% extends 'datos/base.html' %}
+{% block titulo %}Por mail{% endblock %}
+{% block cabecera %}{% include 'datos/pagos_cabecera.html' %}{% endblock %}
+{% block contenido %}
+{% include 'datos/hecho.html' %}
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if gmail %}<section><div class="sh"><h2>Código para Gmail</h2><span class="gr">{{ gmail }}</span></div></section>{% endif %}
+{% if filas %}<section><div class="sh"><h2>Para cargar <span class="cuantos">{{ filas|length|add:faltan }}</span></h2></div>
+  <table class="pagos"><thead class="saltar"><tr><th>Llegó</th><th>De quién</th><th>Importe</th><th>Acciones</th></tr></thead><tbody>{% for f in filas %}<tr>
+    <td class="cuando">{{ f.llego|date:'j M'|lower }}{% if f.vence %}<small>vence {{ f.vence|date:'j M'|lower }}</small>{% endif %}</td>
+    <th scope="row"><a href="{% url 'recibida' cliente.codigo f.pk %}" target="_blank">{{ f.quien }}</a><small>{% if f.concepto %}{{ f.concepto|capfirst }} · {% endif %}{{ f.de|default:'Sin remitente' }}</small>{% for t, color in f.chips %}<span class="chip {{ color|default:'gris' }}">{{ t }}</span> {% endfor %}</th>
+    <td class="num">{{ f.importe }}</td>
+    {% if puede_cargar %}<td class="hacer"><a class="bt c" href="{% url f.cargar cliente.codigo %}?mail={{ f.pk }}">Cargar<span class="saltar"> {{ f.quien }}</span></a><form method="post">{% csrf_token %}<input type="hidden" name="recibida" value="{{ f.pk }}"><button class="bt c" name="accion" value="descartar">Descartar<span class="saltar"> {{ f.quien }}</span></button></form></td>{% endif %}</tr>{% endfor %}</tbody></table>
+  {% if faltan %}<p class="suave">Y {{ faltan }} más.</p>{% endif %}</section>
+{% elif buzon %}<section><p class="suave">No hay facturas para cargar.</p></section>{% endif %}
+<section><div class="sh"><h2>{% if buzon %}Mandá las facturas a{% else %}Recibir facturas por mail{% endif %}</h2>{% if puede_cambiar and not buzon %}<form method="post">{% csrf_token %}<button class="bt p" name="accion" value="crear">Crear la dirección</button></form>{% endif %}</div>
+  {% if buzon %}<p class="copia"><input id="direccion" class="campo" readonly value="{{ direccion }}" aria-label="Dirección para mandar facturas" size="42"> <button type="button" class="bt c" data-copiar="direccion">Copiar</button></p>
+  {% if puede_cambiar %}<details class="paso"><summary>Cambiarla o apagarla</summary><form method="post" class="acciones">{% csrf_token %}<button class="bt c" name="accion" value="crear">Cambiar por una nueva</button> <button class="bt c" name="accion" value="apagar">Apagar</button></form></details>{% endif %}{% endif %}</section>
+{% if descartadas %}<details class="tramo"><summary><h2>Descartadas <span class="cuantos">{{ descartadas|length }}</span></h2></summary>
+  <table class="pagos"><tbody>{% for f in descartadas %}<tr><td class="cuando">{{ f.llego|date:'j M'|lower }}</td><th scope="row"><a href="{% url 'recibida' cliente.codigo f.pk %}" target="_blank">{{ f.quien }}</a><small>{{ f.de|default:'Sin remitente' }}</small></th><td class="num">{{ f.importe }}</td>
+    {% if puede_cargar %}<td class="hacer"><form method="post">{% csrf_token %}<input type="hidden" name="recibida" value="{{ f.pk }}"><button class="bt c" name="accion" value="recuperar">Recuperar<span class="saltar"> {{ f.quien }}</span></button></form></td>{% endif %}</tr>{% endfor %}</tbody></table></details>{% endif %}
+{% endblock %}

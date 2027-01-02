@@ -67,6 +67,12 @@ def estado(request):
 BUSQUEDAS = 10
 
 
+def ultimo_aviso(request):
+    """Lo que se acaba de hacer, una sola vez y solo en la empresa donde se hizo: en otra pestaña puede estar abierta otra."""
+    hecho = request.session.get('hecho')
+    return request.session.pop('hecho') if hecho and hecho.get('codigo') == request.resolver_match.kwargs.get('codigo') else None
+
+
 def menu(request, cliente=None, actual='conexiones', **otros):
     acceso = para_usuario(request.user, request)
     pantallas = acceso.pantallas()

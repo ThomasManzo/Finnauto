@@ -19,10 +19,11 @@ REGLAS.update({m.Membresia: {'ver': {'dueno'}, 'guardar': set()},
 # Lo que se hace en «Por pagar», «Por cobrar», «Extractos», «Compras», «Gastos», «Impuestos» y «Conexiones». Por ahora, solo el dueño y el equipo.
 REGLAS.update({modelo: {'ver': {'dueno', 'operativo'}, 'guardar': {'dueno'}} for modelo in (m.Adjunto, m.Bajada, m.Clasificacion, m.Compra, m.Comprobante, m.CuentaContable, m.Emisor, m.Extracto, m.Factura, m.Gasto, m.Marca, m.Vencimiento)})
 REGLAS.update({modelo: {'ver': {'dueno'}, 'guardar': {'dueno'}} for modelo in (m.FechaImpuesto, m.IngresosBrutosMes, m.IvaMes, m.LibroArca, m.Presupuesto, m.Revisado)})
-REGLAS.update({m.Contacto: {'ver': {'dueno'}, 'guardar': {'dueno'}}, m.Reclamo: {'ver': {'dueno'}, 'guardar': {'dueno'}}, m.Propuesta: {'ver': {'dueno'}, 'guardar': {'dueno'}}, m.FotoCaja: {'ver': {'dueno'}, 'guardar': set()}})
+REGLAS.update({m.Contacto: {'ver': {'dueno'}, 'guardar': {'dueno'}}, m.Reclamo: {'ver': {'dueno'}, 'guardar': {'dueno'}}, m.Propuesta: {'ver': {'dueno'}, 'guardar': {'dueno'}}, m.FotoCaja: {'ver': {'dueno'}, 'guardar': set()},
+               m.Asistente: {'ver': {'dueno'}, 'guardar': {'dueno'}}, m.Buzon: {'ver': {'dueno'}, 'guardar': {'dueno'}}, m.Recibida: {'ver': {'dueno'}, 'guardar': {'dueno'}}})
 # Administración: lo del día a día, sin ver resultados, impuestos ni conexiones. Lo que no está en estas dos listas no lo ve ni lo toca.
-ADMINISTRA = {m.Adjunto, m.Comprobante, m.Contacto, m.Gasto, m.Marca, m.Propuesta, m.Reclamo}
-SOLO_MIRA = {m.Cambio, m.Carga, m.Cliente, m.Compra, m.Corrida, m.Cotizacion, m.Cuenta, m.Movimiento, m.ParametroCliente, m.SaldoDiario, m.Vencimiento, m.Venta, m.VentaItem}
+ADMINISTRA = {m.Adjunto, m.Comprobante, m.Contacto, m.Gasto, m.Marca, m.Propuesta, m.Recibida, m.Reclamo}
+SOLO_MIRA = {m.Buzon, m.Cambio, m.Carga, m.Cliente, m.Compra, m.Corrida, m.Cotizacion, m.Cuenta, m.Movimiento, m.ParametroCliente, m.SaldoDiario, m.Vencimiento, m.Venta, m.VentaItem}
 for modelo, reglas in REGLAS.items():
     if modelo in ADMINISTRA:
         reglas['guardar'] = reglas['guardar'] | {'admin'}
@@ -42,7 +43,8 @@ def para_usuario(usuario, request=None):
 
 def es_del_equipo(usuario):
     """Alguien de finauto: ve a todos los clientes o entra a la administración. Su contraseña nunca se cambia con un link."""
-    return usuario.is_staff or usuario.is_superuser or para_usuario(usuario).es_interno()
+    acceso = para_usuario(usuario)
+    return usuario.is_staff or usuario.is_superuser or acceso.es_interno() or acceso._permiso('administrar_todos_los_clientes')
 
 
 class DatosDelUsuario:

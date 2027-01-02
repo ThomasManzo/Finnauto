@@ -6,6 +6,7 @@ La plata se reparte en orden, empezando por lo que se termina antes. El costo es
 from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
 
 from .caja_futura import mas_justo, proyectar, reunir
+from .deuda import dolares
 from .tablas import importe, mostrar
 
 CERO, ENTERO, CENTAVO = Decimal(0), Decimal(1), Decimal('0.01')
@@ -28,7 +29,9 @@ def que_comprar(cliente, hoy, productos):
         return None
     dias, _ = proyectar(r['grupo']['total'], r['eventos'], r['tasa'], hoy)
     justo = mas_justo(dias)
-    en_dolares = next((g['total'] for g in r['grupos'] if g['moneda'] == 'USD' and g['total'] is not None), CERO)
+    if r['grupo']['total'] < justo['termina']:
+        justo = dict(justo, fecha=hoy, termina=r['grupo']['total'])  # Lo que se cobra después no paga lo que se compra hoy.
+    en_dolares = dolares(cliente, hoy, r['grupos']) or CERO
     # Los dólares que hay también pagan mercadería; si la caja en pesos queda en rojo, primero tapan ese hueco.
     sobra = justo['termina'] + max(en_dolares, CERO) * r['tasa']
     libre = max(sobra, CERO)

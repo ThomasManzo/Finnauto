@@ -743,6 +743,58 @@ class Adjunto(SobrePago):
         indexes = [models.Index(fields=('cliente', 'origen', 'clave'), name='adjunto_pago')]
 
 
+class Buzon(HechoAca):
+    """La dirección de mail de un cliente para mandar facturas. Al cambiarla, la anterior queda apagada."""
+    codigo = models.CharField(max_length=20, unique=True)
+    activo = models.BooleanField(default=True)
+    # El número que manda Gmail para permitir el reenvío automático.
+    codigo_gmail = models.CharField(max_length=12, blank=True)
+    codigo_llego = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("cliente",), condition=models.Q(activo=True), name="buzon_activo")]
+
+
+class Recibida(DatoCliente):
+    """Una factura que llegó por mail. No cuenta en ningún número: espera a que una persona la cargue o la descarte."""
+    class Estado(models.TextChoices):
+        ESPERA = "espera", "Para cargar"
+        CARGADA = "cargada", "Cargada"
+        DESCARTADA = "descartada", "Descartada"
+
+    llego = models.DateTimeField()
+    de = models.CharField(max_length=200, blank=True)  # Lo que dice el mail: no está comprobado.
+    asunto = models.CharField(max_length=200, blank=True)
+    nombre = models.CharField(max_length=150)
+    tipo = models.CharField(max_length=40)
+    sha256 = models.CharField(max_length=64)
+    contenido = models.BinaryField()
+    leido = models.JSONField(default=dict)
+    leido_en = models.DateTimeField(null=True)
+    estado = models.CharField(max_length=10, choices=Estado.choices, default=Estado.ESPERA)
+    resuelto_en = models.DateTimeField(null=True)
+    resuelto_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name='+')
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("cliente", "sha256"), name="recibida_archivo")]
+        indexes = [models.Index(fields=("cliente", "estado"), name="recibida_estado")]
+
+
+class Asistente(HechoAca):
+    """El permiso que dio una persona para que su Claude o su ChatGPT consulte los números. De las llaves se guarda la huella, no la llave."""
+    programa = models.CharField(max_length=200)  # Cómo se presenta: ver PROGRAMAS en asistentes.py.
+    sello = models.CharField(max_length=64)      # Cambia con la contraseña de la persona.
+    desafio = models.CharField(max_length=43)    # Con esto se comprueba que quien canjea el código es quien lo pidió.
+    codigo = models.CharField(max_length=64, unique=True)
+    llave = models.CharField(max_length=64, blank=True, db_index=True)
+    llave_vence = models.DateTimeField(null=True)
+    renueva = models.CharField(max_length=64, blank=True, db_index=True)
+    renueva_antes = models.CharField(max_length=64, blank=True, db_index=True)
+    renueva_vence = models.DateTimeField()
+    renovado_en = models.DateTimeField(null=True)
+    cortado_en = models.DateTimeField(null=True)
+
+
 class Extracto(HechoAca):
     """Un extracto del banco subido a mano. Sin `cargado_en` es una vista previa: se leyó y todavía no se sumó a nada."""
     nombre = models.CharField(max_length=150)

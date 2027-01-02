@@ -13,7 +13,7 @@ from . import models as m
 from .gastos import CATEGORIAS, CONTEO, EFECTIVO, GASTO, INGRESO, OTROS, PASE, Caja, arqueos, leer_renglon, lleva_caja, saldos, vigentes
 from .gestion import OTRA, SIN_CAJA, cuentas_de_pago, ya_figura
 from .tablas import importe, mostrar
-from .vistas import anotar, menu
+from .vistas import anotar, menu, ultimo_aviso
 from .vistas_pagos import leer_envio, nombrar, pantalla_que_guarda, presentar
 
 MESES_A_LA_VISTA = 6
@@ -78,8 +78,10 @@ def gastos(request, cliente, acceso):
                 g = caja.leer_gasto(datos)
                 iguales, mismo = ([], None) if datos.get('igual') or m.Gasto.objects.filter(cliente=cliente, envio=envio).exists() else caja.ya_estan(g)
                 if not iguales and not mismo:
-                    nuevo = caja.cargar_gasto(g, envio, request.FILES.get('ticket'))
+                    nuevo = caja.cargar_gasto(g, envio, request.FILES.get('ticket'), caja.borrador(datos.get('borrador')))
                     return volver(request, cliente, f"{nuevo.concepto}: {mostrar(nuevo.importe, 'n', nuevo.moneda)}.", nuevo)
+                if 'ticket' in request.FILES:  # El navegador no lo vuelve a mandar: se guarda mientras se contesta si es otro.
+                    puesto['borrador'] = caja.adjuntar(request.FILES['ticket']).pk
             elif accion == 'contar':
                 contando = datos.get('moneda', '')
                 nuevo = caja.contar(datos, envio)
@@ -103,12 +105,12 @@ def gastos(request, cliente, acceso):
         meses.append(este)
         este = (este - timedelta(days=1)).replace(day=1)
     anotar(acceso, cliente, m.Gasto, len(lista))
-    return render(request, 'datos/gastos.html', dict(menu(request, cliente, 'gastos'), hecho=request.session.pop('hecho', None), puede=puede, error=error, puesto=puesto, mismo=mismo, contando=contando,
+    return render(request, 'datos/gastos.html', dict(menu(request, cliente, 'gastos'), hecho=ultimo_aviso(request), puede=puede, error=error, puesto=puesto, mismo=mismo, contando=contando,
         iguales=[presentar(f, hoy) for f in iguales], cajas=cajas_a_la_vista(cliente, hoy), lista=lista, por_categoria=por_categoria, mes=mes, meses=meses, categorias=list(CATEGORIAS), OTRA=OTRA,
         cuentas=[(k, c['nombre'] + (' en dólares' if c['moneda'] == 'USD' else '')) for k, c in sorted(cuentas.items(), key=lambda x: not x[0].endswith(EFECTIVO))],
         tipos=[(GASTO, 'Gasto'), (INGRESO, 'Ingreso'), (PASE, 'Pase entre cuentas')], ejemplo='nafta 45 mil, caja' if any(k.endswith(EFECTIVO) for k in cuentas) else 'nafta 45 mil'), status=400 if error else 200)
 
 
 def volver(request, cliente, texto, gasto=None):
-    request.session['hecho'] = dict(texto=texto, gasto=gasto and gasto.pk)
+    request.session['hecho'] = dict(codigo=cliente.codigo, texto=texto, gasto=gasto and gasto.pk)
     return redirect('gastos', codigo=cliente.codigo)

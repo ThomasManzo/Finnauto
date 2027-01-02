@@ -94,19 +94,21 @@ def abrir_paquete(contenido, carpeta):
         queda, vistos = MAXIMO_ABIERTO, set()
         for parte in partes:
             ruta = PurePosixPath(parte.filename)
-            if (parte.is_dir() or ruta.is_absolute() or not 1 <= len(ruta.parts) <= 2 or ruta.suffix.lower() not in EXTENSIONES
+            if (parte.is_dir() or ruta.is_absolute() or not 1 <= len(ruta.parts) <= 3 or ruta.suffix.lower() not in EXTENSIONES
                     or any(p.startswith('.') or re.search(r'[\\:\x00-\x1f]', p) for p in ruta.parts) or ruta in vistos):
                 raise Rechazado(400, 'El paquete trae un archivo que no corresponde.')
             vistos.add(ruta)
             # Se corta por lo que sale de verdad, no por el tamaño que declara.
             with paquete.open(parte) as origen:
                 datos = origen.read(queda + 1)
+            if ruta.suffix.lower() == '.json' and len(datos) > MAXIMO:
+                raise Rechazado(413, 'Una lista del paquete es demasiado grande.')  # Abierta ocupa muchas veces más.
             queda -= len(datos)
             if queda < 0:
                 raise Rechazado(413, 'El paquete es demasiado grande.')
             controlar_excel(datos)  # Todos: un Excel puede venir con otro nombre y el importador lo abre igual.
             destino = Path(carpeta, *ruta.parts)
-            destino.parent.mkdir(exist_ok=True)
+            destino.parent.mkdir(parents=True, exist_ok=True)
             destino.write_bytes(datos)
     except (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError, OSError, ValueError):
         raise Rechazado(400, 'El paquete llegó roto. Volvé a mandarlo.') from None
@@ -135,6 +137,8 @@ def leer_rangos(archivos):
     if not archivos:
         return []
     try:
+        if archivos[0].stat().st_size > 2**16:
+            raise ValueError
         rangos = json.loads(archivos[0].read_text(encoding='utf-8'))
         if not isinstance(rangos, list) or len(archivos) > 1 or len(rangos) > 20 or not all(isinstance(r, str) and len(r) < 100 for r in rangos):
             raise ValueError

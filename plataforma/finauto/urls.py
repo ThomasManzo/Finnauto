@@ -1,6 +1,8 @@
 from django.contrib.auth.views import LogoutView
 from django.urls import path
 
+from datos.vistas_asistentes import conector, llave, permiso, preguntar, recurso, servidor
+from datos.correo import recibir_mail
 from datos.recepcion import recibir
 from datos.seguridad import ElegirClave, Entrar
 from datos.vistas_conexiones import computadoras, conexion, conexiones
@@ -21,6 +23,7 @@ from datos.vistas_extractos import archivo, extracto, extractos
 from datos.vistas_saldo import movimientos
 from datos.vistas_pagos import adjunto, cargar, cargar_cobro, cobros, pago, pagos
 from datos.vistas_propuestas import aprobar
+from datos.vistas_correo import por_mail, recibida
 from datos.vistas import estado, portada, inicio, caja, probar_caja, cuentas, cruce, stock, margenes, ventas, mes, buscador, nueva_busqueda, tablas, tabla, historial
 
 urlpatterns = [
@@ -36,6 +39,8 @@ urlpatterns = [
     path("c/<slug:codigo>/pagos/", pagos, name="pagos"),
     path("c/<slug:codigo>/pagos/aprobar/", aprobar, name="aprobar"),
     path("c/<slug:codigo>/pagos/cargar/", cargar, name="cargar"),
+    path("c/<slug:codigo>/pagos/por-mail/", por_mail, name="por_mail"),
+    path("c/<slug:codigo>/pagos/por-mail/<int:pk>/", recibida, name="recibida"),
     path("c/<slug:codigo>/pagos/corregir/<slug:clave>/", cargar, name="corregir"),
     path("c/<slug:codigo>/pagos/archivo/<int:pk>/", adjunto, name="adjunto"),
     path("c/<slug:codigo>/pagos/<slug:origen>/<slug:clave>/", pago, name="pago"),
@@ -65,6 +70,7 @@ urlpatterns = [
     path("c/<slug:codigo>/extractos/<int:pk>/archivo/", archivo, name="extracto_archivo"),
     path("c/<slug:codigo>/conexiones/", conexiones, name="conexiones"),
     path("c/<slug:codigo>/conexiones/computadoras/", computadoras, name="computadoras"),
+    path("c/<slug:codigo>/conexiones/preguntar/", preguntar, name="preguntar"),
     path("c/<slug:codigo>/conexiones/<slug:sistema>/", conexion, name="conexion"),
     path("c/<slug:codigo>/cuentas/", cuentas, name="cuentas"),
     path("c/<slug:codigo>/cruce/", cruce, name="cruce"),
@@ -83,6 +89,12 @@ urlpatterns = [
     path("c/<slug:codigo>/tablas/<slug:tabla>/", tabla, name="tabla"),
     path("c/<slug:codigo>/tablas/<slug:tabla>/excel/", tabla, {"excel": True}, name="excel"),
     path("c/<slug:codigo>/historial/", historial, name="historial"),
+    path(".well-known/oauth-protected-resource/conector/<slug:codigo>", recurso),
+    path(".well-known/oauth-authorization-server/conector/<slug:codigo>", servidor),
+    path("conector/<slug:codigo>", conector, name="conector"),
+    path("conector/<slug:codigo>/permiso", permiso, name="permiso"),
+    path("conector/<slug:codigo>/llave", llave, name="llave"),
+    path("recibir-mail/", recibir_mail, name="recibir_mail"),
     path("recibir/<slug:codigo>/<slug:tipo>/", recibir, name="recibir"),
     path("estado/", estado, name="estado"),
     path("cuentas/entrar/", Entrar.as_view(), name="login"),

@@ -183,6 +183,11 @@ EMAIL_HOST_USER = os.environ.get('FINAUTO_MAIL_USUARIO', '').strip()
 EMAIL_HOST_PASSWORD = os.environ.get('FINAUTO_MAIL_CLAVE', '')
 DEFAULT_FROM_EMAIL = os.environ.get('FINAUTO_MAIL_DE', '').strip()
 EMAIL_TIMEOUT = 20
+EN_RENDER = os.environ.get('RENDER') == 'true'  # Lo pone Render en todos sus programas. Da los valores de siempre a lo que no es secreto.
+# Donde llegan las facturas. Cada cliente tiene la suya: facturas+código@… La recibe Cloudflare (ver correo/trabajador.js). Vacío, no se ofrece.
+FINAUTO_MAIL_FACTURAS = os.environ.get('FINAUTO_MAIL_FACTURAS', 'facturas@finauto.com.ar' if EN_RENDER else '').strip().lower()
+if FINAUTO_MAIL_FACTURAS and FINAUTO_MAIL_FACTURAS.count('@') != 1:
+    raise ImproperlyConfigured('FINAUTO_MAIL_FACTURAS tiene que ser una dirección de mail.')
 FINAUTO_AVISOS_PARA = lista_entorno('FINAUTO_AVISOS_PARA')
 FINAUTO_RESUMEN_PARA = lista_entorno('FINAUTO_RESUMEN_PARA')  # Solo gente de finauto: lleva lo de todas las empresas. Vacío, no se manda.
 try:
@@ -208,6 +213,9 @@ BAJAR_AL_MOMENTO = DEBUG
 
 # Títulos de Ámbito en la cinta de Inicio. Apagado, la plataforma no le pide nada al medio.
 FINAUTO_NOTICIAS = os.environ.get('FINAUTO_NOTICIAS') == '1'
+
+# Que cada dueño pueda preguntar desde su Claude o su ChatGPT (ver asistentes.py). Apagado, esas direcciones no existen.
+FINAUTO_ASISTENTES = os.environ.get('FINAUTO_ASISTENTES', '1' if EN_RENDER else '') == '1'
 # Carpeta de esta máquina con el logo de cada cliente (<codigo>.png). Vacía: se ve la inicial.
 LOGOS_CLIENTES = os.environ.get('FINAUTO_LOGOS', '').strip()
 # Solo en la Mac: la lista privada de carpetas de donde se toman los archivos de cada cliente. Vacía, no se mira ninguna.

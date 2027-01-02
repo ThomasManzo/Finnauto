@@ -13,7 +13,6 @@ MAX_FILAS = 1048576
 def exportar(tabla, consulta):
     if consulta.count() >= MAX_FILAS:
         raise ValueError('Hay más filas de las que entran en Excel. Acotá los filtros.')
-    # Validamos antes de abrir el libro: un error no deja un archivo a medias.
     def convertir(fila, numero):
         resultado = []
         for campo, titulo, tipo in tabla.columnas:
@@ -30,10 +29,6 @@ def exportar(tabla, consulta):
                     raise ValueError(donde + 'el número supera las 15 cifras de Excel.')
             resultado.append(dato)
         return resultado
-    # Una sola lectura: si justo se está importando, lo controlado y lo escrito son las mismas filas.
-    filas = [convertir(fila, numero) for numero, fila in enumerate(consulta.iterator(), 2)]
-    if len(filas) >= MAX_FILAS:
-        raise ValueError('Hay más filas de las que entran en Excel. Acotá los filtros.')
     libro = Workbook(write_only=True)
     hoja = libro.create_sheet('Datos')
     hoja.freeze_panes = 'A2'
@@ -43,9 +38,12 @@ def exportar(tabla, consulta):
         celda.font = Font(bold=True)
         encabezado.append(celda)
     hoja.append(encabezado)
-    for fila in filas:
+    # De a una, sin juntarlas: la biblioteca las va dejando en el disco. Si una no sirve, no se entrega nada.
+    for numero, fila in enumerate(consulta.iterator(), 2):
+        if numero > MAX_FILAS:
+            raise ValueError('Hay más filas de las que entran en Excel. Acotá los filtros.')
         celdas = []
-        for dato, (_, _, tipo) in zip(fila, tabla.columnas):
+        for dato, (_, _, tipo) in zip(convertir(fila, numero), tabla.columnas):
             celda = WriteOnlyCell(hoja, value=dato)
             if isinstance(dato, str):
                 celda.data_type = 's'
