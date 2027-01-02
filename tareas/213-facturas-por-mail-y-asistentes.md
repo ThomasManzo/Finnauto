@@ -24,3 +24,4 @@
   - Pantallas: el aviso de lo hecho queda en su empresa, el ticket no se pierde al confirmar, precio unitario con más decimales, unidad en los gráficos del teléfono.
 - Quedaron como mejora, con su motivo, en `docs/astra_pendiente.md` (solo en la Mac).
 - En Render, las dos opciones nuevas vienen prendidas por defecto (`EN_RENDER`): no son secretas y no hay que cargarlas a mano.
+- **Falla encontrada al probar en el servidor y corregida:** el usuario limitado de la base no podía borrar borradores viejos, y por eso fallaba cargar un comprobante, un ticket o un extracto, y recibir una factura por mail. En la Mac no se veía porque ahí se entra con el usuario dueño. Ahora cada pedido de las pruebas se atiende con el usuario limitado (`runner.py`).

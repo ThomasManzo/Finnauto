@@ -13,7 +13,8 @@ from psycopg import sql
 SOLO_AGREGAR = ('datos_original', 'datos_cambio', 'datos_registroacceso')
 SOLO_LEER = ('django_migrations', 'django_content_type', 'auth_permission')
 # Lo único que la plataforma borra de verdad. Lo demás se da de baja con su historial. Si algo nuevo tiene que borrarse, se suma acá.
-BORRABLES = ('datos_ventaitem', 'datos_aviso', 'datos_guardado', 'datos_secreto', 'datos_membresia', 'django_session')
+# Los borradores de archivos y extractos, y lo que se descartó del mail, se sacan solos al rato.
+BORRABLES = ('datos_ventaitem', 'datos_aviso', 'datos_guardado', 'datos_secreto', 'datos_membresia', 'django_session', 'datos_adjunto', 'datos_extracto', 'datos_recibida')
 PERMISOS = ('SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER')
 POR_COLUMNA = ('SELECT', 'INSERT', 'UPDATE', 'REFERENCES')
 
